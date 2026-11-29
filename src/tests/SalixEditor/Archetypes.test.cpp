@@ -264,3 +264,79 @@ TEST_SUITE("EditorCRI024_Archetypes") {
         CHECK(YAML::Dump(b.data)==before_b);
     }
 }
+
+TEST_SUITE("EditorCRI036_Archetypes") {
+    using namespace EditorCri;
+    TEST_CASE("CRI036 Archetypes: complete component comparison detects every authored metadata field") {
+        auto a=element("Transform",21,"{position: {x: 1, y: 2, z: 3}}");
+        auto b=element("Transform",21,"{position: {x: 1, y: 2, z: 3}}");
+        CHECK_FALSE(a.is_different_from(b));
+        SUBCASE("ID") { b.id=id(22); }
+        SUBCASE("owner") { b.owner_id=id(99); }
+        SUBCASE("visibility") { b.is_visible=!a.is_visible; }
+        SUBCASE("display order") { b.display_order=a.display_order+1; }
+        CHECK(a.base_properties_are_different(b));
+        CHECK(b.base_properties_are_different(a));
+        CHECK(a.is_different_from(b));
+        CHECK(b.is_different_from(a));
+        CHECK_FALSE(a.data_is_different(b));
+    }
+
+    TEST_CASE("CRI036 Archetypes: entity comparison detects authored identity visibility and display order") {
+        auto a=entity(11,"Owner");
+        auto b=entity(11,"Owner");
+        CHECK_FALSE(a.is_different_from(b));
+        SUBCASE("ID") { b.id=id(12); }
+        SUBCASE("visibility") { b.is_visible=!a.is_visible; }
+        SUBCASE("display order") { b.display_order=a.display_order+1; }
+        CHECK(a.is_different_from(b));
+        CHECK(b.is_different_from(a));
+    }
+
+    TEST_CASE("CRI036 Archetypes: entity comparison detects nested component edits independently of vector ordering") {
+        auto a=entity(11,"Owner");
+        auto b=entity(11,"Owner");
+        a.elements={element("Transform",21,"{position: {x: 1, y: 2, z: 3}}"),
+                    element("Sprite2D",22,"{tags: [a,b]}")};
+        b.elements={element("Sprite2D",22,"{tags: [a,b]}"),
+                    element("Transform",21,"{position: {z: 3, y: 2, x: 1}}")};
+        for(auto& e:a.elements)e.owner_id=a.id;
+        for(auto& e:b.elements)e.owner_id=b.id;
+        CHECK_FALSE(a.is_different_from(b));
+        CHECK_FALSE(b.is_different_from(a));
+        SUBCASE("nested map") { b.elements[1].data["position"]["x"]=9; }
+        SUBCASE("nested sequence") { b.elements[0].data["tags"].push_back("c"); }
+        SUBCASE("component visibility") { b.elements[0].is_visible=!a.elements[1].is_visible; }
+        SUBCASE("component display order") { b.elements[0].display_order=a.elements[1].display_order+1; }
+        CHECK(a.is_different_from(b));
+        CHECK(b.is_different_from(a));
+    }
+
+    TEST_CASE("CRI036 Archetypes: derived change markers do not affect authored equality") {
+        auto a=entity(11,"Owner");
+        auto b=entity(11,"Owner");
+        a.elements.push_back(element("Transform",21,"{position: {x: 1}}"));
+        b.elements.push_back(element("Transform",21,"{position: {x: 1}}"));
+        a.elements[0].owner_id=a.id;
+        b.elements[0].owner_id=b.id;
+        b.state=ArchetypeState::Modified;
+        b.elements[0].state=ArchetypeState::New;
+        CHECK_FALSE(a.elements[0].base_properties_are_different(b.elements[0]));
+        CHECK_FALSE(a.elements[0].is_different_from(b.elements[0]));
+        CHECK_FALSE(a.is_different_from(b));
+        CHECK_FALSE(b.is_different_from(a));
+    }
+
+    TEST_CASE("CRI036 Archetypes: repeated nested comparisons preserve original YAML") {
+        auto a=entity(11,"Owner");
+        auto b=entity(11,"Owner");
+        a.elements.push_back(element("Transform",21,"{position: {x: 1}, tags: [a,b]}"));
+        b.elements.push_back(element("Transform",21,"{position: {x: 2}, tags: [a,b]}"));
+        const auto original=YAML::Dump(a.elements[0].data);
+        const auto changed=YAML::Dump(b.elements[0].data);
+        CHECK(a.is_different_from(b));
+        CHECK(b.is_different_from(a));
+        CHECK(YAML::Dump(a.elements[0].data)==original);
+        CHECK(YAML::Dump(b.elements[0].data)==changed);
+    }
+}
