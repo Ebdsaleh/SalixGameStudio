@@ -47,11 +47,14 @@ namespace Salix {
         pimpl->icon_manager = context->init_context->icon_manager;
 
         if (!pimpl->icon_manager) {
+            // Do not retain a texture borrowed from a previous icon service.
+            pimpl->lock_icon = {};
             std::cerr << "Icon manager not available!" << std::endl;
             return;
         }
 
-        pimpl->lock_icon = pimpl->icon_manager->get_icon_by_name(pimpl->unlocked_state_icon_name);
+        pimpl->lock_icon = pimpl->icon_manager->get_icon_by_name(
+            pimpl->is_locked ? pimpl->locked_state_icon_name : pimpl->unlocked_state_icon_name);
     }
 
 
@@ -116,10 +119,6 @@ namespace Salix {
 
     
     namespace {
-        struct PanelWindowScope {
-            ~PanelWindowScope() { ImGui::End(); }
-        };
-
         struct PanelDisabledScope {
             const bool disabled;
             explicit PanelDisabledScope(bool value) : disabled(value) {
@@ -135,7 +134,12 @@ namespace Salix {
         if (!pimpl->is_visible) return;
 
         const bool draw_contents = begin();
-        const PanelWindowScope window_scope;
+        // Keep the existing begin/end pair as the single window lifecycle.
+        struct PanelWindowScope {
+            LockablePanel& panel;
+            ~PanelWindowScope() { panel.end(); }
+        };
+        const PanelWindowScope window_scope{*this};
         if (!draw_contents) return;
 
         if (is_panel_derived()) {
