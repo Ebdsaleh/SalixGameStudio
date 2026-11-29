@@ -242,9 +242,15 @@ namespace Salix {
 
 
 
-    void on_gui_update_early_exit() {
-        ImGui::End();
-        ImGui::PopStyleVar();
+    namespace {
+        // Every successful Begin call requires End, including collapsed windows,
+        // early returns and exceptions from deferred synchronization callbacks.
+        struct DesignerWindowScope {
+            ~DesignerWindowScope() {
+                ImGui::End();
+                ImGui::PopStyleVar();
+            }
+        };
     }
     
     // End of YAML PATHWAYS Helper methods
@@ -318,11 +324,11 @@ namespace Salix {
         if (!pimpl->is_visible || !pimpl->context || !pimpl->context->init_context || !pimpl->icon_manager || !pimpl->context->editor_camera) return;
 
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-        if (ImGui::Begin("Realm Designer", &pimpl->is_visible)) {
+        const bool draw_contents = ImGui::Begin("Realm Designer", &pimpl->is_visible);
+        const DesignerWindowScope window_scope;
+        if (draw_contents) {
             IRenderer* renderer = pimpl->context->init_context->renderer;
-            if (!renderer) {
-                ImGui::End(); ImGui::PopStyleVar(); return;
-            }
+            if (!renderer) return;
 
             // --- Scene Preparation ---
             if (pimpl->context->data_mode == EditorDataMode::Yaml) {
@@ -367,8 +373,6 @@ namespace Salix {
                 }
             }
         }
-        ImGui::End();
-        ImGui::PopStyleVar();
     }
 
 
