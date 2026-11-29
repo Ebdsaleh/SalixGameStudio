@@ -1196,9 +1196,11 @@ TEST_SUITE("EditorCRI034_WorldTreePanel") {
         f.mouse(1,false);
         f.frame();
         REQUIRE(f.gui.current->OpenPopupStack.Size==1);
-        const auto low_popup=f.entity_popup(false);
+        // Leaf entity nodes are open and push their tree ID before the
+        // context menu is drawn. The rename input uses the outer GUID scope.
+        const auto low_popup=f.entity_popup(true);
         const auto high_seed=f.child->GetID("4294967307");
-        const auto high_popup=ImHashStr("EntityContextMenu",0,high_seed);
+        const auto high_popup=ImHashStr("EntityContextMenu",0,f.node_id(high,high_seed));
         CHECK(high_popup!=low_popup);
         REQUIRE(f.gui.current->OpenPopupStack[0].PopupId==high_popup);
         CHECK(f.tree.c.ctx.selected_entity_id==id(high));
