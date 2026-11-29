@@ -127,14 +127,16 @@ namespace Salix {
                 draw_lock_ui();
                 ImGui::Separator(); // Visually separate lock from content
 
-                // 2. Wrap the derived content if locked.
-                if (pimpl->is_locked) {
+                // Match the disabled scope to the state at entry. A derived
+                // callback may change the lock state for the next frame.
+                const bool content_disabled = pimpl->is_locked;
+                if (content_disabled) {
                     ImGui::BeginDisabled();
                 }
-                
+
                 on_panel_gui_update(); // Call derived content (no begin/end needed)
-                
-                if (pimpl->is_locked) {
+
+                if (content_disabled) {
                     ImGui::EndDisabled();
                 }
             }
