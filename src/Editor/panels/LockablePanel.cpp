@@ -115,51 +115,48 @@ namespace Salix {
 
 
     
+    namespace {
+        struct PanelWindowScope {
+            ~PanelWindowScope() { ImGui::End(); }
+        };
+
+        struct PanelDisabledScope {
+            const bool disabled;
+            explicit PanelDisabledScope(bool value) : disabled(value) {
+                if (disabled) ImGui::BeginDisabled();
+            }
+            ~PanelDisabledScope() {
+                if (disabled) ImGui::EndDisabled();
+            }
+        };
+    }
+
     void LockablePanel::on_gui_update() {
         if (!pimpl->is_visible) return;
 
-        // The window creation is now the first step for any panel.
-        if (begin()) { // This calls ImGui::Begin()
+        const bool draw_contents = begin();
+        const PanelWindowScope window_scope;
+        if (!draw_contents) return;
 
-            // --- PATH B: Derived Panel ---
-            if (is_panel_derived()) {
-                // 1. Draw the lock UI provided by the base class.
-                draw_lock_ui();
-                ImGui::Separator(); // Visually separate lock from content
+        if (is_panel_derived()) {
+            draw_lock_ui();
+            ImGui::Separator();
 
-                // Match the disabled scope to the state at entry. A derived
-                // callback may change the lock state for the next frame.
-                const bool content_disabled = pimpl->is_locked;
-                if (content_disabled) {
-                    ImGui::BeginDisabled();
-                }
-
-                on_panel_gui_update(); // Call derived content (no begin/end needed)
-
-                if (content_disabled) {
-                    ImGui::EndDisabled();
-                }
-            }
-            // --- PATH A: Standalone Panel ---
-            else {
-                draw_panel_contents();
-            }
-
+            // The scope retains the entry state even if the callback changes
+            // the lock or throws. Derived content owns its own nested scopes.
+            const PanelDisabledScope disabled_scope(pimpl->is_locked);
+            on_panel_gui_update();
+        } else {
+            draw_panel_contents();
         }
-        // The window is always closed here, once.
-            end(); // This calls ImGui::End()
     }
-
-
 
     void LockablePanel::on_gui_render() {
-
     }
 
-
-
     void LockablePanel::on_render() {
-
+        // Rendering is separate from editing; locking does not suppress it.
+        on_panel_render();
     }
 
 
