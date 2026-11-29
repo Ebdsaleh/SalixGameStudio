@@ -98,7 +98,7 @@ namespace Salix {
     
 
     void WorldTreePanel::Pimpl::render_entity_tree(EntityArchetype& archetype) {
-        ImGui::PushID(static_cast<int>(archetype.id.get_value()));
+        ImGui::PushID(std::to_string(archetype.id.get_value()).c_str());
         handle_inter_entity_drop_target(archetype);
         
         // This logic is unchanged, it correctly determines how the tree node should look.
@@ -159,7 +159,7 @@ namespace Salix {
             if (node_open) {
                 // Element Rendering (Updated to use the manager for snapshot checks)
                 for (auto& element : archetype.elements) {
-                    ImGui::PushID(static_cast<int>(element.id.get_value()));
+                    ImGui::PushID(std::to_string(element.id.get_value()).c_str());
                     bool is_renaming_element = (element_to_rename_id == element.id);
                     if (is_renaming_element) {
                         ImGui::SetKeyboardFocusHere(0);
