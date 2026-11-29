@@ -375,3 +375,54 @@ TEST_SUITE("EditorCRI038_LockablePanel") {
         CHECK(gui.current->DisabledStackSize==0);
     }
 }
+
+TEST_SUITE("EditorCRI039_LockablePanel") {
+    using namespace EditorCri;
+    TEST_CASE("CRI039 LockablePanel: lock before initialization selects the locked icon") {
+        PanelContext context;
+        LockablePanel panel;
+        panel.lock();
+        panel.initialize(&context.ctx);
+        CHECK(panel.is_locked());
+        CHECK(panel.get_lock_icon()=="Panel Locked");
+        CHECK(panel.get_current_lock_icon_path()=="locked.png");
+        panel.unlock();
+        CHECK(panel.get_current_lock_icon_path()=="unlocked.png");
+    }
+
+    TEST_CASE("CRI039 LockablePanel: reinitializing a locked panel preserves lock and icon") {
+        PanelContext first;
+        PanelContext second;
+        LockablePanel panel;
+        panel.initialize(&first.ctx);
+        panel.lock();
+        panel.set_visibility(false);
+        panel.initialize(&second.ctx);
+        CHECK(panel.is_locked());
+        CHECK_FALSE(panel.get_visibility());
+        CHECK(panel.get_current_lock_icon_path()=="locked.png");
+        panel.unlock();
+        CHECK(panel.get_current_lock_icon_path()=="unlocked.png");
+    }
+
+    TEST_CASE("CRI039 LockablePanel: missing replacement icon service clears cached icon and supports recovery") {
+        PanelContext context;
+        LockablePanel panel;
+        panel.initialize(&context.ctx);
+        panel.lock();
+        REQUIRE(panel.get_current_lock_icon_path()=="locked.png");
+        auto* service=context.init.icon_manager;
+        context.init.icon_manager=nullptr;
+        panel.initialize(&context.ctx);
+        CHECK(panel.is_locked());
+        CHECK(panel.get_current_lock_icon_path().empty());
+        panel.unlock();
+        CHECK_FALSE(panel.is_locked());
+        CHECK(panel.get_current_lock_icon_path().empty());
+        context.init.icon_manager=service;
+        panel.initialize(&context.ctx);
+        CHECK(panel.get_current_lock_icon_path()=="unlocked.png");
+        panel.lock();
+        CHECK(panel.get_current_lock_icon_path()=="locked.png");
+    }
+}
