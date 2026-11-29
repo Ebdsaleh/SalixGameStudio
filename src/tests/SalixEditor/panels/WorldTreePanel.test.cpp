@@ -109,7 +109,7 @@ void open_root(GuiFrame& g,TreeFixture& f) {
     ImGuiWindow* child=nullptr;
     for(auto* w:g.current->Windows) if(std::string(w->Name).find("WorldTreeContent")!=std::string::npos)child=w;
     REQUIRE(child);
-    const ImGuiID seed=child->GetID(11);
+    const ImGuiID seed=child->GetID("11");
     void* ptr=reinterpret_cast<void*>(static_cast<uintptr_t>(11));
     const ImGuiID root_id=ImHashData(&ptr,sizeof(ptr),seed);
     child->StateStorage.SetInt(root_id,1);
@@ -405,17 +405,17 @@ struct TreePopupFixture {
         REQUIRE(child);
     }
     ImGuiID entity_popup(bool expanded) {
-        ImGuiID seed = child->GetID(11);
+        ImGuiID seed = child->GetID("11");
         if (expanded) {
             void* ptr = reinterpret_cast<void*>(static_cast<uintptr_t>(11));
             seed = ImHashData(&ptr, sizeof(ptr), seed);
         }
         return ImHashStr("EntityContextMenu", 0, seed);
     }
-    ImGuiID element_popup(int component) {
+    ImGuiID element_popup(uint64_t component) {
         void* ptr = reinterpret_cast<void*>(static_cast<uintptr_t>(11));
-        const ImGuiID root = ImHashData(&ptr, sizeof(ptr), child->GetID(11));
-        const ImGuiID seed = ImHashData(&component, sizeof(component), root);
+        const ImGuiID root = ImHashData(&ptr, sizeof(ptr), child->GetID("11"));
+        const ImGuiID seed = ImHashStr(std::to_string(component).c_str(), 0, root);
         return ImHashStr("ElementContextMenu", 0, seed);
     }
     void open(ImGuiID popup) {
@@ -815,21 +815,19 @@ TEST_SUITE("EditorCRI017_WorldTreeComponentMenus") {
 namespace {
 using namespace EditorCri;
 struct TreeInteractionFixture : TreeMenuActionFixture {
-    ImGuiID node_id(int n, ImGuiID seed) {
+    ImGuiID node_id(uint64_t n, ImGuiID seed) {
         void* ptr = reinterpret_cast<void*>(static_cast<uintptr_t>(n));
         return ImHashData(&ptr, sizeof(ptr), seed);
     }
-    ImGuiID root_seed() { return child->GetID(11); }
+    ImGuiID root_seed() { return child->GetID("11"); }
     ImGuiID root_node() { return node_id(11, root_seed()); }
     ImGuiID component_seed() {
-        int n = 12;
-        return ImHashData(&n, sizeof(n), root_node());
+        return ImHashStr("12", 0, root_node());
     }
     void child_menu() {
         family();
         prepare(true);
-        int n = 12;
-        open(ImHashStr("EntityContextMenu", 0, ImHashData(&n, sizeof(n), root_node())));
+        open(ImHashStr("EntityContextMenu", 0, ImHashStr("12", 0, root_node())));
     }
     void begin_rename(bool component) {
         prepare(component);
@@ -1054,9 +1052,9 @@ struct TreeDragFixture : TreeInteractionFixture {
         ImGui::GetIO().AddMousePosEvent(p.x,p.y);
         frame();
     }
-    void hover_root(int index,int n){
+    void hover_root(int index,uint64_t n){
         move_to(row_position(index));
-        const ImGuiID seed=n==12?ImHashData(&n,sizeof(n),root_node()):child->GetID(n);
+        const ImGuiID seed=n==12?ImHashStr("12",0,root_node()):child->GetID(std::to_string(n).c_str());
         REQUIRE(gui.current->HoveredId==node_id(n,seed));
     }
     void begin_drag(int index,int n){
@@ -1181,5 +1179,64 @@ TEST_SUITE("EditorCRI026_WorldTreePanel") {
         f.change(11,12,"name",std::string("Original"));
         CHECK(f.root()->elements[0].state==ArchetypeState::UnModified);
         CHECK(f.root()->state==ArchetypeState::UnModified);
+    }
+}
+
+TEST_SUITE("EditorCRI034_WorldTreePanel") {
+    using namespace EditorCri;
+    TEST_CASE("CRI034 WorldTreePanel: high-bit root identity owns its own real context menu and rename") {
+        TreeDragFixture f;
+        constexpr uint64_t high=4294967307ULL; // 2^32 + 11
+        f.manager().load_realm_from_file(f.tree.file.write(
+            "Entities: [{name: Low, id: 11}, {name: High, id: 4294967307}]"));
+        f.prepare();
+        REQUIRE(f.manager().get_hierarchy().size()==2);
+        f.hover_root(1,high);
+        f.mouse(1,true);
+        f.mouse(1,false);
+        f.frame();
+        REQUIRE(f.gui.current->OpenPopupStack.Size==1);
+        const auto low_popup=f.entity_popup(false);
+        const auto high_seed=f.child->GetID("4294967307");
+        const auto high_popup=ImHashStr("EntityContextMenu",0,high_seed);
+        CHECK(high_popup!=low_popup);
+        REQUIRE(f.gui.current->OpenPopupStack[0].PopupId==high_popup);
+        CHECK(f.tree.c.ctx.selected_entity_id==id(high));
+        f.activate("Rename##RenameEntity");
+        f.frame();f.frame();
+        REQUIRE(f.gui.current->ActiveId==ImHashStr("##RenameBox",0,high_seed));
+        f.replace_text("High renamed");
+        f.key(ImGuiKey_Enter,true);f.key(ImGuiKey_Enter,false);
+        REQUIRE(f.manager().get_archetype(id(high)));
+        CHECK(f.manager().get_archetype(id(high))->name=="High renamed");
+        CHECK(f.tree.root()->name=="Low");
+        CHECK(f.manager().is_dirty());
+    }
+    TEST_CASE("CRI034 WorldTreePanel: components sharing low ID bits have independent popup actions") {
+        TreeInteractionFixture f;
+        constexpr uint64_t high=4294967308ULL; // 2^32 + 12
+        auto c=element("Sprite2D",high,"{name: High Sprite}");
+        c.name="High Sprite";
+        c.owner_id=id(11);
+        f.tree.root()->elements.push_back(c);
+        f.manager().take_snapshot();
+        f.prepare(true);
+        const auto low_popup=f.element_popup(12);
+        const auto high_popup=f.element_popup(high);
+        REQUIRE(low_popup!=high_popup);
+        f.open(high_popup);
+        f.activate("Rename##RenameElement");
+        f.frame();f.frame();
+        REQUIRE(f.gui.current->ActiveId==ImHashStr("##RenameBox",0,ImHashStr("4294967308",0,f.root_node())));
+        f.replace_text("High Sprite renamed");
+        f.key(ImGuiKey_Enter,true);f.key(ImGuiKey_Enter,false);
+        auto* low=f.tree.root()->get_element_by_id(id(12));
+        auto* renamed=f.tree.root()->get_element_by_id(id(high));
+        REQUIRE(low);REQUIRE(renamed);
+        CHECK(low->name=="Original");
+        CHECK(low->data["name"].as<std::string>()=="Original");
+        CHECK(renamed->name=="High Sprite renamed");
+        CHECK(renamed->data["name"].as<std::string>()=="High Sprite renamed");
+        CHECK(f.manager().is_dirty());
     }
 }
