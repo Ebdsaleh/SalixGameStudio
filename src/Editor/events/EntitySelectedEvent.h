@@ -31,8 +31,9 @@ class EntitySelectedEvent : public IEvent {
         EVENT_CLASS_CATEGORY(EventCategory::Editor)
         CLONE_EVENT_METHOD(EntitySelectedEvent)
 
-        bool should_block() const override { return block_selection; }
-        void set_block(bool block) override { block_selection = block;}
+        // Keep the shared selection gate behind DLL-owned virtual accessors.
+        EDITOR_API bool should_block() const override;
+        EDITOR_API void set_block(bool block) override;
         Entity* entity;
         // The stable ID, which works in both modes
         SimpleGuid selected_id;
