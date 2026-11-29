@@ -49,3 +49,54 @@ TEST_SUITE("EditorCRI002_EntitySelectedEvent") {
         BlockGuard g;EventManager m;Listener l;m.subscribe(EventCategory::Editor,&l);EntitySelectedEvent a(id(11));a.set_block(true);m.dispatch(a);a.set_block(false);EntitySelectedEvent b(id(12));m.dispatch(b);m.process_queue();CHECK(l.calls==1);CHECK(l.selected==id(12));
     }
 }
+
+TEST_SUITE("EditorCRI037_EntitySelectedEvent") {
+    using namespace EditorCri;
+
+    TEST_CASE("CRI037 EntitySelectedEvent: polymorphic gate affects both dispatch overloads but not already queued events") {
+        BlockGuard guard;
+        Listener listener;
+        EventManager manager;
+        manager.subscribe(EventCategory::Editor,&listener);
+        EntitySelectedEvent first(id(11));
+        manager.dispatch(first);
+        REQUIRE_FALSE(manager.is_queue_empty());
+
+        auto gate=first.clone();
+        gate->set_block(true);
+        CHECK(EntitySelectedEvent::block_selection);
+        CHECK(first.should_block());
+        manager.dispatch(EntitySelectedEvent(id(12)));
+        manager.dispatch(std::make_unique<EntitySelectedEvent>(id(13)));
+
+        // The gate is evaluated at dispatch, not retroactively at delivery.
+        manager.process_queue();
+        CHECK(listener.calls==1);
+        CHECK(listener.selected==id(11));
+        CHECK(manager.is_queue_empty());
+
+        gate->set_block(false);
+        CHECK_FALSE(EntitySelectedEvent::block_selection);
+        manager.dispatch(std::make_unique<EntitySelectedEvent>(id(14)));
+        manager.process_queue();
+        CHECK(listener.calls==2);
+        CHECK(listener.selected==id(14));
+        CHECK(manager.is_queue_empty());
+    }
+
+    TEST_CASE("CRI037 EntitySelectedEvent: exported shared flag and virtual accessors agree in both directions") {
+        BlockGuard guard;
+        EntitySelectedEvent event(id(11));
+        IEvent& base=event;
+        EntitySelectedEvent::block_selection=true;
+        CHECK(base.should_block());
+        base.set_block(false);
+        CHECK_FALSE(EntitySelectedEvent::block_selection);
+        EntitySelectedEvent::block_selection=false;
+        base.set_block(true);
+        CHECK(EntitySelectedEvent::block_selection);
+        CHECK(event.should_block());
+        CHECK_FALSE(event.handled);
+        CHECK(event.selected_id==id(11));
+    }
+}
