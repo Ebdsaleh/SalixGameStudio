@@ -230,3 +230,65 @@ TEST_SUITE("EditorCRI027_LockablePanel") {
         CHECK(panel.get_current_lock_icon_path()=="unlocked.png");
     }
 }
+
+namespace {
+using namespace EditorCri;
+struct LockTransitionPanel : LockablePanel {
+    bool transition=false;
+    bool entered_disabled=false;
+    bool left_disabled=false;
+    int draws=0;
+    LockTransitionPanel(){set_title("CRI033 Lock transition");}
+    bool is_panel_derived() const override {return true;}
+    void on_panel_gui_update() override {
+        ++draws;
+        entered_disabled=ImGui::GetCurrentContext()->DisabledStackSize>0;
+        if(transition) {
+            transition=false;
+            if(is_locked()) unlock();
+            else lock();
+        }
+        left_disabled=ImGui::GetCurrentContext()->DisabledStackSize>0;
+        ImGui::TextUnformatted("Derived content");
+    }
+};
+}
+TEST_SUITE("EditorCRI033_LockablePanel") {
+    using namespace EditorCri;
+    TEST_CASE("CRI033 LockablePanel: derived content lock changes preserve disabled scope and next frame state") {
+        GuiFrame gui;
+        PanelContext context;
+        LockTransitionPanel panel;
+        panel.initialize(&context.ctx);
+        auto frame=[&] {
+            gui.frame([&] {
+                const int before=gui.current->DisabledStackSize;
+                ImGui::SetNextWindowSize(ImVec2(400,300),ImGuiCond_Always);
+                panel.on_gui_update();
+                CHECK(gui.current->DisabledStackSize==before);
+            });
+        };
+        frame();frame();
+        REQUIRE(panel.draws>0);
+        CHECK_FALSE(panel.is_locked());
+        CHECK_FALSE(panel.entered_disabled);
+        panel.transition=true;
+        frame();
+        CHECK(panel.is_locked());
+        CHECK_FALSE(panel.entered_disabled);
+        CHECK_FALSE(panel.left_disabled);
+        frame();
+        CHECK(panel.entered_disabled);
+        CHECK(panel.left_disabled);
+        panel.transition=true;
+        frame();
+        CHECK_FALSE(panel.is_locked());
+        CHECK(panel.entered_disabled);
+        CHECK(panel.left_disabled);
+        frame();
+        CHECK_FALSE(panel.entered_disabled);
+        CHECK_FALSE(panel.left_disabled);
+        CHECK(gui.current->DisabledStackSize==0);
+        CHECK(panel.get_current_lock_icon_path()=="unlocked.png");
+    }
+}
