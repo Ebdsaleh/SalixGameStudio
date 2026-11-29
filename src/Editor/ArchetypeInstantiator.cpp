@@ -108,10 +108,10 @@ namespace Salix {
                 // For ALL other elements (including duplicate BoxColliders or Sprite2Ds), create them new.
                 live_element = Salix::ByteMirror::create_element_by_name(element_archetype.type_name);
                 if (live_element) {
-                    live_entity->add_element(live_element);
-
-                    // This synchronizes the live element's ID with its archetype's ID.
+                    // add_element initializes the component; its authored ID
+                    // must already be available, as in the multi-entity path.
                     live_element->set_id(element_archetype.id);
+                    live_entity->add_element(live_element);
                 }
             }
 
@@ -129,9 +129,9 @@ namespace Salix {
 
             apply_authored_properties(live_element, element_archetype, type_info);
 
-            live_element->on_load(context);
         }
         
+        // Entity owns component loading, after all authored properties are applied.
         live_entity->on_load(context);
 
         
@@ -204,8 +204,9 @@ namespace Salix {
             if (!type_info) continue;
 
             apply_authored_properties(live_element, element_archetype, type_info);
-            live_element->on_load(context);
+
         }
+        // Entity owns component loading, after all authored properties are applied.
         live_entity->on_load(context);
     }
 
