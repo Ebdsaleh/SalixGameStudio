@@ -292,3 +292,86 @@ TEST_SUITE("EditorCRI033_LockablePanel") {
         CHECK(panel.get_current_lock_icon_path()=="unlocked.png");
     }
 }
+
+#include <stdexcept>
+namespace {
+using namespace EditorCri;
+struct PanelLifecycleProbe : LockablePanel {
+    bool throws=false;
+    int updates=0;
+    int renders=0;
+    bool disabled=false;
+    PanelLifecycleProbe() {set_title("CRI038 lifecycle");}
+    bool is_panel_derived() const override {return true;}
+    void on_panel_gui_update() override {
+        ++updates;
+        disabled=ImGui::GetCurrentContext()->DisabledStackSize>0;
+        if(throws) throw std::runtime_error("CRI038 derived callback failure");
+        ImGui::TextUnformatted("Panel content");
+    }
+    void on_panel_render() override {++renders;}
+};
+}
+TEST_SUITE("EditorCRI038_LockablePanel") {
+    using namespace EditorCri;
+    TEST_CASE("CRI038 LockablePanel: render delegates to derived hook independently of editing lock") {
+        PanelContext context;
+        PanelLifecycleProbe panel;
+        panel.initialize(&context.ctx);
+        IPanel& interface=panel;
+        interface.on_render();
+        CHECK(panel.renders==1);
+        panel.lock();
+        interface.on_render();
+        CHECK(panel.renders==2);
+        CHECK(panel.is_locked());
+        CHECK(panel.updates==0);
+    }
+
+    TEST_CASE("CRI038 LockablePanel: base render hook leaves panel configuration unchanged") {
+        LockablePanel panel;
+        panel.set_title("Base render");
+        panel.lock();
+        IPanel& interface=panel;
+        interface.on_render();
+        CHECK(panel.is_locked());
+        CHECK(panel.get_visibility());
+        CHECK(panel.get_title()=="Base render");
+    }
+
+    TEST_CASE("CRI038 LockablePanel: throwing derived callback unwinds owned scopes and permits next frame") {
+        GuiFrame gui;
+        PanelContext context;
+        PanelLifecycleProbe panel;
+        panel.initialize(&context.ctx);
+        SUBCASE("locked") {panel.lock();}
+        SUBCASE("unlocked") {panel.unlock();}
+        auto frame=[&] {
+            gui.frame([&]{
+                ImGui::SetNextWindowSize(ImVec2(400,300),ImGuiCond_Always);
+                panel.on_gui_update();
+            });
+        };
+        frame();frame();
+        const int before=panel.updates;
+        REQUIRE(before>0);
+        const bool locked=panel.is_locked();
+        panel.throws=true;
+        gui.frame([&]{
+            ImGui::SetNextWindowSize(ImVec2(400,300),ImGuiCond_Always);
+            const int windows=gui.current->CurrentWindowStack.Size;
+            const int disabled=gui.current->DisabledStackSize;
+            CHECK_THROWS_AS(panel.on_gui_update(),std::runtime_error);
+            CHECK(gui.current->CurrentWindowStack.Size==windows);
+            CHECK(gui.current->DisabledStackSize==disabled);
+        });
+        CHECK(panel.updates==before+1);
+        CHECK(panel.disabled==locked);
+        CHECK(panel.is_locked()==locked);
+        panel.throws=false;
+        CHECK_NOTHROW(frame());
+        CHECK(panel.updates==before+2);
+        CHECK(panel.disabled==locked);
+        CHECK(gui.current->DisabledStackSize==0);
+    }
+}
