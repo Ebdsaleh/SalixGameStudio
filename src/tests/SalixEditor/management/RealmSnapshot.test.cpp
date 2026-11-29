@@ -205,3 +205,81 @@ TEST_SUITE("EditorCRI011_RealmSnapshot") {
         auto a=metadata_model();auto duplicate=entity(11,"Duplicate");duplicate.elements.push_back(element("Transform",99,"{name: Orphan}"));auto s=RealmSnapshot::load_from_entity_archetype_vector({a,duplicate});CHECK(s.get_element_by_id(id(99))==nullptr);CHECK(s.get_initial_element_data_as_string(id(99))==nullptr);CHECK(s.get_fossilized_data_for_element(id(99))==nullptr);CHECK(s.validate_snapshot({a}));
     }
 }
+
+TEST_SUITE("EditorCRI041_RealmSnapshot") {
+    using namespace EditorCri;
+
+    TEST_CASE("CRI041 RealmSnapshot: malformed file property preserves raw baseline and valid typed siblings") {
+        register_types();
+        TempRealm f;
+        const auto path=f.write("Entities: [{name: Root, id: 11, elements: {Transform: {id: 21, name: Local, position: {x: bad, y: 2, z: 3}}}}]");
+        auto model=load_archetypes_from_file(path);
+        REQUIRE(model.size()==1);
+        REQUIRE(model[0].elements.size()==1);
+        auto s=RealmSnapshot::load_from_file(path);
+        const auto* stored=s.get_element_by_id(id(21));
+        REQUIRE(stored);
+        CHECK(stored->data["position"]["x"].as<std::string>()=="bad");
+        const auto* typed=s.get_fossilized_data_for_element(id(21));
+        REQUIRE(typed);
+        CHECK(typed->count("position")==0);
+        CHECK_FALSE(s.has_element_property_changed(id(21),"name",std::string("Local")));
+        CHECK(s.validate_snapshot(model));
+        CHECK_FALSE(s.is_entity_modified(model[0]));
+    }
+
+    TEST_CASE("CRI041 RealmSnapshot: repairing malformed property marks dirty and restoring it clears dirty") {
+        register_types();
+        auto a=entity(11,"Root");
+        a.elements.push_back(element("Transform",21,"{name: Local, scale: [bad]}"));
+        auto s=RealmSnapshot::load_from_entity_archetype_vector({a});
+        auto& e=a.elements[0];
+        CHECK_FALSE(s.is_element_modified(e));
+        e.data["scale"]=YAML::Load("{x: 1, y: 1, z: 1}");
+        CHECK(s.is_element_modified(e));
+        CHECK(s.is_entity_modified(a));
+        CHECK_FALSE(s.validate_snapshot({a}));
+        e.data["scale"]=YAML::Load("[bad]");
+        CHECK_FALSE(s.is_element_modified(e));
+        CHECK_FALSE(s.is_entity_modified(a));
+        CHECK(s.validate_snapshot({a}));
+    }
+
+    TEST_CASE("CRI041 RealmSnapshot: newly malformed value is dirty against valid typed baseline") {
+        register_types();
+        auto a=entity(11,"Root");
+        a.elements.push_back(element("Transform",21,"{name: Local, position: {x: 1, y: 2, z: 3}}"));
+        auto s=RealmSnapshot::load_from_entity_archetype_vector({a});
+        auto& e=a.elements[0];
+        CHECK_FALSE(s.is_element_modified(e));
+        e.data["position"]["x"]="bad";
+        CHECK(s.is_element_modified(e));
+        CHECK(s.is_entity_modified(a));
+        CHECK_FALSE(s.validate_snapshot({a}));
+        e.data["position"]["x"]=1;
+        CHECK_FALSE(s.is_element_modified(e));
+        CHECK_FALSE(s.is_entity_modified(a));
+        CHECK(s.validate_snapshot({a}));
+    }
+
+    TEST_CASE("CRI041 RealmSnapshot: nonmapping payload retains raw data without manufacturing typed values") {
+        register_types();
+        auto a=entity(11,"Root");
+        a.elements.push_back(element("Transform",21,"{}"));
+        auto& e=a.elements[0];
+        SUBCASE("scalar") {e.data.reset(YAML::Load("invalid"));}
+        SUBCASE("sequence") {e.data.reset(YAML::Load("[1,2]"));}
+        SUBCASE("null") {e.data.reset(YAML::Load("null"));}
+        const auto original=YAML::Dump(e.data);
+        auto s=RealmSnapshot::load_from_entity_archetype_vector({a});
+        REQUIRE(s.get_initial_element_data_as_string(id(21)));
+        CHECK(*s.get_initial_element_data_as_string(id(21))==original);
+        const auto* typed=s.get_fossilized_data_for_element(id(21));
+        REQUIRE(typed);
+        CHECK(typed->empty());
+        CHECK_FALSE(s.is_element_modified(e));
+        e.data.reset(YAML::Load("{name: Repaired}"));
+        CHECK(s.is_element_modified(e));
+        CHECK(s.is_entity_modified(a));
+    }
+}
