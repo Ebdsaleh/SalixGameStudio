@@ -300,3 +300,98 @@ TEST_SUITE("EditorCRI029_ArchetypeInstantiator") {
         }
     }
 }
+
+TEST_SUITE("EditorCRI040_ArchetypeInstantiator") {
+    using namespace EditorCri;
+
+    TEST_CASE("CRI040 ArchetypeInstantiator: malformed writable scalar retains default while valid camera fields apply") {
+        CameraInstantiationParity f("{field_of_view: [bad], projection_mode: Orthographic, orthographic_size: 17}");
+        const auto before=YAML::Dump(f.authored.elements[0].data);
+        REQUIRE_NOTHROW(f.instantiate_both());
+        for(auto* realm:{&f.single,&f.multiple}) {
+            auto* camera=f.get(*realm);
+            CHECK(camera->get_field_of_view()==doctest::Approx(45.f));
+            CHECK(camera->get_projection_mode()==ProjectionMode::Orthographic);
+            CHECK(camera->get_orthographic_size()==doctest::Approx(17.f));
+        }
+        CHECK(YAML::Dump(f.authored.elements[0].data)==before);
+    }
+
+    TEST_CASE("CRI040 ArchetypeInstantiator: malformed enum node does not block valid sibling properties") {
+        CameraInstantiationParity f("{projection_mode: [Perspective], field_of_view: 63, orthographic_size: 13}");
+        const auto before=YAML::Dump(f.authored.elements[0].data);
+        REQUIRE_NOTHROW(f.instantiate_both());
+        for(auto* realm:{&f.single,&f.multiple}) {
+            auto* camera=f.get(*realm);
+            CHECK(camera->get_projection_mode()==ProjectionMode::Perspective);
+            CHECK(camera->get_field_of_view()==doctest::Approx(63.f));
+            CHECK(camera->get_orthographic_size()==doctest::Approx(13.f));
+        }
+        CHECK(YAML::Dump(f.authored.elements[0].data)==before);
+    }
+
+    TEST_CASE("CRI040 ArchetypeInstantiator: malformed transform scale preserves default and valid position") {
+        register_types();
+        InitContext init{};
+        auto a=entity(11,"Owner");
+        a.elements.push_back(element("Transform",21,"{scale: {x: bad, y: 2, z: 3}, position: {x: 4, y: 5, z: 6}}"));
+        const auto before=YAML::Dump(a.elements[0].data);
+        Realm single,multi;
+        REQUIRE_NOTHROW(ArchetypeInstantiator::instantiate(a,&single,init));
+        REQUIRE_NOTHROW(ArchetypeInstantiator::instantiate_realm({a},&multi,init));
+        for(auto* realm:{&single,&multi}) {
+            auto* owner=realm->get_entity_by_id(id(11));
+            REQUIRE(owner);
+            auto* transform=owner->get_transform();
+            REQUIRE(transform);
+            CHECK(transform->get_id()==id(21));
+            CHECK(transform->get_scale().x==doctest::Approx(1.f));
+            CHECK(transform->get_scale().y==doctest::Approx(1.f));
+            CHECK(transform->get_scale().z==doctest::Approx(1.f));
+            CHECK(transform->get_position().x==doctest::Approx(4.f));
+            CHECK(transform->get_position().y==doctest::Approx(5.f));
+            CHECK(transform->get_position().z==doctest::Approx(6.f));
+        }
+        CHECK(YAML::Dump(a.elements[0].data)==before);
+    }
+
+    TEST_CASE("CRI040 ArchetypeInstantiator: absent null and nonmapping property payloads preserve component defaults") {
+        CameraInstantiationParity f("{}");
+        SUBCASE("absent") {f.authored.elements[0].data.reset(YAML::Node());}
+        SUBCASE("null") {f.authored.elements[0].data.reset(YAML::Load("null"));}
+        SUBCASE("scalar") {f.authored.elements[0].data.reset(YAML::Load("invalid"));}
+        SUBCASE("sequence") {f.authored.elements[0].data.reset(YAML::Load("[1, 2]"));}
+        const auto before=YAML::Dump(f.authored.elements[0].data);
+        REQUIRE_NOTHROW(f.instantiate_both());
+        for(auto* realm:{&f.single,&f.multiple}) {
+            auto* camera=f.get(*realm);
+            CHECK(camera->get_field_of_view()==doctest::Approx(45.f));
+            CHECK(camera->get_orthographic_size()==doctest::Approx(10.f));
+            CHECK(camera->get_projection_mode()==ProjectionMode::Perspective);
+        }
+        CHECK(YAML::Dump(f.authored.elements[0].data)==before);
+    }
+
+    TEST_CASE("CRI040 ArchetypeInstantiator: malformed component does not interrupt later entity or hierarchy creation") {
+        register_types();
+        EnumRegistry::register_all_enums();
+        InitContext init{};
+        auto a=entity(11,"Parent"),b=entity(12,"Child");
+        a.elements.push_back(element("Camera",21,"{field_of_view: broken}"));
+        b.parent_id=a.id;
+        b.elements.push_back(element("Transform",22,"{position: {x: 3, y: 4, z: 5}}"));
+        Realm realm;
+        REQUIRE_NOTHROW(ArchetypeInstantiator::instantiate_realm({a,b},&realm,init));
+        auto* parent=realm.get_entity_by_id(id(11));
+        auto* child=realm.get_entity_by_id(id(12));
+        REQUIRE(parent);
+        REQUIRE(child);
+        auto* camera=dynamic_cast<Camera*>(parent->get_element_by_id(id(21)));
+        REQUIRE(camera);
+        CHECK(camera->get_field_of_view()==doctest::Approx(45.f));
+        CHECK(child->get_parent()==parent);
+        REQUIRE(child->get_transform());
+        CHECK(child->get_transform()->get_id()==id(22));
+        CHECK(child->get_transform()->get_position().x==doctest::Approx(3.f));
+    }
+}
