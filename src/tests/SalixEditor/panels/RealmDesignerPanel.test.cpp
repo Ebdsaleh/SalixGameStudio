@@ -2,6 +2,7 @@
 #include "../fixtures/HeadlessGuiFixtures.h"
 #include <cfloat>
 #include <cmath>
+#include <stdexcept>
 #include <Editor/panels/RealmDesignerPanel.h>
 #include <Editor/events/OnRootEntityAddedEvent.h>
 #include <Editor/events/OnEntityAddedEvent.h>
@@ -1171,5 +1172,35 @@ TEST_SUITE("EditorCRI030_RealmDesignerPanel") {
             CHECK(f.selected()==id(13));
         }
         CHECK(root->parent_id==id(12));
+    }
+}
+
+TEST_SUITE("EditorCRI033_RealmDesignerPanel") {
+    using namespace EditorCri;
+    TEST_CASE("CRI033 RealmDesignerPanel: throwing synchronization callback unwinds viewport window and style scope") {
+        DesignerViewportFixture v;
+        v.frame();v.frame();
+        int calls=0;
+        v.f.c.ctx.sync_queue.push_back([&]{
+            ++calls;
+            throw std::runtime_error("CRI033 sync failure");
+        });
+        v.gui.frame([&]{
+            ImGui::SetNextWindowPos(ImVec2(20,20),ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2(600,400),ImGuiCond_Always);
+            const int windows=v.gui.current->CurrentWindowStack.Size;
+            const int styles=v.gui.current->StyleVarStack.Size;
+            CHECK_THROWS_AS(v.f.panel.on_gui_update(),std::runtime_error);
+            CHECK(v.gui.current->CurrentWindowStack.Size==windows);
+            CHECK(v.gui.current->StyleVarStack.Size==styles);
+        });
+        CHECK(calls==1);
+        CHECK(v.f.c.ctx.sync_queue.empty());
+        v.f.c.ctx.sync_queue.push_back([&]{++calls;});
+        CHECK_NOTHROW(v.frame());
+        CHECK(calls==2);
+        CHECK(v.f.c.ctx.sync_queue.empty());
+        CHECK(v.f.panel.get_visibility());
+        CHECK(v.gui.current->StyleVarStack.Size==0);
     }
 }
