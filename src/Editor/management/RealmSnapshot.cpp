@@ -20,6 +20,8 @@ namespace Salix {
         std::unordered_map<SimpleGuid, std::map<std::string, PropertyValue>> fossilized_element_data_map;
         // This map will store the truly immutable, deep-copied YAML data as a string.
         std::unordered_map<SimpleGuid, std::string> initial_element_data_map;
+        // Raw YAML is authoritative when a typed snapshot cannot be completed.
+        std::unordered_set<SimpleGuid> malformed_property_payloads;
         std::string source_file_path;
         
     };
@@ -133,13 +135,20 @@ namespace Salix {
         const TypeInfo* type_info = ByteMirror::get_type_info_by_name(source_element.type_name);
         if (type_info) {
             std::map<std::string, PropertyValue> property_map;
-            // Iterate through all reflected properties for this element type
-            for (const auto& prop : ByteMirror::get_all_properties_for_type(type_info)) {
-                // If the property exists in the YAML data...
-                if (source_element.data[prop.name]) {
-                    // ...convert it to a PropertyValue and store it in our map.
-                    property_map[prop.name] = YAML::node_to_property_value(source_element.data[prop.name], prop);
+            if (source_element.data.IsMap()) {
+                for (const auto& prop : ByteMirror::get_all_properties_for_type(type_info)) {
+                    try {
+                        const YAML::Node node = source_element.data[prop.name];
+                        if (node)
+                            property_map[prop.name] = YAML::node_to_property_value(node, prop);
+                    } catch (const YAML::Exception& error) {
+                        snapshot.pimpl->malformed_property_payloads.insert(element_copy.id);
+                        LOG_ERROR("Cannot fossilize property '" << prop.name << "' for element "
+                            << element_copy.id.get_value() << ": " << error.what());
+                    }
                 }
+            } else {
+                snapshot.pimpl->malformed_property_payloads.insert(element_copy.id);
             }
             // Store the complete property map for this element in the snapshot
             snapshot.pimpl->fossilized_element_data_map[element_copy.id] = property_map;
@@ -372,6 +381,14 @@ namespace Salix {
         const auto* fossilized_map = get_fossilized_data_for_element(live_element.id);
         const YAML::Node& live_data = live_element.data;
 
+        // Incomplete typed data cannot represent the original authored value.
+        // Compare the preserved YAML instead, so an unchanged malformed field
+        // does not become a spurious edit and repairing it is still detected.
+        if (pimpl->malformed_property_payloads.count(live_element.id)) {
+            return YAML::Dump(live_data) != pimpl->initial_element_data_map.at(live_element.id);
+        }
+        if (!live_data.IsMap()) return true;
+
         // 3. If the snapshot has no data for this element, or if property counts differ, it's modified.
         if (!fossilized_map || live_data.size() != fossilized_map->size()) {
             return true;
@@ -396,7 +413,12 @@ namespace Salix {
             PropertyValue current_value;
             for (const auto& prop : ByteMirror::get_all_properties_for_type(type_info)) {
                 if (prop.name == property_name) {
-                    current_value = YAML::node_to_property_value(live_value_node, prop);
+                    try {
+                        current_value = YAML::node_to_property_value(live_value_node, prop);
+                    } catch (const YAML::Exception&) {
+                        // A newly malformed value differs from the valid baseline.
+                        return true;
+                    }
                     break;
                 }
             }
