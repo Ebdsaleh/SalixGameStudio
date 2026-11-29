@@ -416,9 +416,9 @@ struct CameraLoadProbe : Camera {
     void on_load(const InitContext& context) override {
         ++loads;
         loaded_fov=get_field_of_view();
-        if (auto* owner=get_owner()) {
-            loaded_owner=owner->get_id();
-            if (auto* transform=owner->get_transform())
+        if (auto* owning_entity=get_owner()) {
+            loaded_owner=owning_entity->get_id();
+            if (auto* transform=owning_entity->get_transform())
                 loaded_position=transform->get_position();
         }
         Camera::on_load(context);
@@ -481,6 +481,117 @@ TEST_SUITE("EditorCRI042_ArchetypeInstantiator") {
                 CHECK(observed==id(4294967317ULL));
             CHECK(camera->get_owner()==owner);
             CHECK(camera->loads==1);
+        }
+    }
+}
+
+namespace {
+using namespace EditorCri;
+
+// ByteMirror's registry stores mutable TypeInfo values, exposed through a
+// const view. For these serial tests only, temporarily substitute the
+// descriptor of a real Camera property. Restore it before leaving the case;
+// do not change production registries, setters, or instantiator code.
+struct ProjectionDescriptorGuard {
+    TypeInfo incomplete_metadata;
+    Property* property=nullptr;
+    PropertyType saved_type=PropertyType::EnumClass;
+    const TypeInfo* saved_metadata=nullptr;
+
+    ProjectionDescriptorGuard() {
+        register_types();
+        const auto* info=ByteMirror::get_type_info_by_name("Camera");
+        REQUIRE(info);
+        auto& properties=const_cast<TypeInfo*>(info)->properties;
+        for(auto& candidate:properties) {
+            if(candidate.name=="projection_mode") {
+                property=&candidate;
+                break;
+            }
+        }
+        REQUIRE(property);
+        saved_type=property->type;
+        saved_metadata=property->contained_type_info;
+    }
+
+    ~ProjectionDescriptorGuard() {
+        if(property) {
+            property->type=saved_type;
+            property->contained_type_info=saved_metadata;
+        }
+    }
+    ProjectionDescriptorGuard(const ProjectionDescriptorGuard&)=delete;
+    ProjectionDescriptorGuard& operator=(const ProjectionDescriptorGuard&)=delete;
+};
+}
+
+TEST_SUITE("EditorCRI043_ArchetypeInstantiator") {
+    using namespace EditorCri;
+
+    TEST_CASE("CRI043 ArchetypeInstantiator: integer enum descriptor applies valid value in both paths") {
+        CameraInstantiationParity f("{projection_mode: 1, field_of_view: 64}");
+        ProjectionDescriptorGuard descriptor;
+        REQUIRE(static_cast<int>(ProjectionMode::Orthographic)==1);
+        descriptor.property->type=PropertyType::Enum;
+        descriptor.property->contained_type_info=nullptr;
+        const auto before=YAML::Dump(f.authored.elements[0].data);
+        f.instantiate_both();
+        for(auto* realm:{&f.single,&f.multiple}) {
+            auto* camera=f.get(*realm);
+            CHECK(camera->get_projection_mode()==ProjectionMode::Orthographic);
+            CHECK(camera->get_field_of_view()==doctest::Approx(64.f));
+        }
+        CHECK(YAML::Dump(f.authored.elements[0].data)==before);
+    }
+
+    TEST_CASE("CRI043 ArchetypeInstantiator: scoped enum without complete metadata retains default") {
+        CameraInstantiationParity f("{projection_mode: Orthographic, field_of_view: 67}");
+        ProjectionDescriptorGuard descriptor;
+        REQUIRE(descriptor.property->type==PropertyType::EnumClass);
+        SUBCASE("no contained type") {
+            descriptor.property->contained_type_info=nullptr;
+        }
+        SUBCASE("contained type without type index") {
+            REQUIRE_FALSE(descriptor.incomplete_metadata.type_index.has_value());
+            descriptor.property->contained_type_info=&descriptor.incomplete_metadata;
+        }
+        SUBCASE("type index without registered enum") {
+            descriptor.incomplete_metadata.type_index=typeid(ProjectionDescriptorGuard);
+            REQUIRE(EnumRegistry::get_enum_data_as_ptr(*descriptor.incomplete_metadata.type_index)==nullptr);
+            descriptor.property->contained_type_info=&descriptor.incomplete_metadata;
+        }
+        f.instantiate_both();
+        for(auto* realm:{&f.single,&f.multiple}) {
+            auto* camera=f.get(*realm);
+            CHECK(camera->get_projection_mode()==ProjectionMode::Perspective);
+            CHECK(camera->get_field_of_view()==doctest::Approx(67.f));
+        }
+    }
+
+    TEST_CASE("CRI043 ArchetypeInstantiator: unsupported aggregate descriptors do not invoke scalar setter") {
+        CameraInstantiationParity f("{projection_mode: {value: 1}, orthographic_size: 16}");
+        ProjectionDescriptorGuard descriptor;
+        SUBCASE("Class") {descriptor.property->type=PropertyType::Class;}
+        SUBCASE("Struct") {descriptor.property->type=PropertyType::Struct;}
+        // Seed a non-default value to detect an accidental generic int-zero
+        // setter call, while preserving the actual Camera construction path.
+        struct SeededCameraGuard {
+            SeededCameraGuard() {
+                ByteMirror::register_constructor("Camera",[]()->Element* {
+                    auto* camera=new Camera;
+                    camera->set_projection_mode(ProjectionMode::Orthographic);
+                    return camera;
+                });
+            }
+            ~SeededCameraGuard() {
+                ByteMirror::register_constructor("Camera",[]()->Element* {return new Camera;});
+            }
+        } constructor;
+        f.instantiate_both();
+        for(auto* realm:{&f.single,&f.multiple}) {
+            auto* camera=f.get(*realm);
+            CHECK(camera->get_projection_mode()==ProjectionMode::Orthographic);
+            CHECK(camera->get_orthographic_size()==doctest::Approx(16.f));
         }
     }
 }
