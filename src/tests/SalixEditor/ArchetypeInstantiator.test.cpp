@@ -395,3 +395,92 @@ TEST_SUITE("EditorCRI040_ArchetypeInstantiator") {
         CHECK(child->get_transform()->get_position().x==doctest::Approx(3.f));
     }
 }
+
+namespace {
+using namespace EditorCri;
+
+// Observe the real Camera lifecycle without replacing reflection, entity
+// registration, or the actual Camera initialization behavior.
+struct CameraLoadProbe : Camera {
+    int loads=0;
+    std::vector<SimpleGuid> initialization_ids;
+    SimpleGuid loaded_owner=SimpleGuid::invalid();
+    float loaded_fov=0;
+    Vector3 loaded_position{0,0,0};
+
+    void initialize() override {
+        initialization_ids.push_back(get_id());
+        Camera::initialize();
+    }
+
+    void on_load(const InitContext& context) override {
+        ++loads;
+        loaded_fov=get_field_of_view();
+        if (auto* owner=get_owner()) {
+            loaded_owner=owner->get_id();
+            if (auto* transform=owner->get_transform())
+                loaded_position=transform->get_position();
+        }
+        Camera::on_load(context);
+    }
+};
+
+struct CameraConstructorGuard {
+    CameraConstructorGuard() {
+        register_types();
+        ByteMirror::register_constructor("Camera",[]()->Element* {return new CameraLoadProbe;});
+    }
+    ~CameraConstructorGuard() {
+        ByteMirror::register_constructor("Camera",[]()->Element* {return new Camera;});
+    }
+};
+}
+
+TEST_SUITE("EditorCRI042_ArchetypeInstantiator") {
+    using namespace EditorCri;
+
+    TEST_CASE("CRI042 ArchetypeInstantiator: both paths load authored camera exactly once after sibling properties") {
+        CameraConstructorGuard constructor;
+        InitContext context{};
+        auto a=entity(11,"Owner");
+        // Deliberately place the camera before the authored transform.
+        a.elements.push_back(element("Camera",21,"{field_of_view: 68}"));
+        a.elements.push_back(element("Transform",22,"{position: {x: 4, y: 5, z: 6}}"));
+        Realm single,multiple;
+        ArchetypeInstantiator::instantiate(a,&single,context);
+        ArchetypeInstantiator::instantiate_realm({a},&multiple,context);
+        for(auto* realm:{&single,&multiple}) {
+            auto* owner=realm->get_entity_by_id(id(11));
+            REQUIRE(owner);
+            auto* camera=dynamic_cast<CameraLoadProbe*>(owner->get_element_by_id(id(21)));
+            REQUIRE(camera);
+            CHECK(camera->loads==1);
+            CHECK(camera->loaded_owner==id(11));
+            CHECK(camera->loaded_fov==doctest::Approx(68.f));
+            CHECK(camera->loaded_position.x==doctest::Approx(4.f));
+            CHECK(camera->loaded_position.y==doctest::Approx(5.f));
+            CHECK(camera->loaded_position.z==doctest::Approx(6.f));
+        }
+    }
+
+    TEST_CASE("CRI042 ArchetypeInstantiator: component initialization sees authored identity in both paths") {
+        CameraConstructorGuard constructor;
+        InitContext context{};
+        auto a=entity(11,"Owner");
+        a.elements.push_back(element("Camera",4294967317ULL,"{field_of_view: 60}"));
+        Realm single,multiple;
+        ArchetypeInstantiator::instantiate(a,&single,context);
+        ArchetypeInstantiator::instantiate_realm({a},&multiple,context);
+        for(auto* realm:{&single,&multiple}) {
+            auto* owner=realm->get_entity_by_id(id(11));
+            REQUIRE(owner);
+            auto* camera=dynamic_cast<CameraLoadProbe*>(owner->get_element_by_id(id(4294967317ULL)));
+            REQUIRE(camera);
+            REQUIRE_FALSE(camera->initialization_ids.empty());
+            for(const auto& observed:camera->initialization_ids)
+                CHECK(observed==id(4294967317ULL));
+            CHECK(camera->get_owner()==owner);
+            CHECK(camera->loads==1);
+        }
+    }
+}
