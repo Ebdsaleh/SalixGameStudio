@@ -9,44 +9,61 @@
 #include <Salix/core/InitContext.h>
 #include <vector>
 #include <optional>
+#include <iostream>
 
 namespace Salix {
 
     namespace {
         void apply_authored_properties(Element* element, const ElementArchetype& archetype, const TypeInfo* type_info) {
+            if (!archetype.data || archetype.data.IsNull()) return;
+            if (!archetype.data.IsMap()) {
+                std::cerr << "[ArchetypeInstantiator] Expected property map for "
+                          << archetype.type_name << " (ID " << archetype.id.get_value() << ")" << std::endl;
+                return;
+            }
+
             for (const auto& prop : ByteMirror::get_all_properties_for_type(type_info)) {
                 if (prop.is_read_only || !prop.set_data) continue;
-                const YAML::Node node = archetype.data[prop.name];
-                if (!node) continue;
-
-                // The generic YAML converter returns a default int for unsupported
-                // types. Never pass that placeholder to an unrelated typed setter.
                 std::optional<PropertyValue> value;
-                switch (prop.type) {
-                    case PropertyType::Enum:
-                        value = node.as<int>();
-                        break;
-                    case PropertyType::EnumClass: {
-                        if (!prop.contained_type_info || !prop.contained_type_info->type_index)
+                try {
+                    const YAML::Node node = archetype.data[prop.name];
+                    if (!node) continue;
+
+                    // The generic YAML converter returns a default int for unsupported
+                    // types. Never pass that placeholder to an unrelated typed setter.
+                    switch (prop.type) {
+                        case PropertyType::Enum:
+                            value = node.as<int>();
                             break;
-                        const auto* names = EnumRegistry::get_enum_data_as_ptr(*prop.contained_type_info->type_index);
-                        if (!names) break;
-                        const auto name = node.as<std::string>();
-                        for (const auto& entry : names->value_to_string) {
-                            if (entry.second == name) {
-                                value = entry.first;
+                        case PropertyType::EnumClass: {
+                            if (!prop.contained_type_info || !prop.contained_type_info->type_index)
                                 break;
+                            const auto* names = EnumRegistry::get_enum_data_as_ptr(*prop.contained_type_info->type_index);
+                            if (!names) break;
+                            const auto name = node.as<std::string>();
+                            for (const auto& entry : names->value_to_string) {
+                                if (entry.second == name) {
+                                    value = entry.first;
+                                    break;
+                                }
                             }
+                            // An unrecognized name leaves the component's default intact.
+                            break;
                         }
-                        // An unrecognized name leaves the component's default intact.
-                        break;
+                        case PropertyType::Class:
+                        case PropertyType::Struct:
+                            break;
+                        default:
+                            value = YAML::node_to_property_value(node, prop);
+                            break;
                     }
-                    case PropertyType::Class:
-                    case PropertyType::Struct:
-                        break;
-                    default:
-                        value = YAML::node_to_property_value(node, prop);
-                        break;
+                } catch (const YAML::Exception& error) {
+                    // Invalid authored data must not abort the preview rebuild.
+                    // Keep the current value, report the exact field, and continue.
+                    std::cerr << "[ArchetypeInstantiator] Invalid property '" << prop.name
+                              << "' on " << archetype.type_name << " (ID "
+                              << archetype.id.get_value() << "): " << error.what() << std::endl;
+                    continue;
                 }
                 if (value)
                     std::visit([&](auto& typed_value) { prop.set_data(element, &typed_value); }, *value);
