@@ -7,12 +7,14 @@
 #include <Salix/gui/imgui/ImGuiThemeManager.h>
 #include <Salix/gui/imgui/ImGuiFontManager.h>
 #include <Salix/events/sdl/SDLEvent.h>
+#include <functional>
 namespace {
 using namespace EditorCri;
 struct EngineProbe:EngineInterface{
     EngineMode mode=EngineMode::None;bool running=false;float scale=1;
     void switch_state(AppStateType)override{}
-    void set_mode(EngineMode m)override{mode=m;}
+    std::function<void(EngineMode)> mode_callback;
+    void set_mode(EngineMode m)override{mode=m;if(mode_callback)mode_callback(m);}
     EngineMode get_mode()const override{return mode;}
     bool is_running()const override{return running;}
     const bool is_running(bool keep)override{running=keep;return running;}
@@ -637,5 +639,36 @@ TEST_SUITE("EditorCRI026_EditorState") {
         CHECK(renderer.depth_clears==1);
         CHECK(s.f.gui.renders==1);
         CHECK(s.f.gui.platforms==1);
+    }
+}
+
+TEST_SUITE("EditorCRI044_EditorState") {
+    using namespace EditorCri;
+    TEST_CASE("CRI044 EditorState: startup in live data mode reports unsupported loading path without loading YAML") {
+        StartupFixture s;
+        int editor_mode_requests=0;
+        // The engine receives set_mode after EditorContext creation and
+        // before the initial realm load. Supply an existing valid data mode
+        // at that dependency boundary; no invalid enum values are injected.
+        s.f.engine.mode_callback=[&](EngineMode mode) {
+            if(mode!=EngineMode::Editor) return;
+            ++editor_mode_requests;
+            auto* context=s.f.state.get_context_for_testing();
+            REQUIRE(context);
+            context->data_mode=EditorDataMode::Live;
+        };
+        DiagnosticErrorCapture errors;
+        s.enter();
+        auto* context=s.f.state.get_context_for_testing();
+        REQUIRE(context);
+        REQUIRE(context->editor_realm_manager);
+        CHECK(editor_mode_requests==1);
+        CHECK(context->data_mode==EditorDataMode::Live);
+        CHECK(context->editor_realm_manager->realm_is_empty());
+        CHECK(context->editor_realm_manager->get_archetype(id(11))==nullptr);
+        CHECK(errors.output.str().find("Invalid EditorDataMode detected!")!=std::string::npos);
+        CHECK(s.f.engine.get_mode()==EngineMode::Editor);
+        CHECK(s.renderer.creates==2);
+        CHECK(s.window.resizes==1);
     }
 }
