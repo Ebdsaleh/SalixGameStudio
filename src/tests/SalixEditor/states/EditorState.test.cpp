@@ -751,7 +751,18 @@ TEST_SUITE("EditorCRI045_EditorState") {
         CHECK(stacks_balanced);
         CHECK(editor_host_not_docked);
         REQUIRE(f.context()->preview_realm);
-        CHECK(f.context()->preview_realm->get_entity_by_id(id(11))!=nullptr);
+        auto* live=f.context()->preview_realm->get_entity_by_id(id(11));
+        REQUIRE(live);
+        CHECK_FALSE(f.context()->realm_is_dirty);
+
+        // Preview synchronization runs after the frame's event drain and
+        // queues OnMainCameraChangedEvent, even without an authored camera.
+        CHECK_FALSE(f.startup.f.events.is_queue_empty());
+        // The subsequent regular editor frame must drain that notification
+        // without rebuilding the already synchronized preview.
+        f.frame();
         CHECK(f.startup.f.events.is_queue_empty());
+        CHECK_FALSE(f.context()->realm_is_dirty);
+        CHECK(f.context()->preview_realm->get_entity_by_id(id(11))==live);
     }
 }
