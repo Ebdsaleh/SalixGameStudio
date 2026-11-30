@@ -672,3 +672,86 @@ TEST_SUITE("EditorCRI044_EditorState") {
         CHECK(s.window.resizes==1);
     }
 }
+
+TEST_SUITE("EditorCRI045_EditorState") {
+    using namespace EditorCri;
+
+    TEST_CASE("CRI045 EditorState: update inside a genuinely docked window applies existing docking restriction") {
+        FrameFixture f;
+        const char* guest_name="CRI045 Docked Guest";
+        ImGuiID dockspace_id=0;
+        bool docked_with_host=false;
+        bool restriction_before=false;
+        bool restriction_after=false;
+        bool current_window_restored=false;
+        bool stacks_balanced=false;
+        bool editor_host_not_docked=false;
+
+        // Create and submit a genuine dockspace in an independent ImGui
+        // window. The docking API establishes all window/node ownership.
+        // No fabricated DockNode or HostWindow pointers are installed.
+        auto frame=[&](bool update_editor) {
+            f.gui.frame([&] {
+                ImGui::SetNextWindowPos(ImVec2(20,20),ImGuiCond_Always);
+                ImGui::SetNextWindowSize(ImVec2(600,400),ImGuiCond_Always);
+                ImGui::Begin("CRI045 Dock Host",nullptr,
+                    ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking);
+                if(!dockspace_id) {
+                    dockspace_id=ImGui::GetID("CRI045 Test Dockspace");
+                    ImGui::DockBuilderAddNode(dockspace_id,ImGuiDockNodeFlags_DockSpace);
+                    ImGui::DockBuilderSetNodeSize(dockspace_id,ImVec2(580,360));
+                    ImGui::DockBuilderDockWindow(guest_name,dockspace_id);
+                    ImGui::DockBuilderFinish(dockspace_id);
+                }
+                ImGui::DockSpace(dockspace_id,ImVec2(0,0));
+                ImGui::End();
+
+                ImGui::SetNextWindowDockID(dockspace_id,ImGuiCond_Always);
+                ImGui::Begin(guest_name);
+                ImGui::TextUnformatted("Docked fixture content");
+                if(update_editor) {
+                    auto* guest=ImGui::GetCurrentWindow();
+                    auto* node=guest->DockNode;
+                    docked_with_host=node && node->HostWindow;
+                    if(docked_with_host) {
+                        const auto node_id=node->ID;
+                        const int windows=f.gui.current->CurrentWindowStack.Size;
+                        const int styles=f.gui.current->StyleVarStack.Size;
+                        const int colors=f.gui.current->ColorStack.Size;
+                        restriction_before=(node->LocalFlags & ImGuiDockNodeFlags_NoDockingOverOther)!=0;
+
+                        // Execute the existing EditorState frame while the
+                        // guest is current, not through a copied test helper.
+                        f.startup.f.state.update(.016f);
+
+                        auto* current_node=ImGui::DockBuilderGetNode(node_id);
+                        restriction_after=current_node &&
+                            (current_node->LocalFlags & ImGuiDockNodeFlags_NoDockingOverOther)!=0;
+                        current_window_restored=ImGui::GetCurrentWindow()==guest;
+                        stacks_balanced=f.gui.current->CurrentWindowStack.Size==windows &&
+                            f.gui.current->StyleVarStack.Size==styles &&
+                            f.gui.current->ColorStack.Size==colors;
+                        auto* editor_host=ImGui::FindWindowByName("Salix Editor Dockspace");
+                        editor_host_not_docked=editor_host &&
+                            (editor_host->Flags & ImGuiWindowFlags_NoDocking)!=0 &&
+                            editor_host->DockNode==nullptr;
+                    }
+                }
+                ImGui::End();
+            });
+        };
+
+        frame(false);
+        frame(false);
+        frame(true);
+        REQUIRE(docked_with_host);
+        CHECK_FALSE(restriction_before);
+        CHECK(restriction_after);
+        CHECK(current_window_restored);
+        CHECK(stacks_balanced);
+        CHECK(editor_host_not_docked);
+        REQUIRE(f.context()->preview_realm);
+        CHECK(f.context()->preview_realm->get_entity_by_id(id(11))!=nullptr);
+        CHECK(f.startup.f.events.is_queue_empty());
+    }
+}
