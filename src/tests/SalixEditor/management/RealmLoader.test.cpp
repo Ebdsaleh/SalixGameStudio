@@ -141,3 +141,113 @@ TEST_SUITE("EditorCRI011_RealmLoader") {
         TempRealm f;auto r=load(f,"Entities: [{name: Root, id: 11, elements: {null: {id: 21}, Good: {id: 22}}}]");REQUIRE(r.size()==1);REQUIRE(r[0].elements.size()==1);CHECK(r[0].elements[0].type_name=="Good");
     }
 }
+
+#include <iostream>
+#include <sstream>
+#include <streambuf>
+#include <string_view>
+
+namespace {
+using namespace EditorCri;
+
+// Simulate an unavailable diagnostic output sink. Returning a short write
+// makes the real ostream report a failure; the loader itself is not mocked.
+struct FailingLoaderOutput : std::stringbuf {
+    std::string_view target;
+    int failures=0;
+    explicit FailingLoaderOutput(std::string_view text):target(text){}
+    std::streamsize xsputn(const char* text,std::streamsize count) override {
+        if(std::string_view(text,static_cast<std::size_t>(count)).find(target)!=std::string_view::npos) {
+            ++failures;
+            return 0;
+        }
+        return std::stringbuf::xsputn(text,count);
+    }
+};
+
+struct LoaderOutputGuard {
+    FailingLoaderOutput output;
+    std::ostringstream errors;
+    std::streambuf* previous_out=std::cout.rdbuf();
+    std::streambuf* previous_err=std::cerr.rdbuf();
+    std::ostream* previous_tie=std::cerr.tie();
+    std::ios::iostate previous_mask=std::cout.exceptions();
+    std::ios::iostate previous_out_state=std::cout.rdstate();
+    std::ios::iostate previous_err_state=std::cerr.rdstate();
+
+    explicit LoaderOutputGuard(std::string_view target):output(target) {
+        REQUIRE(std::cout.good());
+        REQUIRE(std::cerr.good());
+        // Allow the catch handler to report errors independently of cout.
+        std::cerr.tie(nullptr);
+        std::cerr.rdbuf(errors.rdbuf());
+        std::cout.rdbuf(&output);
+        std::cout.exceptions(std::ios::badbit | std::ios::failbit);
+    }
+    ~LoaderOutputGuard() {
+        std::cout.exceptions(std::ios::goodbit);
+        std::cout.rdbuf(previous_out);
+        std::cout.clear(previous_out_state);
+        std::cout.exceptions(previous_mask);
+        std::cerr.rdbuf(previous_err);
+        std::cerr.clear(previous_err_state);
+        std::cerr.tie(previous_tie);
+    }
+    LoaderOutputGuard(const LoaderOutputGuard&)=delete;
+    LoaderOutputGuard& operator=(const LoaderOutputGuard&)=delete;
+};
+}
+
+TEST_SUITE("EditorCRI044_RealmLoader") {
+    using namespace EditorCri;
+
+    TEST_CASE("CRI044 RealmLoader: failed diagnostic stream before parsing returns empty and reports unexpected error") {
+        TempRealm file;
+        const auto path=file.write("Entities: [{name: Root, id: 11}]");
+        std::vector<EntityArchetype> result;
+        std::string diagnostic;
+        int failures=0;
+        {
+            LoaderOutputGuard guard("[RealmLoader] Parsing ");
+            result=load_archetypes_from_file(path);
+            failures=guard.output.failures;
+            diagnostic=guard.errors.str();
+        }
+        CHECK(failures==1);
+        CHECK(result.empty());
+        CHECK(diagnostic.find("[RealmLoader] Unexpected error:")!=std::string::npos);
+        CHECK(std::cout.good());
+        CHECK(std::cerr.good());
+
+        // The fixture does not leave the loader or the output sink damaged.
+        result=load_archetypes_from_file(path);
+        REQUIRE(result.size()==1);
+        CHECK(result[0].id==id(11));
+        CHECK(result[0].name=="Root");
+    }
+
+    TEST_CASE("CRI044 RealmLoader: failed completion diagnostic retains already parsed records") {
+        TempRealm file;
+        const auto path=file.write("Entities: [{name: Root, id: 11, elements: {Transform: {id: 21, name: Local}}}, {name: Child, id: 12, parent: 11}]");
+        std::vector<EntityArchetype> result;
+        std::string diagnostic;
+        int failures=0;
+        {
+            LoaderOutputGuard guard("[RealmLoader] Successfully loaded ");
+            result=load_archetypes_from_file(path);
+            failures=guard.output.failures;
+            diagnostic=guard.errors.str();
+        }
+        CHECK(failures==1);
+        CHECK(diagnostic.find("[RealmLoader] Unexpected error:")!=std::string::npos);
+        REQUIRE(result.size()==2);
+        CHECK(result[0].id==id(11));
+        REQUIRE(result[0].elements.size()==1);
+        CHECK(result[0].elements[0].id==id(21));
+        CHECK(result[0].elements[0].data["name"].as<std::string>()=="Local");
+        CHECK(result[1].id==id(12));
+        CHECK(result[1].parent_id==id(11));
+        CHECK(std::cout.good());
+        CHECK(std::cerr.good());
+    }
+}
