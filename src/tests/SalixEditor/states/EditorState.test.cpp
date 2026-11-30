@@ -766,3 +766,90 @@ TEST_SUITE("EditorCRI045_EditorState") {
         CHECK(f.context()->preview_realm->get_entity_by_id(id(11))==live);
     }
 }
+
+TEST_SUITE("EditorCRI047_EditorState") {
+    using namespace EditorCri;
+
+    TEST_CASE("CRI047 EditorState: preexisting docked window with editor host name receives both restrictions") {
+        FrameFixture f;
+        const char* editor_name="Salix Editor Dockspace";
+        ImGuiID outer_id=0;
+        const ImGuiDockNodeFlags restrictions=ImGuiDockNodeFlags_NoDockingOverOther |
+            ImGuiDockNodeFlags_NoDockingSplitOther;
+        bool ready=false;
+        bool initially_unrestricted=false;
+        bool restrictions_applied=false;
+        bool same_window=false;
+        bool balanced=false;
+        bool flags_preserved=false;
+
+        // ImGui uses the first Begin() flags for all subsequent Begin()
+        // calls with the same name in a frame. Exercise the real name
+        // collision case, with a docked window already submitted by
+        // another UI producer. Do not modify any internal node pointers.
+        auto frame=[&](bool update_editor) {
+            f.gui.frame([&] {
+                ImGui::SetNextWindowPos(ImVec2(30,30),ImGuiCond_Always);
+                ImGui::SetNextWindowSize(ImVec2(900,650),ImGuiCond_Always);
+                ImGui::Begin("CRI047 Outer Dock Host",nullptr,
+                    ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking);
+                if(!outer_id) {
+                    outer_id=ImGui::GetID("CRI047 Outer Dockspace");
+                    ImGui::DockBuilderAddNode(outer_id,ImGuiDockNodeFlags_DockSpace);
+                    ImGui::DockBuilderSetNodeSize(outer_id,ImVec2(880,600));
+                    ImGui::DockBuilderDockWindow(editor_name,outer_id);
+                    ImGui::DockBuilderFinish(outer_id);
+                }
+                ImGui::DockSpace(outer_id,ImVec2(0,0));
+                ImGui::End();
+
+                ImGui::SetNextWindowDockID(outer_id,ImGuiCond_Always);
+                ImGui::Begin(editor_name,nullptr,ImGuiWindowFlags_MenuBar |
+                    ImGuiWindowFlags_NoSavedSettings);
+                auto* host=ImGui::GetCurrentWindow();
+                ImGui::TextUnformatted("Preexisting UI producer");
+                const auto node_id=host->DockNode ? host->DockNode->ID : ImGuiID(0);
+                const bool has_host=host->DockNode && host->DockNode->HostWindow;
+                if(update_editor && has_host)
+                    initially_unrestricted=(host->DockNode->LocalFlags & restrictions)==0;
+                ImGui::End();
+
+                if(update_editor && has_host) {
+                    ready=true;
+                    auto* previous=ImGui::GetCurrentWindow();
+                    const int windows=f.gui.current->CurrentWindowStack.Size;
+                    const int styles=f.gui.current->StyleVarStack.Size;
+                    const int colors=f.gui.current->ColorStack.Size;
+
+                    // A second Begin of the named host happens within
+                    // update; the first producer's docking state remains.
+                    f.startup.f.state.update(.016f);
+
+                    auto* actual=ImGui::FindWindowByName(editor_name);
+                    auto* node=ImGui::DockBuilderGetNode(node_id);
+                    same_window=actual==host && actual->BeginCount==2 &&
+                        node && actual->DockNode==node;
+                    restrictions_applied=node && (node->LocalFlags & restrictions)==restrictions;
+                    flags_preserved=actual && (actual->Flags & ImGuiWindowFlags_NoDocking)==0;
+                    balanced=ImGui::GetCurrentWindow()==previous &&
+                        f.gui.current->CurrentWindowStack.Size==windows &&
+                        f.gui.current->StyleVarStack.Size==styles &&
+                        f.gui.current->ColorStack.Size==colors;
+                }
+            });
+        };
+
+        frame(false);
+        frame(false);
+        frame(true);
+        REQUIRE(ready);
+        CHECK(initially_unrestricted);
+        CHECK(same_window);
+        CHECK(flags_preserved);
+        CHECK(restrictions_applied);
+        CHECK(balanced);
+        REQUIRE(f.context()->preview_realm);
+        CHECK(f.context()->preview_realm->get_entity_by_id(id(11))!=nullptr);
+        CHECK_FALSE(f.context()->realm_is_dirty);
+    }
+}
