@@ -459,3 +459,80 @@ TEST_SUITE("EditorCRI014_TypeDrawer") {
         GuiFrame g;auto n=YAML::Load("{Value: {r: 0.2,g: 0.3,b: 0.4,a: 0.5}, other: 7}");color_options014();drag_first_component(g,[&]{TypeDrawer::draw_yaml_property(prop(PropertyType::Color),n);});auto c=n["Value"].as<Color>();CHECK(c.r>.2f);CHECK(c.a==doctest::Approx(.5));CHECK(n["other"].as<int>()==7);
     }
 }
+
+#include <stdexcept>
+namespace {
+using namespace EditorCri;
+
+// A live property backend may reject a write. Keep the real drawer and
+// widget interaction, and observe propagation at the PropertyHandle boundary.
+struct RejectingStringHandle : HandleProbe {
+    bool reject=true;
+    int rejected_writes=0;
+    RejectingStringHandle():HandleProbe(prop(PropertyType::String),std::string(96,'a')){}
+    void set_value(const PropertyValue& next) override {
+        if(reject) {
+            ++rejected_writes;
+            throw std::runtime_error("Fixture property write rejected");
+        }
+        HandleProbe::set_value(next);
+    }
+};
+}
+
+TEST_SUITE("EditorCRI051_TypeDrawer") {
+    using namespace EditorCri;
+
+    TEST_CASE("CRI051 TypeDrawer: rejected live string edit propagates and later edit succeeds") {
+        GuiFrame g;
+        EditorContext context;
+        RejectingStringHandle handle;
+        const auto original=std::get<std::string>(handle.value);
+        int observed_errors=0;
+        auto draw=[&] {
+            // Catch inside the host frame, so the fixture can always End
+            // its own window and complete ImGui's frame normally.
+            try {
+                TypeDrawer::draw_property("##Text",handle,&context);
+            } catch(const std::runtime_error& e) {
+                CHECK(std::string(e.what())=="Fixture property write rejected");
+                ++observed_errors;
+            }
+        };
+        replace_text(g,draw,"rejected text");
+        CHECK(handle.rejected_writes>0);
+        CHECK(observed_errors==handle.rejected_writes);
+        CHECK(handle.writes==0);
+        CHECK(std::get<std::string>(handle.value)==original);
+        CHECK(g.current->DisabledStackSize==0);
+        CHECK(g.current->StyleVarStack.Size==0);
+
+        handle.reject=false;
+        // Release the previous input's focus before starting a fresh edit.
+        ImGui::ClearActiveID();
+        replace_text(g,draw,"accepted text");
+        CHECK(handle.writes>0);
+        CHECK(std::get<std::string>(handle.value)=="accepted text");
+        CHECK(observed_errors==handle.rejected_writes);
+        CHECK(g.current->DisabledStackSize==0);
+    }
+
+    TEST_CASE("CRI051 TypeDrawer: malformed YAML string reports conversion failure and repaired field remains editable") {
+        GuiFrame g;
+        auto data=YAML::Load("{Value: [invalid, text], other: retained}");
+        auto p=prop(PropertyType::String);
+        const auto before=YAML::Dump(data);
+        g.draw([&] {
+            CHECK_THROWS_AS(TypeDrawer::draw_yaml_property(p,data),YAML::Exception);
+        });
+        CHECK(YAML::Dump(data)==before);
+        CHECK(g.current->DisabledStackSize==0);
+        CHECK(g.current->StyleVarStack.Size==0);
+
+        data["Value"]=std::string(96,'b');
+        replace_text(g,[&]{TypeDrawer::draw_yaml_property(p,data);},"repaired text");
+        CHECK(data["Value"].as<std::string>()=="repaired text");
+        CHECK(data["other"].as<std::string>()=="retained");
+        CHECK(g.current->DisabledStackSize==0);
+    }
+}
