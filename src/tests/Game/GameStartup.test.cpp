@@ -3,6 +3,13 @@
 #include <Game/GameAPI.h>
 #include <Salix/core/InitContext.h>
 #include <Salix/core/EngineInterface.h>
+#include <Salix/assets/AssetManager.h>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <stdexcept>
+#include <system_error>
 #include <iostream>
 #include <memory>
 #include <sstream>
@@ -109,5 +116,119 @@ TEST_SUITE("CRI060") {
         CHECK_NOTHROW(state->update(0.016f));
         CHECK_NOTHROW(state->render(nullptr));
         CHECK_NOTHROW(state->on_exit());
+    }
+}
+
+namespace {
+    // GameState currently derives its project path from the process CWD.
+    // Redirect only this test process into an exclusively owned temp directory.
+    // Remove this adapter when startup accepts an explicit project descriptor.
+    class IsolatedStartupDirectory final {
+    public:
+        IsolatedStartupDirectory()
+            : original_cwd(std::filesystem::current_path()),
+              original_root(Salix::g_project_root_path) {
+            namespace fs = std::filesystem;
+            const auto parent = fs::temp_directory_path();
+            const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+            for (unsigned i = 0; i < 100; ++i) {
+                const auto candidate = parent / ("salix_cri061_" + std::to_string(stamp)
+                    + "_" + std::to_string(i));
+                if (fs::create_directory(candidate)) {
+                    owned = candidate;
+                    break;
+                }
+            }
+            if (owned.empty()) throw std::runtime_error("Could not allocate isolated test directory");
+            try {
+                fs::current_path(owned);
+            } catch (...) {
+                std::error_code ec;
+                fs::remove(owned, ec);
+                throw;
+            }
+        }
+
+        ~IsolatedStartupDirectory() {
+            Salix::g_project_root_path.swap(original_root);
+            std::error_code ec;
+            std::filesystem::current_path(original_cwd, ec);
+            // Never remove a directory if we could not leave it.
+            if (!ec) std::filesystem::remove_all(owned, ec);
+        }
+
+        IsolatedStartupDirectory(const IsolatedStartupDirectory&) = delete;
+        IsolatedStartupDirectory& operator=(const IsolatedStartupDirectory&) = delete;
+
+        std::filesystem::path descriptor() const {
+            return owned / "src" / "Sandbox" / "TestProject" / "TestProject.salixproj";
+        }
+        const std::filesystem::path& root() const { return owned; }
+
+    private:
+        std::filesystem::path original_cwd;
+        std::filesystem::path original_root;
+        std::filesystem::path owned;
+    };
+}
+
+TEST_SUITE("CRI061") {
+    TEST_CASE("Game startup missing descriptor does not create project data") {
+        IsolatedStartupDirectory directory;
+        StartupEngineStub engine;
+        Salix::AssetManager assets;
+        Salix::InitContext context{};
+        context.engine = &engine;
+        context.asset_manager = &assets;
+        context.engine_mode = Salix::EngineMode::Game;
+        std::unique_ptr<Salix::IAppState> state(create_game_state(Salix::AppStateType::Game));
+        REQUIRE(state != nullptr);
+        REQUIRE_FALSE(std::filesystem::exists(directory.descriptor()));
+        ErrorCapture errors;
+        CHECK_NOTHROW(state->on_enter(context));
+        CHECK(errors.str().find("Could not load project from file") != std::string::npos);
+        CHECK(errors.str().find("Path does not exist") != std::string::npos);
+        CHECK_NOTHROW(state->update(0.016f));
+        CHECK_NOTHROW(state->render(nullptr));
+        CHECK_NOTHROW(state->on_exit());
+        CHECK_NOTHROW(state->on_exit());
+        CHECK(std::filesystem::is_empty(directory.root()));
+    }
+
+    TEST_CASE("Game startup malformed descriptor preserves original project bytes") {
+        IsolatedStartupDirectory directory;
+        const auto path = directory.descriptor();
+        std::filesystem::create_directories(path.parent_path());
+        const std::string malformed = "{";
+        {
+            std::ofstream output(path, std::ios::binary);
+            REQUIRE(output.is_open());
+            output << malformed;
+            output.close();
+            REQUIRE(output.good());
+        }
+        StartupEngineStub engine;
+        Salix::AssetManager assets;
+        Salix::InitContext context{};
+        context.engine = &engine;
+        context.asset_manager = &assets;
+        context.engine_mode = Salix::EngineMode::Game;
+        std::unique_ptr<Salix::IAppState> state(create_game_state(Salix::AppStateType::Game));
+        REQUIRE(state != nullptr);
+        ErrorCapture errors;
+        CHECK_NOTHROW(state->on_enter(context));
+        CHECK(errors.str().find("Failed to deserialize project config") != std::string::npos);
+        CHECK(errors.str().find("Could not load project from file") != std::string::npos);
+        CHECK_NOTHROW(state->update(0.016f));
+        CHECK_NOTHROW(state->render(nullptr));
+        CHECK_NOTHROW(state->on_exit());
+        CHECK_NOTHROW(state->on_exit());
+        std::ifstream input(path, std::ios::binary);
+        REQUIRE(input.is_open());
+        const std::string actual((std::istreambuf_iterator<char>(input)),
+                                  std::istreambuf_iterator<char>());
+        CHECK(actual == malformed);
+        CHECK(std::distance(std::filesystem::directory_iterator(path.parent_path()),
+                            std::filesystem::directory_iterator()) == 1);
     }
 }

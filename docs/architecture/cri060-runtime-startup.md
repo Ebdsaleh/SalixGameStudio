@@ -61,3 +61,21 @@ both the empty-relative-path fallback and strengthened Windows regression
 assertion are already present. Do not apply that patch again. Importing
 external absolute paths and enforcing relative internal project references
 are separate responsibilities for later runtime path-policy review.
+
+## First measured Game.dll baseline (ea5c31e5)
+
+ERIDU native acceptance: 5/5 discovered CTest cases (0.09 s), 5/5
+doctest cases, 34/34 assertions, no failures/skips. OpenCppCoverage
+0.9.9.0 HTML archive contains only Game.dll and two compiled sources.
+Counted covered/uncovered line spans, rather than relying on rounded
+report percentages:
+
+| Source | Covered | Total | Uncovered |
+| --- | ---: | ---: | ---: |
+| GameFactory.cpp | 5 | 5 | 0 |
+| GameState.cpp | 18 | 55 | 37 |
+| Game.dll | 23 | 60 | 37 |
+
+Initial exact coverage 38.3333%; report displays 38%. No branch
+coverage or current combined Engine/Editor rerun is claimed. Keep
+this archive as the initial observational baseline.
