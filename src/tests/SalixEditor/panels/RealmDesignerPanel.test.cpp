@@ -1272,3 +1272,46 @@ TEST_SUITE("EditorCRI052_RealmDesignerPanel") {
         CHECK(YAML::Dump(rotation)==repaired);
     }
 }
+
+TEST_SUITE("EditorCRI053_RealmDesignerPanel") {
+    using namespace EditorCri;
+
+    TEST_CASE("CRI053 RealmDesignerPanel: missing parent terminates authored transform traversal without losing candidate") {
+        PickingFixture f;
+        f.add(11,0,0,0);
+        auto* a=f.v.f.c.ctx.editor_realm_manager->get_archetype(id(11));
+        REQUIRE(a);
+        a->parent_id=id(99);
+        for(auto mode:{ProjectionMode::Orthographic,ProjectionMode::Perspective}) {
+            CHECK_NOTHROW(f.pick(mode));
+            CHECK(f.selected()==id(11));
+            CHECK(f.v.f.c.ctx.selected_entity==f.v.f.live(11));
+        }
+        CHECK(a->parent_id==id(99));
+    }
+
+    TEST_CASE("CRI053 RealmDesignerPanel: scalar geometry payload and component ordering recover independently") {
+        PickingFixture f;
+        f.add(11,0,0,2);
+        f.add(12,0,0,0);
+        auto* a=f.v.f.c.ctx.editor_realm_manager->get_archetype(id(11));
+        REQUIRE(a);
+        REQUIRE(a->elements.size()==2);
+        // Put the collider first: world-matrix traversal must skip it.
+        std::swap(a->elements[0],a->elements[1]);
+        REQUIRE(a->elements[1].type_name=="Transform");
+        const auto original=YAML::Dump(a->elements[1].data);
+        a->elements[1].data.reset(YAML::Load("invalid transform"));
+        for(auto mode:{ProjectionMode::Orthographic,ProjectionMode::Perspective}) {
+            CHECK_NOTHROW(f.pick(mode));
+            CHECK(f.selected()==id(12));
+        }
+        CHECK(a->elements[1].data.as<std::string>()=="invalid transform");
+        a->elements[1].data.reset(YAML::Load(original));
+        for(auto mode:{ProjectionMode::Orthographic,ProjectionMode::Perspective}) {
+            CHECK_NOTHROW(f.pick(mode));
+            CHECK(f.selected()==id(11));
+        }
+        CHECK(YAML::Dump(a->elements[1].data)==original);
+    }
+}
