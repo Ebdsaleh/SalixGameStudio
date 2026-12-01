@@ -283,3 +283,57 @@ TEST_SUITE("EditorCRI041_RealmSnapshot") {
         CHECK(s.is_entity_modified(a));
     }
 }
+
+TEST_SUITE("EditorCRI053_RealmSnapshot") {
+    using namespace EditorCri;
+
+    TEST_CASE("CRI053 RealmSnapshot: full-width component lookup distinguishes hits and misses after move assignment") {
+        register_types();
+        auto a=entity(11,"Low"),b=entity(12,"High");
+        a.elements.push_back(element("Transform",21,"{name: Low}"));
+        b.elements.push_back(element("Transform",4294967317ULL,"{name: High}"));
+        a.elements[0].owner_id=a.id;
+        b.elements[0].owner_id=b.id;
+        auto snapshot=RealmSnapshot::load_from_entity_archetype_vector({a,b});
+        const auto* low=snapshot.get_element_by_id(id(21));
+        const auto* high=snapshot.get_element_by_id(id(4294967317ULL));
+        REQUIRE(low);
+        REQUIRE(high);
+        CHECK(low!=high);
+        CHECK(low->owner_id==a.id);
+        CHECK(high->owner_id==b.id);
+        CHECK(snapshot.get_element_by_id(id(8589934613ULL))==nullptr);
+        CHECK(snapshot.get_element_by_id(SimpleGuid::invalid())==nullptr);
+        RealmSnapshot moved;
+        moved=std::move(snapshot);
+        CHECK(moved.get_element_by_id(id(21))==low);
+        CHECK(moved.get_element_by_id(id(8589934613ULL))==nullptr);
+        CHECK(moved.get_element_by_id(id(4294967317ULL))==high);
+        CHECK(moved.validate_snapshot({a,b}));
+    }
+
+    TEST_CASE("CRI053 RealmSnapshot: malformed reflected camera string or enum is dirty until restored") {
+        register_types();
+        EnumRegistry::register_all_enums();
+        auto a=entity(11,"Owner");
+        a.elements.push_back(element("Camera",21,"{name: Local, projection_mode: Perspective, field_of_view: 45}"));
+        auto& e=a.elements[0];
+        e.owner_id=a.id;
+        auto snapshot=RealmSnapshot::load_from_entity_archetype_vector({a});
+        REQUIRE_FALSE(snapshot.is_element_modified(e));
+        const auto original=YAML::Dump(e.data);
+        const char* key="name";
+        SUBCASE("invalid string") {key="name";}
+        SUBCASE("invalid enum") {key="projection_mode";}
+        e.data[key]=YAML::Load("[invalid]");
+        const auto malformed=YAML::Dump(e.data);
+        CHECK(snapshot.is_element_modified(e));
+        CHECK(snapshot.is_entity_modified(a));
+        CHECK_FALSE(snapshot.validate_snapshot({a}));
+        CHECK(YAML::Dump(e.data)==malformed);
+        e.data.reset(YAML::Load(original));
+        CHECK_FALSE(snapshot.is_element_modified(e));
+        CHECK_FALSE(snapshot.is_entity_modified(a));
+        CHECK(snapshot.validate_snapshot({a}));
+    }
+}
