@@ -1242,3 +1242,53 @@ TEST_SUITE("EditorCRI034_WorldTreePanel") {
         CHECK(f.manager().is_dirty());
     }
 }
+
+#include <Salix/ecs/BoxCollider.h>
+#include <stdexcept>
+
+TEST_SUITE("EditorCRI052_WorldTreePanel") {
+    using namespace EditorCri;
+
+    TEST_CASE("CRI052 WorldTreePanel: failed default component creation leaves parent unchanged and permits retry") {
+        TreeActionFixture fixture;
+        auto& manager=fixture.manager();
+        REQUIRE(fixture.get(11));
+        const auto original_children=fixture.get(11)->child_ids;
+        const auto original_state=fixture.get(11)->state;
+        const auto original_count=manager.get_realm_size();
+        {
+            // Fail before allocating the collider, after the factory has
+            // already constructed the temporary Transform archetype.
+            struct ColliderConstructorGuard {
+                ColliderConstructorGuard() {
+                    ByteMirror::register_constructor("BoxCollider",[]()->Element* {
+                        throw std::runtime_error("Fixture collider construction failed");
+                    });
+                }
+                ~ColliderConstructorGuard() {
+                    ByteMirror::register_constructor("BoxCollider",[]()->Element* {
+                        return new BoxCollider;
+                    });
+                }
+            } constructor;
+            fixture.f.panel.queue_entity_action_for_testing(id(11),TreeEntityAction::AddChild);
+            REQUIRE(fixture.f.c.ctx.deferred_commands.size()==1);
+            CHECK_THROWS_AS(run_tree_commands(fixture.f),std::runtime_error);
+            CHECK(fixture.f.c.ctx.deferred_commands.empty());
+            CHECK(manager.get_realm_size()==original_count);
+            REQUIRE(fixture.get(11));
+            CHECK(fixture.get(11)->child_ids==original_children);
+            CHECK(fixture.get(11)->state==original_state);
+        }
+
+        fixture.act(11,TreeEntityAction::AddChild);
+        REQUIRE(manager.get_realm_size()==original_count+1);
+        const auto& child=manager.get_realm().back();
+        CHECK(child.parent_id==id(11));
+        CHECK(child.has_element_of_type("Transform"));
+        CHECK(child.has_element_of_type("BoxCollider"));
+        REQUIRE(fixture.get(11));
+        REQUIRE(fixture.get(11)->child_ids.size()==original_children.size()+1);
+        CHECK(fixture.get(11)->child_ids.back()==child.id);
+    }
+}
