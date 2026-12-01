@@ -1204,3 +1204,38 @@ TEST_SUITE("EditorCRI033_RealmDesignerPanel") {
         CHECK(v.gui.current->StyleVarStack.Size==0);
     }
 }
+
+TEST_SUITE("EditorCRI050_RealmDesignerPanel") {
+    using namespace EditorCri;
+
+    TEST_CASE("CRI050 RealmDesignerPanel: nontransform components in intermediate ancestor do not hide selectable descendant") {
+        PickingFixture f;
+        f.add(11,3,0,0,false);
+        f.add(12,0,0,0,false,11);
+        f.add(13,-3,0,0,true,12);
+
+        auto* middle=f.v.f.c.ctx.editor_realm_manager->get_archetype(id(12));
+        REQUIRE(middle);
+        // Unlike an empty ancestor, this exercises scanning a nonempty
+        // component list with no Transform. Neither component is a collider.
+        middle->elements.clear();
+        auto camera=element("Camera",3012,"{field_of_view: 60}");
+        camera.owner_id=middle->id;
+        auto sprite=element("Sprite2D",4012,"{name: Ancestor Sprite}");
+        sprite.owner_id=middle->id;
+        middle->elements.push_back(camera);
+        middle->elements.push_back(sprite);
+        const auto camera_before=YAML::Dump(middle->elements[0].data);
+        const auto sprite_before=YAML::Dump(middle->elements[1].data);
+
+        for(auto mode:{ProjectionMode::Orthographic,ProjectionMode::Perspective}) {
+            CHECK_NOTHROW(f.pick(mode));
+            CHECK(f.selected()==id(13));
+            CHECK(f.v.f.c.ctx.selected_entity==f.v.f.live(13));
+        }
+        CHECK(middle->parent_id==id(11));
+        REQUIRE(middle->elements.size()==2);
+        CHECK(YAML::Dump(middle->elements[0].data)==camera_before);
+        CHECK(YAML::Dump(middle->elements[1].data)==sprite_before);
+    }
+}
