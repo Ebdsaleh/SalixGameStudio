@@ -4,6 +4,8 @@
 #include <Salix/core/InitContext.h>
 #include <Salix/core/EngineInterface.h>
 #include <Salix/assets/AssetManager.h>
+#include <Salix/management/ProjectConfig.h>
+#include <cereal/archives/json.hpp>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -229,6 +231,72 @@ TEST_SUITE("CRI061") {
                                   std::istreambuf_iterator<char>());
         CHECK(actual == malformed);
         CHECK(std::distance(std::filesystem::directory_iterator(path.parent_path()),
+                            std::filesystem::directory_iterator()) == 1);
+    }
+}
+
+TEST_SUITE("CRI062") {
+    TEST_CASE("Missing configured starting realm must not overwrite authored Default realm") {
+        IsolatedStartupDirectory directory;
+        const auto descriptor = directory.descriptor();
+        const auto project_root = descriptor.parent_path();
+        const auto authored_realm = project_root / "Assets" / "Realms" / "Default.realm";
+        const std::string authored_bytes = "CRI062 authored realm sentinel: do not overwrite\n";
+        std::filesystem::create_directories(authored_realm.parent_path());
+        {
+            std::ofstream output(authored_realm, std::ios::binary);
+            REQUIRE(output.is_open());
+            output << authored_bytes;
+            output.close();
+            REQUIRE(output.good());
+        }
+        // Valid descriptor, deliberately missing starting realm. The existing
+        // Default shell is present, so the old fallback could overwrite its file.
+        Salix::ProjectConfig config;
+        config.project_data.project_path = project_root.string();
+        config.project_data.project_file_name = descriptor.filename().string();
+        config.project_data.project_name = "__CRI062_NoPlugin__";
+        config.project_data.starting_realm = "AbsentStartingRealm";
+        config.project_data.realms.emplace_back("Default", "Assets/Realms/Default.realm");
+        config.build_settings.game_dll_name = "__CRI062_NoPlugin__.dll";
+        {
+            std::ofstream output(descriptor);
+            REQUIRE(output.is_open());
+            {
+                cereal::JSONOutputArchive archive(output);
+                archive(config);
+            }
+            output.close();
+            REQUIRE(output.good());
+        }
+        const auto read_bytes = [](const std::filesystem::path& file) {
+            std::ifstream input(file, std::ios::binary);
+            REQUIRE(input.is_open());
+            return std::string(std::istreambuf_iterator<char>(input),
+                               std::istreambuf_iterator<char>());
+        };
+        const std::string descriptor_before = read_bytes(descriptor);
+        REQUIRE_FALSE(std::filesystem::exists(directory.root() / "build" / "__CRI062_NoPlugin__.dll"));
+
+        StartupEngineStub engine;
+        Salix::AssetManager assets;
+        Salix::InitContext context{};
+        context.engine = &engine;
+        context.asset_manager = &assets;
+        context.engine_mode = Salix::EngineMode::Game;
+        std::unique_ptr<Salix::IAppState> state(create_game_state(Salix::AppStateType::Game));
+        REQUIRE(state != nullptr);
+        ErrorCapture errors;
+        CHECK_NOTHROW(state->on_enter(context));
+        CHECK(errors.str().find("Could not select starting realm") != std::string::npos);
+        CHECK(errors.str().find("Could not load project from file") == std::string::npos);
+        CHECK_NOTHROW(state->update(0.016f));
+        CHECK_NOTHROW(state->render(nullptr));
+        CHECK_NOTHROW(state->on_exit());
+        CHECK_NOTHROW(state->on_exit());
+        CHECK(read_bytes(authored_realm) == authored_bytes);
+        CHECK(read_bytes(descriptor) == descriptor_before);
+        CHECK(std::distance(std::filesystem::directory_iterator(authored_realm.parent_path()),
                             std::filesystem::directory_iterator()) == 1);
     }
 }

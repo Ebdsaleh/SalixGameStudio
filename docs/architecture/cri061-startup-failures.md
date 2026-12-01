@@ -46,3 +46,12 @@ git pull --ff-only && git log -1 --oneline && salix set-test Game && salix confi
 Expected seven cases; compare the generated DLL-scoped report with the
 initial 23/60 baseline. Native compilation and execution are pending.
 No production changes, new tags or merges in this batch.
+
+## Native acceptance (d69fd59d)
+
+ERIDU: Debug build successful, 7/7 CTest cases (0.12 s),
+7/7 doctest cases, 57/57 assertions, zero failures/skips.
+OpenCppCoverage 0.9.9.0 scoped to Game.dll: GameFactory.cpp 5/5,
+GameState.cpp 40/55, total 45/60 (75%). Gain: 22 covered lines,
+unchanged denominator. Archive:
+game-baseline-Tue001-12-2026-18-07-13-79-14826-29560.zip.

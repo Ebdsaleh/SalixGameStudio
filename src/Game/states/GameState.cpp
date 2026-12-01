@@ -89,15 +89,20 @@ namespace Salix {
             }
 
             RealmManager* realm_manager = current_project->get_realm_manager();
-            realm_manager->set_active_realm(current_project->get_starting_realm());
+            if (!realm_manager || !realm_manager->set_active_realm(current_project->get_starting_realm())) {
+                std::cerr << "[GameState] FATAL: Could not select starting realm.\n";
+                project_manager->shutdown();
+                project_manager.reset();
+                return;
+            }
 
             std::cout << "[GameState] Loading active realm..." << std::endl;
-            bool loaded = realm_manager->load_active_realm();
-
-            if (!loaded) {
-                std::cerr << "[GameState] Warning: Realm load failed. Creating default realm." << std::endl;
-                current_project->create_and_save_default_realm();
-                realm_manager->get_active_realm()->load_assets(context);
+            if (!realm_manager->load_active_realm()) {
+                // Startup must never replace or save authored content as recovery.
+                std::cerr << "[GameState] FATAL: Could not load starting realm.\n";
+                project_manager->shutdown();
+                project_manager.reset();
+                return;
             }
 
             std::cout << "GameState setup complete. Starting game loop..." << std::endl;
