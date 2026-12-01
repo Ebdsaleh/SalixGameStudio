@@ -59,9 +59,14 @@ create_salix_test_suite(SalixEditor SalixEngine)
 # CRI060: native Game.dll behavioral tests through its exported factory.
 # Keep this target independent of the legacy Engine/Editor coverage setup.
 # No additional SALIX_TESTS_ENABLED definition or production test hooks.
-add_executable(Game_tests main.cpp Game/GameStartup.test.cpp)
+file(GLOB_RECURSE GAME_TEST_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/Game/*.test.cpp")
+add_executable(Game_tests main.cpp ${GAME_TEST_SOURCES})
 target_link_libraries(Game_tests PRIVATE Game SalixEngine doctest)
-add_test(NAME Game_tests COMMAND $<TARGET_FILE:Game_tests>)
+# Use the same discovery convention as Engine/Editor so the external
+# salix.bat scope selector can consume Game_tests_include-*.cmake.
+doctest_discover_tests(Game_tests
+    DISCOVERY_ARGS --list-test-suite)
 
 if(MSVC AND ENABLE_COVERAGE)
     message(STATUS "Applying MSVC /PROFILE flags for coverage.")

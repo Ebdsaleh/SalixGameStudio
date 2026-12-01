@@ -30,3 +30,34 @@ exercise the existing create-and-save fallback against authored projects.
 Keep existing Engine/Editor coverage registration unchanged; add dedicated
 Game DLL coverage in a later tranche. No production source or public
 interfaces changed here.
+
+## Native acceptance and development workflow
+
+ERIDU accepted the initial gate at 7a40fe56: Debug build successful,
+CTest 1/1 executable passed, direct doctest 5/5 cases and 34/34
+assertions, zero failures/skips. No coverage percentage was measured.
+
+CRI060 follow-up switches the Game suite to the existing doctest discovery
+convention and recursive test-source discovery. This is required by the
+external `salix.bat` scope selector, which consumes registered
+`Game_tests_include-*.cmake` and corresponding discovered test files.
+No production hooks or Engine/Editor test registration changes are needed.
+The original single-executable CTest name is superseded by individual cases.
+
+With the existing ERIDU development environment prepared:
+
+```cmd
+git pull --ff-only && git log -1 --oneline && salix set-test Game && salix configure && build_debug.bat Game_tests && salix test nobuild && salix coverage nobuild
+```
+
+Use the existing external script's Desktop logs and timestamp-preserving,
+Game.dll / src/Game scoped OpenCppCoverage report. The five-case discovery
+and coverage run at the follow-up revision still require native acceptance.
+Coverage here is an observational baseline, not a target or proof of
+runtime readiness. The external development scripts remain unchanged.
+
+The supplied FileManager cross-drive patch was checked against 7a40fe56:
+both the empty-relative-path fallback and strengthened Windows regression
+assertion are already present. Do not apply that patch again. Importing
+external absolute paths and enforcing relative internal project references
+are separate responsibilities for later runtime path-policy review.
