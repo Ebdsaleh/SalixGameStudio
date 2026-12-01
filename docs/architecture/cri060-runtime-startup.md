@@ -1,0 +1,32 @@
+# CRI060 — Runtime startup, initial behavioral gate
+
+Status: test-first tranche, Windows Debug acceptance pending.
+
+The current Game DLL exports create_game_state(AppStateType), returning an
+IAppState owned by the caller. GameState owns a ProjectManager, but the Engine
+also owns a ProjectManager and supplies it via InitContext. Run Project
+currently does not forward the selected path, and GameState uses a fixed
+Sandbox location. These are source-review findings, not newly reproduced
+runtime failures.
+
+This tranche adds Game_tests, using the actual exported factory and virtual
+lifecycle interface. It exercises factory ownership/rejection, inactive
+update/render/exit, and missing Engine/AssetManager startup guards. It does
+not enter the valid-context startup path, create a project, open SDL, or
+measure coverage. The existing guard diagnostics are characterization
+assertions, not a final public error API.
+
+Native validation from repository root in VS2022 x64 Developer CMD:
+
+```cmd
+git pull --ff-only && git log -1 --oneline && build_debug.bat Game_tests && ctest --test-dir build -C Debug -R "^Game_tests$" --output-on-failure && build\Debug\Game_tests.exe
+```
+
+Next design gate after acceptance: decide explicit selected-project launch
+request, distinguish Engine-owned services from session-owned state, and
+define a startup success/failure contract that prevents partial simulation.
+Use isolated temporary fixtures for valid-context and failure paths. Do not
+exercise the existing create-and-save fallback against authored projects.
+Keep existing Engine/Editor coverage registration unchanged; add dedicated
+Game DLL coverage in a later tranche. No production source or public
+interfaces changed here.

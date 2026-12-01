@@ -56,8 +56,12 @@ endif()
 
 create_salix_test_suite(SalixEngine)
 create_salix_test_suite(SalixEditor SalixEngine)
-# The Game test suite is commented out as there are no test files for it yet.
-# create_salix_test_suite(Game SalixEngine)
+# CRI060: native Game.dll behavioral tests through its exported factory.
+# Keep this target independent of the legacy Engine/Editor coverage setup.
+# No additional SALIX_TESTS_ENABLED definition or production test hooks.
+add_executable(Game_tests main.cpp Game/GameStartup.test.cpp)
+target_link_libraries(Game_tests PRIVATE Game SalixEngine doctest)
+add_test(NAME Game_tests COMMAND $<TARGET_FILE:Game_tests>)
 
 if(MSVC AND ENABLE_COVERAGE)
     message(STATUS "Applying MSVC /PROFILE flags for coverage.")
