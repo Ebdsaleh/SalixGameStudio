@@ -269,8 +269,8 @@ namespace Salix {
                         value_changed = true;
                     }
                 }
-                break;
             }
+                break;
 
             case PropertyType::Vector2: {
                 Vector2 value = std::get<Vector2>(handle.get_value());
@@ -438,8 +438,8 @@ namespace Salix {
                 if (ImGui::InputText(name.c_str(), buffer, sizeof(buffer))) {
                     data_node[name] = std::string(buffer);
                 }
-                break;
             }
+                break;
 
             case PropertyType::Vector2: {
                 // Read -> Draw -> Write

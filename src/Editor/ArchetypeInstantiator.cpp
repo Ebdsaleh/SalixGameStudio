@@ -48,8 +48,8 @@ namespace Salix {
                                 }
                             }
                             // An unrecognized name leaves the component's default intact.
-                            break;
                         }
+                            break;
                         case PropertyType::Class:
                         case PropertyType::Struct:
                             break;
@@ -63,7 +63,7 @@ namespace Salix {
                     std::cerr << "[ArchetypeInstantiator] Invalid property '" << prop.name
                               << "' on " << archetype.type_name << " (ID "
                               << archetype.id.get_value() << "): " << error.what() << std::endl;
-                    continue;
+                    value.reset();
                 }
                 if (value)
                     std::visit([&](auto& typed_value) { prop.set_data(element, &typed_value); }, *value);

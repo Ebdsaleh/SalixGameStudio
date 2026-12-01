@@ -274,8 +274,8 @@ namespace Salix {
                     auto child = ArchetypeFactory::create_entity_archetype("New Child");
                     child.parent_id = owner;
                     manager.add_child_entity(std::move(child));
-                    break;
                 }
+                    break;
                 case TreeEntityAction::Release: manager.release_from_parent(owner); break;
                 case TreeEntityAction::Duplicate: manager.duplicate_entity(owner); break;
                 case TreeEntityAction::DuplicateSibling: manager.duplicate_entity_as_sibling(owner); break;

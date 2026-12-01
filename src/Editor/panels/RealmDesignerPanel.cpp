@@ -1,4 +1,5 @@
 #include <utility>
+#include <algorithm>
 // Editor/panels/RealmDesignerPanel.cpp
 #include <Salix/serialization/YamlConverters.h>
 #include <Editor/panels/RealmDesignerPanel.h>
@@ -180,15 +181,15 @@ namespace Salix {
             // A partially edited hierarchy must not recurse indefinitely.
             if (!visited.insert(current->id).second) return std::nullopt;
 
-            for (const auto& element : current->elements) {
-                if (element.type_name != "Transform") continue;
-                const auto p = authored_vector(element, "position", Vector3(0,0,0));
-                const auto r = authored_vector(element, "rotation", Vector3(0,0,0));
-                const auto scale = authored_vector(element, "scale", Vector3(1,1,1));
+            const auto transform = std::find_if(current->elements.begin(), current->elements.end(),
+                [](const ElementArchetype& element) { return element.type_name == "Transform"; });
+            if (transform != current->elements.end()) {
+                const auto p = authored_vector(*transform, "position", Vector3(0,0,0));
+                const auto r = authored_vector(*transform, "rotation", Vector3(0,0,0));
+                const auto scale = authored_vector(*transform, "scale", Vector3(1,1,1));
                 glm::mat4 local;
                 ImGuizmo::RecomposeMatrixFromComponents(glm::value_ptr(p.to_glm()), glm::value_ptr(r.to_glm()), glm::value_ptr(scale.to_glm()), glm::value_ptr(local));
                 world = local * world;
-                break;
             }
             // A transform-less intermediate parent contributes identity locally,
             // but does not discard the remaining ancestors.
@@ -199,16 +200,18 @@ namespace Salix {
     }
 
     std::optional<glm::mat4> RealmDesignerPanel::Pimpl::get_picking_box(const EntityArchetype& archetype, const ElementArchetype& collider, glm::vec3& half_extents) {
+        std::optional<glm::mat4> model;
         try {
-            const auto model = get_world_matrix(archetype);
-            if (!model) return std::nullopt;
-            half_extents = authored_vector(collider, "size", Vector3(1,1,1)).to_glm() * 0.5f;
-            return model;
+            model = get_world_matrix(archetype);
+            if (model) {
+                half_extents = authored_vector(collider, "size", Vector3(1,1,1)).to_glm() * 0.5f;
+            }
         } catch (const YAML::Exception&) {
             // Invalid authored geometry is not a selectable box. Continue
             // testing other entities without mutating their YAML or preview.
-            return std::nullopt;
+            model.reset();
         }
+        return model;
     }
 
     // --- Implementation of Archetype Helper Functions ---

@@ -284,13 +284,10 @@ namespace Salix {
     }
     
     const ElementArchetype* RealmSnapshot::get_element_by_id(const SimpleGuid& element_id) const {
-        auto element_iterator = pimpl->element_archetype_map.find(element_id);
-
-        if (element_iterator != pimpl->element_archetype_map.end()) {
-            return element_iterator->second;
-        } else {
-            return nullptr;
-        }
+        const auto element_iterator = pimpl->element_archetype_map.find(element_id);
+        return element_iterator != pimpl->element_archetype_map.end()
+            ? element_iterator->second
+            : nullptr;
     }    
 
     const std::map<std::string, PropertyValue>* RealmSnapshot::get_fossilized_data_for_element(const SimpleGuid& element_id) const {
@@ -411,21 +408,22 @@ namespace Salix {
             
             // b. Convert the live YAML node to a PropertyValue for a direct, type-safe comparison.
             PropertyValue current_value;
+            bool conversion_failed = false;
             for (const auto& prop : ByteMirror::get_all_properties_for_type(type_info)) {
                 if (prop.name == property_name) {
                     try {
                         current_value = YAML::node_to_property_value(live_value_node, prop);
                     } catch (const YAML::Exception&) {
                         // A newly malformed value differs from the valid baseline.
-                        return true;
+                        conversion_failed = true;
                     }
                     break;
                 }
             }
 
-            // c. The Direct Comparison.
-            if (current_value != original_value) {
-                return true; // The values are different.
+            // c. A failed conversion or a different value marks the element dirty.
+            if (conversion_failed || current_value != original_value) {
+                return true;
             }
         }
         
