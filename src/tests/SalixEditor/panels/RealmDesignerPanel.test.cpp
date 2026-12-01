@@ -1239,3 +1239,36 @@ TEST_SUITE("EditorCRI050_RealmDesignerPanel") {
         CHECK(YAML::Dump(middle->elements[1].data)==sprite_before);
     }
 }
+
+TEST_SUITE("EditorCRI052_RealmDesignerPanel") {
+    using namespace EditorCri;
+
+    TEST_CASE("CRI052 RealmDesignerPanel: malformed ancestor geometry rejects descendant until repaired") {
+        PickingFixture f;
+        f.add(11,0,0,0,false);
+        f.add(12,0,0,2,true,11);
+        f.add(13,0,0,0);
+        auto* parent=f.v.f.c.ctx.editor_realm_manager->get_archetype(id(11));
+        REQUIRE(parent);
+        REQUIRE(parent->elements.size()==1);
+        auto& rotation=parent->elements[0].data;
+        rotation["rotation"]=YAML::Load("{x: broken, y: 0, z: 0}");
+        const auto malformed=YAML::Dump(rotation);
+        // Failure occurs during traversal of an ancestor rather than
+        // conversion of the candidate's own transform or collider.
+        for(auto mode:{ProjectionMode::Orthographic,ProjectionMode::Perspective}) {
+            CHECK_NOTHROW(f.pick(mode));
+            CHECK(f.selected()==id(13));
+        }
+        CHECK(YAML::Dump(rotation)==malformed);
+
+        rotation["rotation"]=YAML::Load("{x: 0, y: 0, z: 0}");
+        const auto repaired=YAML::Dump(rotation);
+        for(auto mode:{ProjectionMode::Orthographic,ProjectionMode::Perspective}) {
+            CHECK_NOTHROW(f.pick(mode));
+            CHECK(f.selected()==id(12));
+            CHECK(f.v.f.c.ctx.selected_entity==f.v.f.live(12));
+        }
+        CHECK(YAML::Dump(rotation)==repaired);
+    }
+}
