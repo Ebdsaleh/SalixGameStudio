@@ -536,3 +536,47 @@ TEST_SUITE("EditorCRI051_TypeDrawer") {
         CHECK(g.current->DisabledStackSize==0);
     }
 }
+
+TEST_SUITE("EditorCRI053_TypeDrawer") {
+    using namespace EditorCri;
+
+    TEST_CASE("CRI053 TypeDrawer: incompatible live string value propagates variant error and recovers") {
+        GuiFrame g;
+        EditorContext context;
+        HandleProbe handle(prop(PropertyType::String),42);
+        g.draw([&] {
+            CHECK_THROWS_AS(TypeDrawer::draw_property("##Text",handle,&context),std::bad_variant_access);
+        });
+        CHECK(std::get<int>(handle.value)==42);
+        CHECK(handle.writes==0);
+        CHECK(g.current->StyleVarStack.Size==0);
+
+        handle.value=std::string(600,'x');
+        g.draw([&] {
+            CHECK_FALSE(TypeDrawer::draw_property("##Text",handle,&context));
+        });
+        CHECK(std::get<std::string>(handle.value).size()==600);
+        CHECK(handle.writes==0);
+        replace_text(g,[&]{TypeDrawer::draw_property("##Text",handle,&context);},"replacement");
+        CHECK(std::get<std::string>(handle.value)=="replacement");
+        CHECK(handle.writes>0);
+        CHECK(g.current->DisabledStackSize==0);
+    }
+
+    TEST_CASE("CRI053 TypeDrawer: editing missing YAML string creates only requested field") {
+        GuiFrame g;
+        auto data=YAML::Load("{other: retained}");
+        const auto p=prop(PropertyType::String);
+        g.draw([&]{TypeDrawer::draw_yaml_property(p,data);});
+        CHECK(data.size()==1);
+        const auto& original=data;
+        CHECK_FALSE(static_cast<bool>(original["Value"]));
+        const std::string replacement(200,'y');
+        replace_text(g,[&]{TypeDrawer::draw_yaml_property(p,data);},replacement.c_str());
+        REQUIRE(data["Value"]);
+        CHECK(data["Value"].as<std::string>()==replacement);
+        CHECK(data["other"].as<std::string>()=="retained");
+        CHECK(data.size()==2);
+        CHECK(g.current->DisabledStackSize==0);
+    }
+}
