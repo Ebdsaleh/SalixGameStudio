@@ -670,3 +670,29 @@ TEST_SUITE("EditorCRI029_ThemeEditorPanel") {
         CHECK(ui.gui.current->DisabledStackSize==0);
     }
 }
+
+TEST_SUITE("EditorCRI050_ThemeEditorPanel") {
+    using namespace EditorCri;
+
+    TEST_CASE("CRI050 ThemeEditorPanel: unavailable saved font recovers through actual family dropdown") {
+        ThemeFonts fonts;
+        fonts.f.data()->font_family="Unavailable Saved Family";
+        fonts.f.data()->font_size=23;
+        ThemeInputFixture ui(fonts.f);
+        ui.show();
+        ui.section("Fonts");
+        // All available family names differ from the saved value.
+        // Rendering must preserve it until the user selects a replacement.
+        CHECK(fonts.f.data()->font_family=="Unavailable Saved Family");
+        CHECK(fonts.f.data()->font_size==23);
+        CHECK(fonts.f.c.gui.theme_reloads==0);
+        ui.combo("Font Family",1,"Beta");
+        CHECK(fonts.f.data()->font_family=="Beta");
+        CHECK(fonts.f.data()->font_size==16);
+        CHECK(fonts.f.c.gui.theme_reloads==0);
+        ui.activate(ImHashStr("Apply Font Changes",0,ui.window()->GetID("Fonts")));
+        CHECK(fonts.f.c.gui.theme_reloads==1);
+        CHECK(ui.gui.current->DisabledStackSize==0);
+        CHECK(ui.gui.current->StyleVarStack.Size==0);
+    }
+}
