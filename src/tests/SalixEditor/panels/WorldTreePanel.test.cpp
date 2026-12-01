@@ -1292,3 +1292,51 @@ TEST_SUITE("EditorCRI052_WorldTreePanel") {
         CHECK(fixture.get(11)->child_ids.back()==child.id);
     }
 }
+
+#include <Editor/events/OnChildEntityAddedEvent.h>
+
+TEST_SUITE("EditorCRI053_WorldTreePanel") {
+    using namespace EditorCri;
+
+    TEST_CASE("CRI053 WorldTreePanel: queued child creations retain separate original parents across selection changes") {
+        TreeActionFixture f;
+        auto& manager=f.manager();
+        const auto count=manager.get_realm_size();
+        REQUIRE(f.get(11));
+        REQUIRE(f.get(14));
+        const auto root_children=f.get(11)->child_ids.size();
+        const auto other_children=f.get(14)->child_ids.size();
+        EditorEventCapture<OnChildEntityAddedEvent> capture;
+        f.f.c.events.subscribe(EventCategory::Editor,&capture);
+        f.f.c.ctx.selected_entity_id=id(11);
+        f.f.panel.queue_entity_action_for_testing(id(11),TreeEntityAction::AddChild);
+        f.f.c.ctx.selected_entity_id=id(14);
+        f.f.panel.queue_entity_action_for_testing(id(14),TreeEntityAction::AddChild);
+        f.f.c.ctx.selected_entity_id=id(13);
+        REQUIRE(f.f.c.ctx.deferred_commands.size()==2);
+        CHECK(manager.get_realm_size()==count);
+        run_tree_commands(f.f);
+        REQUIRE(manager.get_realm_size()==count+2);
+        const auto& first=manager.get_realm()[count];
+        const auto& second=manager.get_realm()[count+1];
+        CHECK(first.id!=second.id);
+        CHECK(first.parent_id==id(11));
+        CHECK(second.parent_id==id(14));
+        CHECK(first.has_element_of_type("Transform"));
+        CHECK(second.has_element_of_type("BoxCollider"));
+        REQUIRE(f.get(11));
+        REQUIRE(f.get(14));
+        CHECK(f.get(11)->child_ids.size()==root_children+1);
+        CHECK(f.get(14)->child_ids.size()==other_children+1);
+        CHECK(f.get(11)->child_ids.back()==first.id);
+        CHECK(f.get(14)->child_ids.back()==second.id);
+        CHECK(f.f.c.ctx.selected_entity_id==id(13));
+        f.f.c.events.process_queue();
+        f.f.c.events.unsubscribe(EventCategory::Editor,&capture);
+        REQUIRE(capture.count()==2);
+        CHECK(capture.at(0).archetype.id==first.id);
+        CHECK(capture.at(0).archetype.parent_id==id(11));
+        CHECK(capture.at(1).archetype.id==second.id);
+        CHECK(capture.at(1).archetype.parent_id==id(14));
+    }
+}
