@@ -76,3 +76,14 @@ You must have **Visual Studio 2022** installed with the **"Desktop development w
     Alternatively, you can run the executable directly from the `build` folder:
     * `.\build\Debug\SalixGameStudio.exe`
     * `.\build\Release\SalixGameStudio.exe`
+
+### Recommended Editor Docking Configuration
+
+SalixGameStudio uses the Dear ImGui Docking branch for its customizable Editor workspace. For the best editing experience:
+
+1. Dock the **Realm Designer** (`RealmDesignerPanel`) to the CENTER docking position first, so it fills the remaining available workspace.
+2. Dock the **World Tree** (`WorldTreePanel`) to the WEST (left).
+3. Dock the **Scrying Mirror** (`ScryingMirrorPanel`) to the EAST (right).
+4. Dock or undock auxiliary panels, such as the Realm Portal and Camera Debug Info, as needed. The side panels may also be rearranged or undocked.
+
+**Troubleshooting transform gizmos:** If dragging a transform gizmo moves the Editor layout rather than the selected entity, dock the Realm Designer to the central docking position and retry. This arrangement was observed to restore translation gizmo interaction during the Windows Debug smoke test (CRI058, 1 December 2026). It does not establish that all gizmo operations or entity duplication are free of defects.
