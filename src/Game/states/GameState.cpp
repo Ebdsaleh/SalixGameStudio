@@ -103,7 +103,7 @@ namespace Salix {
             }
 
             std::cout << "[GameState] Loading active realm..." << std::endl;
-            if (!realm_manager->load_active_realm()) {
+            if (!realm_manager->instantiate_active_realm(project_file_path.parent_path().string())) {
                 // Startup must never replace or save authored content as recovery.
                 std::cerr << "[GameState] FATAL: Could not load starting realm.\n";
                 project_manager->shutdown();
@@ -111,7 +111,7 @@ namespace Salix {
                 return;
             }
 
-            std::cout << "GameState setup complete. Starting game loop..." << std::endl;
+            std::cout << "[GameState] Starting Realm instantiated." << std::endl;
 
         } catch (const std::exception& ex) {
             std::cerr << "[GameState] EXCEPTION: " << ex.what() << std::endl;

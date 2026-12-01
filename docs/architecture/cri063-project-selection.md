@@ -38,3 +38,14 @@ salix set-test Engine && salix configure && build_debug.bat SalixEngine_tests &&
 ```
 
 Editor regression is also required before a combined release milestone.
+
+## Native acceptance (16997c04)
+
+ERIDU: Game 10/10 tests, 96/96 assertions; Game.dll 57/69
+(82.6087%), GameFactory.cpp 5/5, GameState.cpp 52/64.
+Engine 8,423/8,423 tests, 24,784/24,784 assertions.
+Verified Engine HTML archive (engine-baseline-Tue001-12-2026-19-51-50-43-19609-23783.zip):
+only SalixEngine.dll, 114/114 reported source files fully covered,
+7,629/7,629 mapped lines, zero uncovered. LaunchState.cpp 128/128.
+Compared with historical 7,622/7,622, net +7 mapped and covered lines.
+The historical tag remains unchanged; Editor not rerun here.

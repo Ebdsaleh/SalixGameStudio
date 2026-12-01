@@ -6,6 +6,8 @@
 #include <Salix/assets/AssetManager.h>
 #include <Salix/management/ProjectConfig.h>
 #include <Salix/management/ProjectManager.h>
+#include <Salix/ecs/Realm.h>
+#include <Salix/ecs/Entity.h>
 #include <cereal/archives/json.hpp>
 #include <chrono>
 #include <filesystem>
@@ -365,5 +367,129 @@ TEST_SUITE("CRI063") {
         CHECK(selection.get_project_to_load() == selected.string());
         CHECK(selection.get_active_project() == nullptr);
         CHECK_NOTHROW(state->on_exit());
+    }
+}
+
+namespace {
+    void write_cri064_descriptor(const IsolatedStartupDirectory& directory) {
+        const auto descriptor = directory.descriptor();
+        std::filesystem::create_directories(descriptor.parent_path());
+        Salix::ProjectConfig config;
+        // Deliberately stale saved root: Game's explicit selection is authoritative.
+        config.project_data.project_path = (directory.root() / "Old Location").string();
+        config.project_data.project_file_name = descriptor.filename().string();
+        config.project_data.project_name = "__CRI064_NoPlugin__";
+        config.project_data.starting_realm = "Start";
+        config.project_data.realms.emplace_back("Start", "Assets/Realms/Nested/Level.realm");
+        config.build_settings.game_dll_name = "__CRI064_NoPlugin__.dll";
+        std::ofstream output(descriptor);
+        REQUIRE(output.is_open());
+        {
+            cereal::JSONOutputArchive archive(output);
+            archive(config);
+        }
+        output.close();
+        REQUIRE(output.good());
+    }
+
+    std::string cri064_read_bytes(const std::filesystem::path& path) {
+        std::ifstream input(path, std::ios::binary);
+        REQUIRE(input.is_open());
+        return std::string(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+    }
+
+    class OutputCapture064 final {
+    public:
+        OutputCapture064() : previous(std::cout.rdbuf(buffer.rdbuf())) {}
+        ~OutputCapture064() { std::cout.rdbuf(previous); }
+        OutputCapture064(const OutputCapture064&) = delete;
+        OutputCapture064& operator=(const OutputCapture064&) = delete;
+        std::string str() const { return buffer.str(); }
+    private:
+        std::ostringstream buffer;
+        std::streambuf* previous;
+    };
+}
+
+TEST_SUITE("CRI064") {
+    TEST_CASE("Game startup rejects missing or malformed selected realm file without writing it") {
+        IsolatedStartupDirectory directory;
+        write_cri064_descriptor(directory);
+        const auto descriptor = directory.descriptor();
+        const auto realm_file = descriptor.parent_path() / "Assets/Realms/Nested/Level.realm";
+        const auto descriptor_bytes = cri064_read_bytes(descriptor);
+        bool malformed = false;
+        SUBCASE("missing file") { REQUIRE_FALSE(std::filesystem::exists(realm_file)); }
+        SUBCASE("malformed file") {
+            malformed = true;
+            std::filesystem::create_directories(realm_file.parent_path());
+            std::ofstream output(realm_file, std::ios::binary);
+            REQUIRE(output.is_open());
+            output << "{";
+            output.close();
+            REQUIRE(output.good());
+        }
+        StartupEngineStub engine;
+        Salix::AssetManager assets;
+        Salix::ProjectManager selection;
+        selection.set_project_to_load(descriptor.string());
+        Salix::InitContext context{};
+        context.engine = &engine;
+        context.asset_manager = &assets;
+        context.project_manager = &selection;
+        context.engine_mode = Salix::EngineMode::Game;
+        std::unique_ptr<Salix::IAppState> state(create_game_state(Salix::AppStateType::Game));
+        REQUIRE(state != nullptr);
+        ErrorCapture errors;
+        OutputCapture064 output;
+        CHECK_NOTHROW(state->on_enter(context));
+        CHECK(errors.str().find("Could not load starting realm") != std::string::npos);
+        CHECK(errors.str().find("Could not select starting realm") == std::string::npos);
+        CHECK(output.str().find("Starting Realm instantiated.") == std::string::npos);
+        CHECK_NOTHROW(state->update(0.016f));
+        CHECK_NOTHROW(state->render(nullptr));
+        CHECK_NOTHROW(state->on_exit());
+        CHECK(cri064_read_bytes(descriptor) == descriptor_bytes);
+        if (malformed) {
+            CHECK(cri064_read_bytes(realm_file) == "{");
+        } else {
+            CHECK_FALSE(std::filesystem::exists(realm_file));
+        }
+    }
+
+    TEST_CASE("Game startup instantiates a saved nested realm relative to selected descriptor") {
+        IsolatedStartupDirectory directory;
+        write_cri064_descriptor(directory);
+        const auto descriptor = directory.descriptor();
+        const auto realm_file = descriptor.parent_path() / "Assets/Realms/Nested/Level.realm";
+        std::filesystem::create_directories(realm_file.parent_path());
+        Salix::Realm authored("SavedName", "OldPath.realm");
+        REQUIRE(authored.create_entity("PersistedEntity") != nullptr);
+        REQUIRE(authored.save_to_file(realm_file.string()));
+        const auto before = cri064_read_bytes(realm_file);
+        const auto descriptor_before = cri064_read_bytes(descriptor);
+        StartupEngineStub engine;
+        Salix::AssetManager assets;
+        Salix::ProjectManager selection;
+        selection.set_project_to_load(descriptor.string());
+        Salix::InitContext context{};
+        context.engine = &engine;
+        context.asset_manager = &assets;
+        context.project_manager = &selection;
+        context.engine_mode = Salix::EngineMode::Game;
+        std::unique_ptr<Salix::IAppState> state(create_game_state(Salix::AppStateType::Game));
+        REQUIRE(state != nullptr);
+        ErrorCapture errors;
+        OutputCapture064 output;
+        CHECK_NOTHROW(state->on_enter(context));
+        CHECK(output.str().find("Starting Realm instantiated.") != std::string::npos);
+        CHECK(errors.str().find("Could not load starting realm") == std::string::npos);
+        CHECK_NOTHROW(state->update(0.016f));
+        CHECK_NOTHROW(state->render(nullptr));
+        CHECK_NOTHROW(state->on_exit());
+        CHECK(cri064_read_bytes(realm_file) == before);
+        CHECK(cri064_read_bytes(descriptor) == descriptor_before);
+        // This fixture intentionally has no native plugin. It validates realm
+        // instantiation, not script startup or whole-session readiness.
     }
 }

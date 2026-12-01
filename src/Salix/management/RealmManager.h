@@ -29,6 +29,9 @@ public:
     bool load_realm(const std::string& path);
     // Loads the active realm and returns true on success.
     bool load_active_realm();
+    // Deserialize the selected realm from its project-relative file. Replace
+    // the in-memory shell only after successful deserialization and on_load.
+    bool instantiate_active_realm(const std::string& absolute_project_root);
     // Creates a new realm.
     Realm* create_realm(const std::string& realm_name, const std::string& realm_path);
 

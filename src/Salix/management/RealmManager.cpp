@@ -60,6 +60,30 @@ namespace Salix {
         return true;
     }
 
+    bool RealmManager::instantiate_active_realm(const std::string& absolute_project_root) {
+        namespace fs = std::filesystem;
+        if (!pimpl->active_realm || !pimpl->context.asset_manager) return false;
+        const auto entry = pimpl->realms.find(pimpl->active_realm->get_name());
+        if (entry == pimpl->realms.end() || entry->second.get() != pimpl->active_realm) return false;
+
+        const fs::path root(absolute_project_root);
+        const fs::path relative(entry->second->get_path());
+        if (!root.is_absolute() || relative.empty() || relative.has_root_path()) return false;
+        const auto normalized = relative.lexically_normal();
+        if (!normalized.has_filename() || normalized == "." || *normalized.begin() == "..") return false;
+
+        // The descriptor's selected root and registered realm identity are
+        // authoritative, not stale metadata stored inside the serialized realm.
+        auto loaded = Realm::load_from_file((root / normalized).string(), pimpl->context);
+        if (!loaded) return false;
+        loaded->set_name(entry->first);
+        loaded->set_path(normalized.generic_string());
+        loaded->set_context(pimpl->context);
+        entry->second = std::move(loaded);
+        pimpl->active_realm = entry->second.get();
+        return true;
+    }
+
     Realm* RealmManager::create_realm(const std::string& realm_name, const std::string& realm_path) {
         if (realm_name.empty() || realm_path.empty()) return nullptr;
         // Replacing a selected realm deletes the former object. Preserve
