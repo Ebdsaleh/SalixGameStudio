@@ -25,12 +25,15 @@ namespace Salix {
             void render(IRenderer* renderer) override;
         
         private:
-            // The GameState now OWNS the ProjectManager
+            // Declared first so the global root outlives the runtime project.
+            struct ProjectRootLease;
+            std::unique_ptr<ProjectRootLease> project_root;
             std::unique_ptr<ProjectManager> project_manager;
-            InitContext context;
+            void release_session();
+            InitContext context{};
             // It holds non-owning pointers to the engine systems it needs.
             AssetManager* asset_manager;
             IRenderer* renderer;
-            EngineInterface* engine;
+            EngineInterface* engine = nullptr;
     };
 } // namespace Salix

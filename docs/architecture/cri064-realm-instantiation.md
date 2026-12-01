@@ -51,3 +51,15 @@ Expected Game cases: 12. Focused Engine cases: 3. Then use the normal
 Engine test and coverage commands. Both executable denominators may
 change; measure rather than predict. Native compilation is not verified
 until ERIDU returns its results.
+
+## Native acceptance (49ad8006)
+
+ERIDU Game: 12/12 cases, 145/145 assertions, zero failures/skips;
+Game.dll 65/69 lines (94.2029%), GameFactory.cpp 5/5, GameState.cpp 60/64.
+Full Engine regression: 8,426/8,426 cases, 24,834/24,834 assertions,
+zero failures/skips; CTest 2686.94 seconds.
+Verified OpenCppCoverage 0.9.9.0 archive:
+engine-baseline-Wed002-12-2026-09-13-46-80-30735-25365.zip.
+SalixEngine.dll 7,647/7,647 lines, all 114 files fully covered,
+RealmManager.cpp 90/90. Net +18 mapped and covered lines over CRI063.
+Historical Editor baseline unchanged, not rerun.

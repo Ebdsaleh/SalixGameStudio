@@ -20,11 +20,24 @@
 
 namespace Salix {
 
+    // Compatibility lease for the existing single-session global asset root.
+    // Acquire only after selection validation; restore after runtime destruction.
+    struct GameState::ProjectRootLease {
+        explicit ProjectRootLease(std::filesystem::path root) {
+            g_project_root_path.swap(root);
+            previous.swap(root);
+        }
+        ~ProjectRootLease() { g_project_root_path.swap(previous); }
+        ProjectRootLease(const ProjectRootLease&) = delete;
+        ProjectRootLease& operator=(const ProjectRootLease&) = delete;
+        std::filesystem::path previous;
+    };
+
     GameState::GameState() :
     asset_manager(nullptr),
     renderer(nullptr) {}
 
-    GameState::~GameState() {}
+    GameState::~GameState() = default;
 
     /* --- NON TEST CODE ---
 
@@ -50,21 +63,22 @@ namespace Salix {
     void GameState::on_enter(const InitContext& new_context) {
         std::cout << "Entering GameState..." << std::endl;
 
-        // Capture the context
-        context = new_context;
-
-        // --- VALIDATE CONTEXT FIRST ---
-        if (!context.engine) { std::cerr << "[GameState] FATAL: Engine is null in InitContext\n"; return; }
-        if (!context.asset_manager) { std::cerr << "[GameState] FATAL: AssetManager is null in InitContext\n"; return; }
-
-        asset_manager = context.asset_manager;
-        renderer      = context.renderer;
-        engine        = context.engine;
-
-        std::cout << "[GameState] Context pointers set. EngineMode = "
-                << static_cast<int>(context.engine_mode) << std::endl;
-
         try {
+            // A new enter replaces the old session, even if the new request fails.
+            release_session();
+            context = new_context;
+
+            // --- VALIDATE CONTEXT FIRST ---
+            if (!context.engine) { std::cerr << "[GameState] FATAL: Engine is null in InitContext\n"; return; }
+            if (!context.asset_manager) { std::cerr << "[GameState] FATAL: AssetManager is null in InitContext\n"; return; }
+
+            asset_manager = context.asset_manager;
+            renderer      = context.renderer;
+            engine        = context.engine;
+
+            std::cout << "[GameState] Context pointers set. EngineMode = "
+                    << static_cast<int>(context.engine_mode) << std::endl;
+
             // The Engine-owned manager carries the launch selection; this
             // GameState still owns a separate runtime ProjectManager.
             if (!context.project_manager) {
@@ -77,28 +91,28 @@ namespace Salix {
                 return;
             }
             const auto project_file_path = selected.lexically_normal();
-            g_project_root_path = project_file_path.parent_path();
+            auto pending_root = std::make_unique<ProjectRootLease>(project_file_path.parent_path());
             std::cout << "DEBUG: Project root path set to: " << g_project_root_path << std::endl;
             // --- Allocate and initialize the ProjectManager ---
             std::cout << "[GameState] Creating ProjectManager..." << std::endl;
-            project_manager = std::make_unique<ProjectManager>();
-            project_manager->initialize(context);  // Pass full InitContext instead of just asset_manager
+            auto pending_manager = std::make_unique<ProjectManager>();
+            pending_manager->initialize(context);
             std::cout << "ProjectManager Initialized." << std::endl;
 
             std::cout << "[GameState] Loading project from " << project_file_path << std::endl;
 
-            Project* current_project = project_manager->load_project_from_file(project_file_path.string());
+            Project* current_project = pending_manager->load_project_from_file(project_file_path.string());
 
             if (!current_project) {
                 std::cerr << "[GameState] FATAL: Could not load project from file.\n";
+                pending_manager->shutdown();
                 return;
             }
 
             RealmManager* realm_manager = current_project->get_realm_manager();
             if (!realm_manager || !realm_manager->set_active_realm(current_project->get_starting_realm())) {
                 std::cerr << "[GameState] FATAL: Could not select starting realm.\n";
-                project_manager->shutdown();
-                project_manager.reset();
+                pending_manager->shutdown();
                 return;
             }
 
@@ -106,12 +120,15 @@ namespace Salix {
             if (!realm_manager->instantiate_active_realm(project_file_path.parent_path().string())) {
                 // Startup must never replace or save authored content as recovery.
                 std::cerr << "[GameState] FATAL: Could not load starting realm.\n";
-                project_manager->shutdown();
-                project_manager.reset();
+                pending_manager->shutdown();
                 return;
             }
 
             std::cout << "[GameState] Starting Realm instantiated." << std::endl;
+            // Commit only after Realm instantiation succeeds. Unwinding before
+            // this point destroys the pending project before restoring the root.
+            project_root = std::move(pending_root);
+            project_manager = std::move(pending_manager);
 
         } catch (const std::exception& ex) {
             std::cerr << "[GameState] EXCEPTION: " << ex.what() << std::endl;
@@ -123,9 +140,15 @@ namespace Salix {
 
     void GameState::on_exit() {
         std::cout << "Exiting GameState..." << std::endl;
-        if (project_manager) {
-            project_manager->shutdown();
-            project_manager.reset();
+        release_session();
+    }
+
+    void GameState::release_session() {
+        // Locals are destroyed in reverse order, including on a shutdown exception.
+        auto root = std::move(project_root);
+        auto manager = std::move(project_manager);
+        if (manager) {
+            manager->shutdown();
         }
     }
 

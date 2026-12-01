@@ -8,6 +8,8 @@
 #include <Salix/management/ProjectManager.h>
 #include <Salix/ecs/Realm.h>
 #include <Salix/ecs/Entity.h>
+#include <Salix/ecs/Sprite2D.h>
+#include <Tests/SalixEngine/mocking/rendering/MockIRenderer.h>
 #include <cereal/archives/json.hpp>
 #include <chrono>
 #include <filesystem>
@@ -344,6 +346,7 @@ TEST_SUITE("CRI063") {
 
     TEST_CASE("Game startup reads selected descriptor rather than legacy sandbox path") {
         IsolatedStartupDirectory directory;
+        const auto root_before = Salix::g_project_root_path;
         const auto selected = directory.descriptor();
         std::filesystem::create_directories(selected.parent_path());
         { std::ofstream out(selected); out << "{"; }
@@ -363,7 +366,8 @@ TEST_SUITE("CRI063") {
         CHECK_NOTHROW(state->on_enter(context));
         CHECK(errors.str().find("Failed to deserialize project config") != std::string::npos);
         CHECK(errors.str().find("Path does not exist") == std::string::npos);
-        CHECK(Salix::g_project_root_path == selected.parent_path().lexically_normal());
+        CHECK(errors.str().find(selected.filename().string()) != std::string::npos);
+        CHECK(Salix::g_project_root_path == root_before);
         CHECK(selection.get_project_to_load() == selected.string());
         CHECK(selection.get_active_project() == nullptr);
         CHECK_NOTHROW(state->on_exit());
@@ -491,5 +495,136 @@ TEST_SUITE("CRI064") {
         CHECK(cri064_read_bytes(descriptor) == descriptor_before);
         // This fixture intentionally has no native plugin. It validates realm
         // instantiation, not script startup or whole-session readiness.
+    }
+}
+
+namespace {
+    class CRI065TextureRenderer final : public MockIRenderer {
+    public:
+        enum class Failure { None, Standard, Unknown };
+        Failure failure = Failure::None;
+        int attempts = 0;
+
+        Salix::ITexture* load_texture(const char* path) override {
+            ++attempts;
+            // First sprite succeeds. The second exercises real load failure
+            // after a partial Realm has been initialized.
+            if (attempts == 2) {
+                if (failure == Failure::Standard) throw std::runtime_error("CRI065 texture failure");
+                if (failure == Failure::Unknown) throw 65;
+            }
+            return MockIRenderer::load_texture(path);
+        }
+    };
+
+    void write_cri065_sprite_realm(const IsolatedStartupDirectory& directory) {
+        write_cri064_descriptor(directory);
+        const auto file = directory.descriptor().parent_path() / "Assets/Realms/Nested/Level.realm";
+        std::filesystem::create_directories(file.parent_path());
+        Salix::Realm authored("Start", "Assets/Realms/Nested/Level.realm");
+        auto* first = authored.create_entity("First");
+        auto* second = authored.create_entity("Second");
+        REQUIRE(first != nullptr);
+        REQUIRE(second != nullptr);
+        first->add_element<Salix::Sprite2D>()->set_texture_path("Assets/Images/First.png");
+        second->add_element<Salix::Sprite2D>()->set_texture_path("Assets/Images/Second.png");
+        REQUIRE(authored.save_to_file(file.string()));
+    }
+}
+
+TEST_SUITE("CRI065") {
+    TEST_CASE("Game startup exceptions leave no committed session and restore prior root") {
+        IsolatedStartupDirectory directory;
+        write_cri065_sprite_realm(directory);
+        const auto descriptor = directory.descriptor();
+        const auto file = descriptor.parent_path() / "Assets/Realms/Nested/Level.realm";
+        const auto before = cri064_read_bytes(file);
+        const auto descriptor_before = cri064_read_bytes(descriptor);
+        const auto root_before = Salix::g_project_root_path;
+        StartupEngineStub engine;
+        CRI065TextureRenderer renderer;
+        Salix::AssetManager assets;
+        assets.initialize(&renderer);
+        Salix::ProjectManager selection;
+        selection.set_project_to_load(descriptor.string());
+        Salix::InitContext context{};
+        context.engine = &engine;
+        context.asset_manager = &assets;
+        context.renderer = &renderer;
+        context.project_manager = &selection;
+        context.engine_mode = Salix::EngineMode::Game;
+        std::string expected;
+        SUBCASE("standard exception") {
+            renderer.failure = CRI065TextureRenderer::Failure::Standard;
+            expected = "EXCEPTION: CRI065 texture failure";
+        }
+        SUBCASE("nonstandard exception") {
+            renderer.failure = CRI065TextureRenderer::Failure::Unknown;
+            expected = "UNKNOWN ERROR during on_enter()";
+        }
+        std::unique_ptr<Salix::IAppState> state(create_game_state(Salix::AppStateType::Game));
+        REQUIRE(state != nullptr);
+        ErrorCapture errors;
+        OutputCapture064 output;
+        CHECK_NOTHROW(state->on_enter(context));
+        CHECK(renderer.attempts == 2);
+        CHECK(errors.str().find(expected) != std::string::npos);
+        CHECK(output.str().find("Starting Realm instantiated.") == std::string::npos);
+        CHECK(Salix::g_project_root_path == root_before);
+        CHECK_NOTHROW(state->update(0.016f));
+        CHECK_NOTHROW(state->render(&renderer));
+        CHECK(renderer.draw_sprite_call_count == 0);
+        CHECK_NOTHROW(state->on_exit());
+        CHECK_NOTHROW(state->on_exit());
+        CHECK(Salix::g_project_root_path == root_before);
+        CHECK(cri064_read_bytes(file) == before);
+        CHECK(cri064_read_bytes(descriptor) == descriptor_before);
+    }
+
+    TEST_CASE("Game root lease survives rendering and is restored on exit reentry or destruction") {
+        IsolatedStartupDirectory directory;
+        write_cri065_sprite_realm(directory);
+        const auto descriptor = directory.descriptor();
+        const auto file = descriptor.parent_path() / "Assets/Realms/Nested/Level.realm";
+        const auto before = cri064_read_bytes(file);
+        const auto root_before = Salix::g_project_root_path;
+        StartupEngineStub engine;
+        CRI065TextureRenderer renderer;
+        Salix::AssetManager assets;
+        assets.initialize(&renderer);
+        Salix::ProjectManager selection;
+        selection.set_project_to_load(descriptor.string());
+        Salix::InitContext context{};
+        context.engine = &engine;
+        context.asset_manager = &assets;
+        context.renderer = &renderer;
+        context.project_manager = &selection;
+        context.engine_mode = Salix::EngineMode::Game;
+        std::unique_ptr<Salix::IAppState> state(create_game_state(Salix::AppStateType::Game));
+        REQUIRE(state != nullptr);
+        CHECK_NOTHROW(state->on_enter(context));
+        CHECK(Salix::g_project_root_path == descriptor.parent_path().lexically_normal());
+        CHECK(renderer.attempts == 2);
+        CHECK_NOTHROW(state->render(&renderer));
+        CHECK(renderer.draw_sprite_call_count == 2);
+
+        SUBCASE("explicit exit") {
+            CHECK_NOTHROW(state->on_exit());
+            CHECK_NOTHROW(state->on_exit());
+        }
+        SUBCASE("invalid reentry") {
+            selection.set_project_to_load("");
+            CHECK_NOTHROW(state->on_enter(context));
+        }
+        SUBCASE("destruction without explicit exit") {
+            state.reset();
+        }
+        CHECK(Salix::g_project_root_path == root_before);
+        if (state) {
+            CHECK_NOTHROW(state->update(0.016f));
+            CHECK_NOTHROW(state->render(&renderer));
+        }
+        CHECK(renderer.draw_sprite_call_count == 2);
+        CHECK(cri064_read_bytes(file) == before);
     }
 }
