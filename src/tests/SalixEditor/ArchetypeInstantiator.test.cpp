@@ -595,3 +595,84 @@ TEST_SUITE("EditorCRI043_ArchetypeInstantiator") {
         }
     }
 }
+
+#include <streambuf>
+#include <ios>
+
+namespace {
+using namespace EditorCri;
+enum class EmptyProjection053 {};
+struct RejectDiagnostic053 : std::streambuf {
+    int writes=0;
+    std::streamsize xsputn(const char*,std::streamsize) override {++writes;return 0;}
+    int_type overflow(int_type) override {++writes;return traits_type::eof();}
+};
+struct DiagnosticSinkGuard053 {
+    RejectDiagnostic053 sink;
+    std::streambuf* previous=std::cerr.rdbuf();
+    std::ios::iostate mask=std::cerr.exceptions();
+    std::ios::iostate state=std::cerr.rdstate();
+    DiagnosticSinkGuard053() {
+        REQUIRE(std::cerr.good());
+        std::cerr.rdbuf(&sink);
+        std::cerr.exceptions(std::ios::badbit|std::ios::failbit);
+    }
+    ~DiagnosticSinkGuard053() {
+        std::cerr.exceptions(std::ios::goodbit);
+        std::cerr.rdbuf(previous);
+        std::cerr.clear(state);
+        std::cerr.exceptions(mask);
+    }
+};
+}
+
+TEST_SUITE("EditorCRI053_ArchetypeInstantiator") {
+    using namespace EditorCri;
+    TEST_CASE("CRI053 ArchetypeInstantiator: registered empty enum table leaves default and applies sibling values") {
+        CameraInstantiationParity f("{projection_mode: Orthographic, field_of_view: 71}");
+        ProjectionDescriptorGuard descriptor;
+        EnumRegistry::register_enum(typeid(EmptyProjection053),EnumRegistry::EnumData{});
+        descriptor.incomplete_metadata.type_index=typeid(EmptyProjection053);
+        descriptor.property->contained_type_info=&descriptor.incomplete_metadata;
+        const auto* names=EnumRegistry::get_enum_data_as_ptr(typeid(EmptyProjection053));
+        REQUIRE(names);
+        REQUIRE(names->value_to_string.empty());
+        f.instantiate_both();
+        for(auto* realm:{&f.single,&f.multiple}) {
+            CHECK(f.get(*realm)->get_projection_mode()==ProjectionMode::Perspective);
+            CHECK(f.get(*realm)->get_field_of_view()==doctest::Approx(71.f));
+        }
+    }
+
+    TEST_CASE("CRI053 ArchetypeInstantiator: unavailable diagnostic sink propagates failure and fresh preview can recover") {
+        CameraInstantiationParity f("{projection_mode: [broken], field_of_view: 72}");
+        bool multiple=false;
+        SUBCASE("single entity") {}
+        SUBCASE("multiple entities") {multiple=true;}
+        bool propagated=false;
+        int failed_writes=0;
+        {
+            // Exercise exceptional exit from the existing YAML catch handler
+            // using the same ostream boundary as the RealmLoader tests.
+            DiagnosticSinkGuard053 guard;
+            try {
+                if(multiple)
+                    ArchetypeInstantiator::instantiate_realm({f.authored},&f.multiple,f.init);
+                else
+                    ArchetypeInstantiator::instantiate(f.authored,&f.single,f.init);
+            } catch(const std::ios_base::failure&) {
+                propagated=true;
+            }
+            failed_writes=guard.sink.writes;
+        }
+        CHECK(propagated);
+        CHECK(failed_writes>0);
+        CHECK(std::cerr.good());
+        CameraInstantiationParity repaired("{projection_mode: Orthographic, field_of_view: 72}");
+        repaired.instantiate_both();
+        for(auto* realm:{&repaired.single,&repaired.multiple}) {
+            CHECK(repaired.get(*realm)->get_projection_mode()==ProjectionMode::Orthographic);
+            CHECK(repaired.get(*realm)->get_field_of_view()==doctest::Approx(72.f));
+        }
+    }
+}
