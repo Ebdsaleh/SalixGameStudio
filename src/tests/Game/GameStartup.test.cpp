@@ -5,6 +5,7 @@
 #include <Salix/core/EngineInterface.h>
 #include <Salix/assets/AssetManager.h>
 #include <Salix/management/ProjectConfig.h>
+#include <Salix/management/ProjectManager.h>
 #include <cereal/archives/json.hpp>
 #include <chrono>
 #include <filesystem>
@@ -122,9 +123,9 @@ TEST_SUITE("CRI060") {
 }
 
 namespace {
-    // GameState currently derives its project path from the process CWD.
-    // Redirect only this test process into an exclusively owned temp directory.
-    // Remove this adapter when startup accepts an explicit project descriptor.
+    // Keep the test process in an exclusively owned directory while the
+    // legacy native-plugin loader still resolves DLL paths from the CWD.
+    // The selected project descriptor is passed explicitly, not derived from CWD.
     class IsolatedStartupDirectory final {
     public:
         IsolatedStartupDirectory()
@@ -163,7 +164,7 @@ namespace {
         IsolatedStartupDirectory& operator=(const IsolatedStartupDirectory&) = delete;
 
         std::filesystem::path descriptor() const {
-            return owned / "src" / "Sandbox" / "TestProject" / "TestProject.salixproj";
+            return owned / "Selected Project" / "CustomGame.salixproj";
         }
         const std::filesystem::path& root() const { return owned; }
 
@@ -179,9 +180,12 @@ TEST_SUITE("CRI061") {
         IsolatedStartupDirectory directory;
         StartupEngineStub engine;
         Salix::AssetManager assets;
+        Salix::ProjectManager selection;
+        selection.set_project_to_load(directory.descriptor().string());
         Salix::InitContext context{};
         context.engine = &engine;
         context.asset_manager = &assets;
+        context.project_manager = &selection;
         context.engine_mode = Salix::EngineMode::Game;
         std::unique_ptr<Salix::IAppState> state(create_game_state(Salix::AppStateType::Game));
         REQUIRE(state != nullptr);
@@ -211,9 +215,12 @@ TEST_SUITE("CRI061") {
         }
         StartupEngineStub engine;
         Salix::AssetManager assets;
+        Salix::ProjectManager selection;
+        selection.set_project_to_load(directory.descriptor().string());
         Salix::InitContext context{};
         context.engine = &engine;
         context.asset_manager = &assets;
+        context.project_manager = &selection;
         context.engine_mode = Salix::EngineMode::Game;
         std::unique_ptr<Salix::IAppState> state(create_game_state(Salix::AppStateType::Game));
         REQUIRE(state != nullptr);
@@ -251,7 +258,7 @@ TEST_SUITE("CRI062") {
             REQUIRE(output.good());
         }
         // Valid descriptor, deliberately missing starting realm. The existing
-        // Default shell is present, so the old fallback could overwrite its file.
+        // Default shell is present; startup must not create replacement content.
         Salix::ProjectConfig config;
         config.project_data.project_path = project_root.string();
         config.project_data.project_file_name = descriptor.filename().string();
@@ -280,9 +287,12 @@ TEST_SUITE("CRI062") {
 
         StartupEngineStub engine;
         Salix::AssetManager assets;
+        Salix::ProjectManager selection;
+        selection.set_project_to_load(directory.descriptor().string());
         Salix::InitContext context{};
         context.engine = &engine;
         context.asset_manager = &assets;
+        context.project_manager = &selection;
         context.engine_mode = Salix::EngineMode::Game;
         std::unique_ptr<Salix::IAppState> state(create_game_state(Salix::AppStateType::Game));
         REQUIRE(state != nullptr);
@@ -298,5 +308,62 @@ TEST_SUITE("CRI062") {
         CHECK(read_bytes(descriptor) == descriptor_before);
         CHECK(std::distance(std::filesystem::directory_iterator(authored_realm.parent_path()),
                             std::filesystem::directory_iterator()) == 1);
+    }
+}
+
+
+TEST_SUITE("CRI063") {
+    TEST_CASE("Game startup rejects absent selection manager or nonabsolute selection") {
+        IsolatedStartupDirectory directory;
+        StartupEngineStub engine;
+        Salix::AssetManager assets;
+        Salix::ProjectManager selection;
+        Salix::InitContext context{};
+        context.engine = &engine;
+        context.asset_manager = &assets;
+        context.engine_mode = Salix::EngineMode::Game;
+        const auto root_before = Salix::g_project_root_path;
+        std::unique_ptr<Salix::IAppState> state(create_game_state(Salix::AppStateType::Game));
+        REQUIRE(state != nullptr);
+        ErrorCapture errors;
+        CHECK_NOTHROW(state->on_enter(context));
+        CHECK(errors.str().find("No project selection manager") != std::string::npos);
+        context.project_manager = &selection;
+        CHECK_NOTHROW(state->on_enter(context));
+        CHECK(errors.str().find("An absolute project descriptor path is required") != std::string::npos);
+        selection.set_project_to_load("relative.salixproj");
+        CHECK_NOTHROW(state->on_enter(context));
+        CHECK(Salix::g_project_root_path == root_before);
+        CHECK_NOTHROW(state->update(0.016f));
+        CHECK_NOTHROW(state->render(nullptr));
+        CHECK_NOTHROW(state->on_exit());
+        CHECK(std::filesystem::is_empty(directory.root()));
+    }
+
+    TEST_CASE("Game startup reads selected descriptor rather than legacy sandbox path") {
+        IsolatedStartupDirectory directory;
+        const auto selected = directory.descriptor();
+        std::filesystem::create_directories(selected.parent_path());
+        { std::ofstream out(selected); out << "{"; }
+        REQUIRE(std::filesystem::is_regular_file(selected));
+        StartupEngineStub engine;
+        Salix::AssetManager assets;
+        Salix::ProjectManager selection;
+        selection.set_project_to_load(selected.string());
+        Salix::InitContext context{};
+        context.engine = &engine;
+        context.asset_manager = &assets;
+        context.project_manager = &selection;
+        context.engine_mode = Salix::EngineMode::Game;
+        std::unique_ptr<Salix::IAppState> state(create_game_state(Salix::AppStateType::Game));
+        REQUIRE(state != nullptr);
+        ErrorCapture errors;
+        CHECK_NOTHROW(state->on_enter(context));
+        CHECK(errors.str().find("Failed to deserialize project config") != std::string::npos);
+        CHECK(errors.str().find("Path does not exist") == std::string::npos);
+        CHECK(Salix::g_project_root_path == selected.parent_path().lexically_normal());
+        CHECK(selection.get_project_to_load() == selected.string());
+        CHECK(selection.get_active_project() == nullptr);
+        CHECK_NOTHROW(state->on_exit());
     }
 }

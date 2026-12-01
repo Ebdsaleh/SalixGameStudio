@@ -7,6 +7,7 @@
 #include <Salix/rendering/IRenderer.h>
 #include <Salix/rendering/opengl/OpenGLRenderer.h>
 #include <Salix/management/ProjectManager.h>
+#include <filesystem>
 #include <Salix/window/IWindow.h>
 #include <Salix/gui/ITheme.h>
 #include <Salix/gui/IThemeManager.h>
@@ -265,7 +266,15 @@ namespace Salix {
         run_project_dialog->set_callback([this](const FileDialogResult& result) {
             
             if (result.is_ok) {
-                // will add new project creation method later
+                const std::filesystem::path selected(result.file_path_name);
+                if (!context.project_manager || selected.empty() ||
+                    !selected.is_absolute() || !selected.has_filename()) {
+                    std::cerr << "[LaunchState] Run Project requires an absolute project descriptor path and project manager.\n";
+                    return;
+                }
+                const auto descriptor = selected.lexically_normal();
+                context.project_manager->set_project_to_load(descriptor.generic_string());
+                context.project_manager->set_loaded_project_directory(descriptor.parent_path().generic_string());
                 this->should_switch_to_game = true;
                 std::cout << "Action: Run Project selected (via callback)." << std::endl; // Add a debug message
             } else {

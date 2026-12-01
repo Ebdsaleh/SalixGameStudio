@@ -64,21 +64,27 @@ namespace Salix {
         std::cout << "[GameState] Context pointers set. EngineMode = "
                 << static_cast<int>(context.engine_mode) << std::endl;
 
-        // --- Set the project root ---
-        std::filesystem::path cwd = std::filesystem::current_path();
-        std::filesystem::path project_path = cwd / "src/Sandbox/TestProject";
-        g_project_root_path = project_path.lexically_normal();
-
-        std::cout << "DEBUG: Project root path set to: " << g_project_root_path << std::endl;
-
         try {
+            // The Engine-owned manager carries the launch selection; this
+            // GameState still owns a separate runtime ProjectManager.
+            if (!context.project_manager) {
+                std::cerr << "[GameState] FATAL: No project selection manager.\n";
+                return;
+            }
+            const std::filesystem::path selected(context.project_manager->get_project_to_load());
+            if (selected.empty() || !selected.is_absolute() || !selected.has_filename()) {
+                std::cerr << "[GameState] FATAL: An absolute project descriptor path is required.\n";
+                return;
+            }
+            const auto project_file_path = selected.lexically_normal();
+            g_project_root_path = project_file_path.parent_path();
+            std::cout << "DEBUG: Project root path set to: " << g_project_root_path << std::endl;
             // --- Allocate and initialize the ProjectManager ---
             std::cout << "[GameState] Creating ProjectManager..." << std::endl;
             project_manager = std::make_unique<ProjectManager>();
             project_manager->initialize(context);  // Pass full InitContext instead of just asset_manager
             std::cout << "ProjectManager Initialized." << std::endl;
 
-            std::filesystem::path project_file_path = g_project_root_path / "TestProject.salixproj";
             std::cout << "[GameState] Loading project from " << project_file_path << std::endl;
 
             Project* current_project = project_manager->load_project_from_file(project_file_path.string());

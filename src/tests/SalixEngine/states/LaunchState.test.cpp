@@ -348,14 +348,18 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
         Batch7247LaunchGui gui;
+        Salix::ProjectManager projects;
         Salix::LaunchState state;
-        state.on_enter(batch7247_launch_context(engine, &gui));
+        state.on_enter(batch7247_launch_context(engine, &gui, &projects));
         Salix::FileDialogResult result{};
         result.is_ok = true;
+        result.file_path_name = "C:/Batch 7247/Run Game.salixproj";
         gui.queue_result("ChooseExistingProjectToRun", result);
         frame.run([&] { state.update(0.0f); });
         CHECK(engine.switch_state_calls == 1);
         CHECK(engine.current_state == Salix::AppStateType::Game);
+        CHECK(projects.get_project_to_load() == "C:/Batch 7247/Run Game.salixproj");
+        CHECK(projects.get_loaded_project_directory() == "C:/Batch 7247");
     }
 
     TEST_CASE("batch7247 render with null renderer leaves GUI render untouched") {
@@ -640,10 +644,12 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
         Batch7247LaunchGui gui;
+        Salix::ProjectManager projects;
         Salix::LaunchState state;
-        state.on_enter(batch7247_launch_context(engine, &gui));
+        state.on_enter(batch7247_launch_context(engine, &gui, &projects));
         Salix::FileDialogResult result{};
         result.is_ok = true;
+        result.file_path_name = "C:/Batch 7247/Run Game.salixproj";
         gui.queue_result("ChooseExistingProjectToRun", result);
         frame.run([&] { state.update(0.0f); });
         CHECK(engine.running);
@@ -718,7 +724,7 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         CHECK(projects.get_project_to_load() == "KeepNew7247.salixproj");
     }
 
-    TEST_CASE("batch7247 accepted run project callback does not mutate project manager selection") {
+    TEST_CASE("batch7247 empty accepted run project preserves selection and rejects transition") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
         Batch7247LaunchGui gui;
@@ -731,6 +737,7 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         gui.queue_result("ChooseExistingProjectToRun", result);
         frame.run([&] { state.update(0.0f); });
         CHECK(projects.get_project_to_load() == "KeepRun7247.salixproj");
+        CHECK(engine.switch_state_calls == 0);
     }
 
     TEST_CASE("batch7247 canceled then accepted new project yields only accepted transition") {
@@ -753,10 +760,12 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
         Batch7247LaunchGui gui;
+        Salix::ProjectManager projects;
         Salix::LaunchState state;
-        state.on_enter(batch7247_launch_context(engine, &gui));
+        state.on_enter(batch7247_launch_context(engine, &gui, &projects));
         Salix::FileDialogResult accepted{};
         accepted.is_ok = true;
+        accepted.file_path_name = "C:/Batch 7247/Run Game.salixproj";
         gui.queue_result("ChooseExistingProjectToRun", accepted);
         frame.run([&] { state.update(0.0f); });
         gui.queue_result("ChooseNewProjectLocation", accepted);

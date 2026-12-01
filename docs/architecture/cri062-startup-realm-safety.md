@@ -40,3 +40,11 @@ git pull --ff-only && git log -1 --oneline && salix set-test Game && salix confi
 
 Expected eight tests, native results pending. Do not treat the existing
 success diagnostic as proof that a saved Realm was deserialized.
+
+## Native acceptance (b29c83ca)
+
+ERIDU: Debug build, 8/8 CTest cases (0.14 s), 8/8 doctest cases,
+76/76 assertions, no failures or skips. Game.dll 51/64 (79.6875%),
+GameFactory.cpp 5/5 and GameState.cpp 46/59. Previous 45/60;
+net +6 covered lines and +4 total mapped lines. Archive:
+game-baseline-Tue001-12-2026-18-16-25-95-5817-20581.zip.
