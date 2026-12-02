@@ -52,3 +52,13 @@ Game consumer compilation; not a graphical smoke or Editor regression.
 Run focused affected Editor tests if compilation succeeds and before
 removing compatibility methods. No full baseline coverage rerun.
 Main and tags unchanged.
+
+## CRI071 native acceptance
+
+ERIDU console at 93c8a81b (HEAD test, origin/test), 2026-12-02:
+Engine configure exit 0, Debug SalixEngine_tests build successful.
+Focused CRI071 doctest: 2/2 cases, 8/8 assertions, 8429 intentionally
+filtered out, SUCCESS. Previous Game regression 14/14 and launcher
+build including Editor were reported successful. No new coverage
+measurement or actual graphics validation. MSB8028 shared intermediate
+directory warning noted; investigate separately, no clean performed.

@@ -853,3 +853,24 @@ TEST_SUITE("EditorCRI047_EditorState") {
         CHECK_FALSE(f.context()->realm_is_dirty);
     }
 }
+
+// CRI071b: EditorState must not infer spatial support from legacy IRenderer methods.
+TEST_SUITE("CRI071b") {
+    TEST_CASE("initialized Editor rejects a nonspatial frame renderer") {
+        FrameFixture f;
+        f.frame();
+        RenderProbe& nonspatial = f.startup.f.renderer;
+        f.startup.f.state.render(&nonspatial);
+        CHECK(nonspatial.clears == 0);
+        CHECK(f.startup.renderer.begins == 0);
+        CHECK(f.startup.renderer.ends == 0);
+        CHECK(f.startup.renderer.depth_clears == 0);
+        CHECK(f.startup.f.gui.renders == 0);
+        // The rejected frame must not prevent normal spatial rendering.
+        f.startup.f.state.render(&f.startup.renderer);
+        CHECK(f.startup.renderer.begins == 2);
+        CHECK(f.startup.renderer.ends == 2);
+        CHECK(f.startup.renderer.depth_clears == 1);
+        CHECK(f.startup.f.gui.renders == 1);
+    }
+}

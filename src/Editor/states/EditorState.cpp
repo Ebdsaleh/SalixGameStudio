@@ -49,6 +49,7 @@
 #include <Salix/gui/IGui.h>
 #include <Salix/gui/imgui/opengl/OpenGLImGui.h>
 #include <Salix/rendering/IRenderer.h>
+#include <Salix/rendering/IRenderer3D.h>
 #include <Salix/rendering/opengl/OpenGLRenderer.h>
 #include <Salix/window/IWindow.h>
 #include <Salix/gui/ITheme.h>
@@ -128,7 +129,9 @@ namespace Salix {
         
         if (!engine_context.window) { log_file << "[FATAL] engine_context.window is NULL!" << std::endl; return; }
         if (!engine_context.app_config) { log_file << "[FATAL] engine_context.app_config is NULL!" << std::endl; return; }
-        if (!dynamic_cast<OpenGLRenderer*>(engine_context.renderer)) {
+        // The Editor still requires OpenGL for its native GUI and viewport integration.
+        IRenderer3D* spatial_renderer = dynamic_cast<OpenGLRenderer*>(engine_context.renderer);
+        if (!spatial_renderer) {
             log_file << "[FATAL] Editor requires an OpenGL renderer." << std::endl;
             return;
         }
@@ -258,8 +261,7 @@ namespace Salix {
         pimpl->camera = std::make_unique<EditorCamera>();
         pimpl->camera->initialize(pimpl->editor_context.get());
         pimpl->editor_context->editor_camera = pimpl->camera.get();
-        OpenGLRenderer* renderer = dynamic_cast<OpenGLRenderer*>(engine_context.renderer);
-        renderer->set_active_camera(pimpl->camera.get());
+        spatial_renderer->set_active_camera(pimpl->camera.get());
         
         engine_context.window->set_size(
             engine_context.app_config->window_config.width,
@@ -488,7 +490,9 @@ namespace Salix {
 
     void EditorState::render(IRenderer* renderer_param) {
         if (!pimpl->editor_context) return;
-        if (renderer_param) {
+        // Resolve once at the frame boundary, not for each Entity or Element.
+        auto* spatial_renderer = dynamic_cast<IRenderer3D*>(renderer_param);
+        if (spatial_renderer) {
             // 1. CRITICAL: Clear BOTH the color and depth buffers for the new frame.
             renderer_param->clear(); 
 
@@ -504,7 +508,7 @@ namespace Salix {
             // 3. Clear ONLY the depth buffer again before drawing the UI.
             // This is a common technique to make sure the UI always draws on top of the 3D scene.
             
-            renderer_param->clear_depth_buffer(); 
+            spatial_renderer->clear_depth_buffer(); 
             if (pimpl->editor_context->gui) {
                 pimpl->editor_context->gui->render();
                 pimpl->render_menu_bar_and_panels();
@@ -540,12 +544,12 @@ namespace Salix {
 
             // We can also check the renderer's active camera pointer, as that seems to be
             // a separate pointer causing the crash in your screenshot.
-            if (pimpl->editor_context->renderer) {
+            if (auto* spatial_renderer = dynamic_cast<IRenderer3D*>(pimpl->editor_context->renderer)) {
                 Camera* active_cam = dynamic_cast<Camera*>(
-                    pimpl->editor_context->renderer->get_active_camera());
+                    spatial_renderer->get_active_camera());
                 if (!active_cam) { return; }
                 if (active_cam && active_cam->get_owner() == purged_entity) {
-                    pimpl->editor_context->renderer->set_active_camera(nullptr);
+                    spatial_renderer->set_active_camera(nullptr);
                 }
             }
         }
