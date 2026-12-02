@@ -37,3 +37,12 @@ git pull --ff-only && git log -1 --oneline && salix set-test Editor && salix con
 Focused Editor regression, including the new test and existing affected
 suites. No full Engine/Game rerun needed for this Editor-only change.
 No production tests executed here; native validation pending.
+
+## Native acceptance
+
+ERIDU at 50577a40 (HEAD test, origin/test), 2026-12-02:
+CMake configure exit 0; SalixEditor_tests Debug build successful.
+Focused CRI071b, EditorCRI007_EditorState, EditorCRI009_EditorState,
+EditorCRI026_EditorState: 22/22 cases, 102/102 assertions, 1126
+intentionally filtered out; doctest SUCCESS. Headless fixture camera
+input-manager diagnostics did not fail tests. No coverage measurement.

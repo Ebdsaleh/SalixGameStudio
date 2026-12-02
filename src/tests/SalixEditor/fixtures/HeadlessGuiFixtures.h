@@ -13,6 +13,8 @@
 #include <Salix/gui/imgui/ImGuiIconManager.h>
 #include <Salix/gui/imgui/sdl/SDLImGui.h>
 #include <Salix/rendering/sdl/SDLRenderer.h>
+#include <Salix/rendering/IRenderer3D.h>
+#include <type_traits>
 #include <Salix/rendering/ITexture.h>
 #include <Salix/assets/AssetManager.h>
 #include <Salix/ecs/Sprite2D.h>
@@ -92,7 +94,26 @@ namespace EditorCri {
         ImTextureID get_imgui_texture_id() const override {return ImTextureID(7);}
     };
     struct SpriteDraw { ITexture* texture; glm::mat4 matrix; Color color; };
-    struct RenderProbe : SDLRenderer {
+    // Explicit spatial test double; never creates a window or GPU context.
+    struct RenderProbe : IRenderer3D {
+        bool initialize(const WindowConfig&) override { return false; }
+        void shutdown() override {}
+        void begin_frame() override {}
+        void end_frame() override {}
+        void clear_depth_buffer() override {}
+        void set_pixels_per_unit(float) override {}
+        SDL_Window* get_sdl_window() const override { return nullptr; }
+        SDL_GLContext get_sdl_gl_context() const override { return nullptr; }
+        IWindow* get_window() override { return nullptr; }
+        void* get_native_handle() override { return nullptr; }
+        void on_window_resize(int, int) override {}
+        Color get_clear_color() const override { return Color::from_rgba_int(15, 20, 40, 255); }
+        void bind_framebuffer(uint32_t) override {}
+        void unbind_framebuffer() override {}
+        GLint get_current_framebuffer_binding() const override { return 0; }
+        void restore_framebuffer_binding(GLint) override {}
+        void draw_texture(ITexture*, const Rect&) override {}
+        void draw_sprite(ITexture*, const Transform*, const Color&, SpriteFlip) override {}
         float ppu=100.0f;
         ImTextureID framebuffer_texture=0;
         std::vector<SpriteDraw> sprites;
@@ -118,6 +139,10 @@ namespace EditorCri {
         void set_active_camera(ICamera* c) override { camera=c; }
         ICamera* get_active_camera() override { return camera; }
     };
+    static_assert(std::is_base_of<IRenderer3D, RenderProbe>::value, "Viewport probe must expose spatial capability");
+    static_assert(!std::is_base_of<SDLRenderer, RenderProbe>::value, "Viewport probe must not depend on SDL backend");
+    static_assert(!std::is_abstract<RenderProbe>::value, "Viewport probe must implement renderer contract");
+
     inline Sprite2D* add_textured_sprite(Realm& realm, AssetManager& assets, uint64_t value, const char* path) {
         auto* e=realm.create_entity(id(value),"Sprite fixture");
         auto* s=e->add_element<Sprite2D>();

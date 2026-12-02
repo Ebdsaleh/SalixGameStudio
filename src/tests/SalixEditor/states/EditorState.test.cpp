@@ -855,12 +855,20 @@ TEST_SUITE("EditorCRI047_EditorState") {
 }
 
 // CRI071b: EditorState must not infer spatial support from legacy IRenderer methods.
+namespace {
+    struct NonSpatialFrameProbe final : Salix::SDLRenderer {
+        int clears = 0;
+        void clear() override { ++clears; }
+    };
+}
 TEST_SUITE("CRI071b") {
     TEST_CASE("initialized Editor rejects a nonspatial frame renderer") {
         FrameFixture f;
         f.frame();
-        RenderProbe& nonspatial = f.startup.f.renderer;
-        f.startup.f.state.render(&nonspatial);
+        NonSpatialFrameProbe nonspatial;
+        Salix::IRenderer* common = &nonspatial;
+        REQUIRE(dynamic_cast<Salix::IRenderer3D*>(common) == nullptr);
+        f.startup.f.state.render(common);
         CHECK(nonspatial.clears == 0);
         CHECK(f.startup.renderer.begins == 0);
         CHECK(f.startup.renderer.ends == 0);
@@ -872,5 +880,23 @@ TEST_SUITE("CRI071b") {
         CHECK(f.startup.renderer.ends == 2);
         CHECK(f.startup.renderer.depth_clears == 1);
         CHECK(f.startup.f.gui.renders == 1);
+    }
+}
+
+TEST_SUITE("CRI071c") {
+    TEST_CASE("headless viewport probe exposes spatial capability without a native backend") {
+        EditorCri::RenderProbe renderer;
+        Salix::IRenderer* common = &renderer;
+        auto* spatial = dynamic_cast<Salix::IRenderer3D*>(common);
+        REQUIRE(spatial != nullptr);
+        CHECK(common->as_opengl_renderer() == nullptr);
+        CHECK(common->get_native_handle() == nullptr);
+        CHECK(common->get_window() == nullptr);
+        EditorCri::FixtureTexture texture;
+        const glm::mat4 matrix(1.0f);
+        spatial->draw_sprite(&texture, matrix, Salix::Color{});
+        REQUIRE(renderer.sprites.size() == 1);
+        CHECK(renderer.sprites.front().texture == &texture);
+        CHECK(renderer.sprites.front().matrix == matrix);
     }
 }
