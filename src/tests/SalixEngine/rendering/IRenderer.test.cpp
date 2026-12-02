@@ -39,9 +39,9 @@ TEST_SUITE("Salix::rendering::IRendererBatch1347") {
         CHECK(renderer.initialize_calls == 1);
     }
 
-    TEST_CASE("renderer frame lifecycle calls remain independently observable") {
-        MockIRenderer renderer;
-        Salix::IRenderer* interface_ptr = &renderer;
+    TEST_CASE("renderer frame lifecycle and spatial depth calls remain independently observable") {
+        MockSpatialRenderer renderer;
+        Salix::IRenderer3D* interface_ptr = &renderer;
         interface_ptr->begin_frame();
         interface_ptr->clear_depth_buffer();
         interface_ptr->clear();
@@ -90,10 +90,10 @@ TEST_SUITE("Salix::rendering::IRendererBatch1347") {
         CHECK(renderer.resized_height == 1080);
     }
 
-    TEST_CASE("renderer active camera is a nonowning interface reference") {
-        MockIRenderer renderer;
+    TEST_CASE("spatial renderer active camera is a nonowning interface reference") {
+        MockSpatialRenderer renderer;
         MockICamera camera;
-        Salix::IRenderer* interface_ptr = &renderer;
+        Salix::IRenderer3D* interface_ptr = &renderer;
         interface_ptr->set_active_camera(&camera);
         CHECK(interface_ptr->get_active_camera() == &camera);
         interface_ptr->set_active_camera(nullptr);
@@ -252,13 +252,14 @@ struct Batch7578SDLRendererProbe {
 }
 
 TEST_SUITE("Salix::rendering::IRendererBatch7578") {
-    TEST_CASE("batch7578 SDL concrete clear depth stub is safe through interface") {
+    TEST_CASE("batch7578 failed SDL initialization does not expose spatial depth or camera capability") {
         Batch7578SDLRendererProbe run; REQUIRE_FALSE(run.initialized); REQUIRE(run.renderer() != nullptr);
-        CHECK_NOTHROW(run.renderer()->clear_depth_buffer());
+        CHECK(dynamic_cast<Salix::IRenderer3D*>(run.renderer()) == nullptr);
     }
-    TEST_CASE("batch7578 SDL concrete active camera setter remains no op") {
-        Batch7578SDLRendererProbe run; REQUIRE(run.renderer() != nullptr); MockICamera camera;
-        run.renderer()->set_active_camera(&camera); CHECK(run.renderer()->get_active_camera() == nullptr);
+    TEST_CASE("batch7578 SDL common renderer does not expose spatial camera operations") {
+        Batch7578SDLRendererProbe run; REQUIRE(run.renderer() != nullptr);
+        CHECK(dynamic_cast<Salix::IRenderer3D*>(run.renderer()) == nullptr);
+        CHECK(run.renderer()->as_opengl_renderer() == nullptr);
     }
     TEST_CASE("batch7578 SDL concrete framebuffer binding stub returns zero") {
         Batch7578SDLRendererProbe run; REQUIRE(run.renderer() != nullptr);
@@ -408,15 +409,15 @@ TEST_SUITE("Salix::rendering::IRendererBatch7778") {
 
 TEST_SUITE("Salix::rendering::IRendererBatch7878") {
     TEST_CASE("batch7878 DLL SDL renderer base OpenGL cast default is null") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);CHECK(run.renderer()->as_opengl_renderer()==nullptr); }
-    TEST_CASE("batch7878 DLL SDL renderer inherited matrix sprite default accepts null texture") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);CHECK_NOTHROW(run.renderer()->draw_sprite(nullptr,glm::mat4(1.0f),Salix::Color{})); }
-    TEST_CASE("batch7878 DLL SDL renderer inherited matrix sprite default accepts mock texture") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);MockITexture t;CHECK_NOTHROW(run.renderer()->draw_sprite(&t,glm::mat4(1.0f),Salix::Color{})); }
+    TEST_CASE("batch7878 initialized SDL renderer does not expose spatial matrix submission") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);CHECK(dynamic_cast<Salix::IRenderer3D*>(run.renderer())==nullptr); }
+    TEST_CASE("batch7878 spatial matrix submission preserves texture and identity matrix") { MockSpatialRenderer r; MockITexture t; Salix::IRenderer3D* spatial=&r; const glm::mat4 model(1.0f); spatial->draw_sprite(&t,model,Salix::Color{}); CHECK(r.matrix_sprite_calls==1); CHECK(r.last_texture==&t); CHECK(r.last_model_matrix==model); CHECK(r.draw_sprite_call_count==0); }
     TEST_CASE("batch7878 DLL SDL renderer inherited line width default is one") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);CHECK(run.renderer()->get_line_width()==doctest::Approx(1.0f)); }
     TEST_CASE("batch7878 DLL SDL renderer inherited sphere default accepts canonical segments") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);CHECK_NOTHROW(run.renderer()->draw_sphere(glm::vec3(0.0f),1.0f,Salix::Color{})); }
     TEST_CASE("batch7878 DLL SDL renderer inherited sphere default accepts explicit segments") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);CHECK_NOTHROW(run.renderer()->draw_sphere(glm::vec3(1.0f),2.0f,Salix::Color{},7)); }
     TEST_CASE("batch7878 DLL SDL renderer inherited line width setter is no op") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);run.renderer()->set_line_width(7.878f);CHECK(run.renderer()->get_line_width()==doctest::Approx(1.0f)); }
     TEST_CASE("batch7878 DLL SDL renderer inherited line width setter accepts zero") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);CHECK_NOTHROW(run.renderer()->set_line_width(0.0f));CHECK(run.renderer()->get_line_width()==doctest::Approx(1.0f)); }
     TEST_CASE("batch7878 DLL SDL renderer inherited sphere default accepts negative radius without backend work") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);CHECK_NOTHROW(run.renderer()->draw_sphere(glm::vec3(-1.0f),-7.878f,Salix::Color{},3)); }
-    TEST_CASE("batch7878 DLL SDL renderer inherited matrix sprite default accepts transformed matrix") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);glm::mat4 model(2.0f);CHECK_NOTHROW(run.renderer()->draw_sprite(nullptr,model,Salix::Color{})); }
+    TEST_CASE("batch7878 spatial matrix submission preserves transformed matrix") { MockSpatialRenderer r; MockITexture t; Salix::IRenderer3D* spatial=&r; const glm::mat4 model(2.0f); spatial->draw_sprite(&t,model,Salix::Color{}); CHECK(r.matrix_sprite_calls==1); CHECK(r.last_model_matrix==model); CHECK(r.last_texture==&t); }
 }
 
 

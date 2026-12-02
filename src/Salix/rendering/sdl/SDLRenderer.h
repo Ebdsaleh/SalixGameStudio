@@ -30,11 +30,9 @@ namespace Salix{
             void begin_frame() override;
             void end_frame() override;
             void clear() override;
-            void clear_depth_buffer() override { return; }
             Color get_clear_color() const override;
             void on_window_resize(int width, int height) override;
 
-            void set_active_camera(ICamera* camera) override { (void)camera; }
 
             // --- Native Renderer Specific handles ---
             SDL_GLContext get_sdl_gl_context() const override;  // This will just return nullptr.

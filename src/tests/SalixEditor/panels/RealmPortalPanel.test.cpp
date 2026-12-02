@@ -251,7 +251,8 @@ TEST_SUITE("CRI071d") {
         CHECK(nonspatial.begin_render_pass_calls == 0);
         CHECK(nonspatial.end_render_pass_calls == 0);
         CHECK(nonspatial.clear_calls == 0);
-        CHECK(nonspatial.active_camera == nullptr);
+        Salix::IRenderer* common = &nonspatial;
+        CHECK(dynamic_cast<Salix::IRenderer3D*>(common) == nullptr);
         f.c.ctx.renderer = &f.c.renderer;
         f.panel.on_render();
         CHECK(f.c.renderer.begins == 1);

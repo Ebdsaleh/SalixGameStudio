@@ -1,12 +1,13 @@
 // Tests/SalixEngine/mocking/rendering/MockIRenderer.h
 #pragma once
-#include <Salix/rendering/IRenderer.h>
+#include <Salix/rendering/IRenderer3D.h>
 #include <Salix/window/WindowConfig.h>
 #include <Tests/SalixEngine/mocking/rendering/MockITexture.h>
 #include <iostream>
 #include <string>
 
-class MockIRenderer : public Salix::IRenderer {
+template<class Interface>
+class MockRendererBase : public Interface {
 public:
     int draw_sprite_call_count = 0;
     Salix::SpriteFlip last_flip_state = Salix::SpriteFlip::None;
@@ -32,7 +33,6 @@ public:
     void shutdown() override { initialized = false; ++shutdown_calls; }
     void begin_frame() override { ++begin_frame_calls; }
     void end_frame() override { ++end_frame_calls; }
-    void clear_depth_buffer() override { ++clear_depth_calls; }
 
     void set_pixels_per_unit(float ppu) override { pixels_per_unit = ppu; }
     float get_pixels_per_unit() const override { return pixels_per_unit; }
@@ -67,8 +67,6 @@ public:
         resized_width = width; resized_height = height;
     }
 
-    void set_active_camera(Salix::ICamera* camera) override { active_camera = camera; }
-    Salix::ICamera* get_active_camera() override { return active_camera; }
 
     Salix::IWindow* get_window() override { return nullptr; }
     void* get_native_handle() override { return native_handle; }
@@ -107,7 +105,6 @@ public:
     int shutdown_calls = 0;
     int begin_frame_calls = 0;
     int end_frame_calls = 0;
-    int clear_depth_calls = 0;
     int clear_calls = 0;
     int load_texture_calls = 0;
     int draw_texture_calls = 0;
@@ -131,7 +128,6 @@ public:
     int viewport_height = 0;
     int resized_width = 0;
     int resized_height = 0;
-    Salix::ICamera* active_camera = nullptr;
     Salix::ITexture* last_texture = nullptr;
     const Salix::Transform* last_transform = nullptr;
     Salix::Color last_color{};
@@ -140,4 +136,27 @@ public:
     Salix::WindowConfig last_window_config{};
     std::string last_texture_path;
     void* native_handle = nullptr;
+};
+
+// The ordinary mock deliberately does not advertise spatial capabilities.
+class MockIRenderer : public MockRendererBase<Salix::IRenderer> {};
+
+class MockSpatialRenderer : public MockRendererBase<Salix::IRenderer3D> {
+public:
+    using MockRendererBase<Salix::IRenderer3D>::draw_sprite;
+    int clear_depth_calls = 0;
+    int matrix_sprite_calls = 0;
+    Salix::ICamera* active_camera = nullptr;
+    glm::mat4 last_model_matrix{1.0f};
+
+    void clear_depth_buffer() override { ++clear_depth_calls; }
+    void set_active_camera(Salix::ICamera* camera) override { active_camera = camera; }
+    Salix::ICamera* get_active_camera() override { return active_camera; }
+    void draw_sprite(Salix::ITexture* texture, const glm::mat4& matrix,
+                     const Salix::Color& color) override {
+        last_texture = texture;
+        last_model_matrix = matrix;
+        last_color = color;
+        ++matrix_sprite_calls;
+    }
 };

@@ -25,3 +25,11 @@ git pull --ff-only && git log -1 --oneline && salix set-test Editor && salix con
 
 Expected 259 cases if prior focused selection unchanged. No full
 Engine/Game regression or coverage rerun needed.
+
+## Native acceptance
+
+ERIDU at 0b8284a1 (HEAD test, origin/test), 2026-12-02:
+fast-forward, CMake configure exit 0, SalixEditor_tests Debug build
+successful. Focused viewport and EditorState suite selection including
+CRI071b/c/d: 259/259 cases, 1441/1441 assertions, 892 filtered out,
+doctest SUCCESS. No new line coverage or GPU output claim.

@@ -4,6 +4,7 @@
 #include <Salix/rendering/sdl/SDLRenderer.h>
 #include <Tests/SalixEngine/mocking/rendering/MockICamera.h>
 #include <type_traits>
+#include <utility>
 
 static_assert(std::is_base_of<Salix::IRenderer, Salix::IRenderer3D>::value,
               "Spatial renderers must support the common contract");
@@ -25,7 +26,7 @@ TEST_SUITE("CRI071") {
         MockICamera camera;
         spatial->set_active_camera(&camera);
         CHECK(spatial->get_active_camera() == &camera);
-        CHECK(common->get_active_camera() == &camera);
+        CHECK(renderer.get_active_camera() == &camera);
         spatial->set_active_camera(nullptr);
         CHECK(renderer.get_active_camera() == nullptr);
     }
@@ -36,4 +37,26 @@ TEST_SUITE("CRI071") {
         CHECK(dynamic_cast<Salix::IRenderer3D*>(common) == nullptr);
         CHECK(common->get_window() == nullptr);
     }
+}
+
+namespace {
+    template<class T, class = void> struct HasDepthClear : std::false_type {};
+    template<class T> struct HasDepthClear<T, std::void_t<decltype(
+        std::declval<T&>().clear_depth_buffer())>> : std::true_type {};
+    template<class T, class = void> struct HasCameraSet : std::false_type {};
+    template<class T> struct HasCameraSet<T, std::void_t<decltype(
+        std::declval<T&>().set_active_camera(nullptr))>> : std::true_type {};
+    template<class T, class = void> struct HasCameraGet : std::false_type {};
+    template<class T> struct HasCameraGet<T, std::void_t<decltype(
+        std::declval<T&>().get_active_camera())>> : std::true_type {};
+    template<class T, class = void> struct HasMatrixSprite : std::false_type {};
+    template<class T> struct HasMatrixSprite<T, std::void_t<decltype(
+        std::declval<T&>().draw_sprite(nullptr, std::declval<const glm::mat4&>(),
+                                      std::declval<const Salix::Color&>()))>> : std::true_type {};
+    static_assert(!HasDepthClear<Salix::IRenderer>::value && HasDepthClear<Salix::IRenderer3D>::value);
+    static_assert(!HasCameraSet<Salix::IRenderer>::value && HasCameraSet<Salix::IRenderer3D>::value);
+    static_assert(!HasCameraGet<Salix::IRenderer>::value && HasCameraGet<Salix::IRenderer3D>::value);
+    static_assert(!HasMatrixSprite<Salix::IRenderer>::value && HasMatrixSprite<Salix::IRenderer3D>::value);
+    static_assert(!HasDepthClear<Salix::SDLRenderer>::value && !HasCameraSet<Salix::SDLRenderer>::value &&
+                  !HasCameraGet<Salix::SDLRenderer>::value && !HasMatrixSprite<Salix::SDLRenderer>::value);
 }

@@ -42,7 +42,6 @@ namespace Salix {
         virtual void shutdown() = 0;
         virtual void begin_frame() = 0;
         virtual void end_frame() = 0;
-        virtual void clear_depth_buffer() = 0;
         virtual void set_pixels_per_unit(float ppu) = 0;
         virtual float get_pixels_per_unit() const = 0;
         // New: Get the underlying SDL_Window handle
@@ -68,8 +67,6 @@ namespace Salix {
         virtual void set_viewport(int x, int y, int width, int height) = 0;
 
         virtual void on_window_resize(int width, int height) = 0;
-        virtual void set_active_camera(ICamera* camera) = 0;
-        virtual ICamera* get_active_camera() { return nullptr; }
         // Provide access to the window it owns, without giving up ownership.
         virtual IWindow* get_window() = 0;
         virtual void* get_native_handle() = 0;
@@ -83,9 +80,6 @@ namespace Salix {
         virtual void draw_texture(ITexture* texture, const Rect& dest_rect) = 0;
 
         virtual void draw_sprite(ITexture* texture, const Transform* transform, const Color& color, SpriteFlip flip) = 0;
-        virtual void draw_sprite(ITexture* texture, const glm::mat4& model_matrix, const Color& color) {
-            (void)texture; (void)model_matrix; (void)color;
-        }
         virtual void draw_wire_box(const glm::mat4& model_matrix, const Color& color) = 0;
         virtual void draw_line(const glm::vec3& start, const glm::vec3& end, const Color& color) = 0; 
         virtual const float get_line_width() const { return 1.0f; }

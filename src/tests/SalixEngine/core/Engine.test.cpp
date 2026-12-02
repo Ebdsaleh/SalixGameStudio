@@ -1,3 +1,4 @@
+#include <Salix/rendering/IRenderer3D.h>
 #include <doctest.h>
 #include <Salix/core/ApplicationConfig.h>
 #include <Salix/rendering/opengl/OpenGLRenderer.h>
@@ -1293,7 +1294,8 @@ TEST_SUITE("Salix::core::EngineBatch7778") {
     }
     TEST_CASE("batch7778 native OpenGL renderer accepts active camera through engine") {
         Batch7778OpenGLEngine run; REQUIRE(run.initialized); MockICamera camera; auto* r=run.engine.get_renderer(); REQUIRE(r!=nullptr);
-        r->set_active_camera(&camera); CHECK(r->get_active_camera()==&camera);
+        auto* spatial=dynamic_cast<Salix::IRenderer3D*>(r); REQUIRE(spatial!=nullptr);
+        spatial->set_active_camera(&camera); CHECK(spatial->get_active_camera()==&camera);
     }
     TEST_CASE("batch7778 native OpenGL engine switches launch to options") {
         Batch7778OpenGLEngine run; REQUIRE(run.initialized); run.engine.switch_state(Salix::AppStateType::Options);
