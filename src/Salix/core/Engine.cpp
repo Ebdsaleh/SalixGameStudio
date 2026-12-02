@@ -228,8 +228,8 @@ namespace Salix {
             std::cout << "Engine::initialize - Calculated DPI Scale: " << pimpl->dpi_scale << std::endl;
             pimpl->app_config->gui_settings.global_dpi_scaling = pimpl->dpi_scale;
         if (config.renderer_type == RendererType::OpenGL) {
-            OpenGLRenderer* opengl_renderer = dynamic_cast<OpenGLRenderer*>(pimpl->renderer.get());
-            opengl_renderer->set_active_camera(pimpl->dummy_camera.get());
+            IRenderer3D* spatial_renderer = dynamic_cast<OpenGLRenderer*>(pimpl->renderer.get());
+            spatial_renderer->set_active_camera(pimpl->dummy_camera.get());
         }
 
 

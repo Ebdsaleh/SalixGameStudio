@@ -5,7 +5,7 @@
 // =================================================================================
 #pragma once
 #include <Salix/core/Core.h>
-#include <Salix/rendering/IRenderer.h>
+#include <Salix/rendering/IRenderer3D.h>
 #include <Salix/math/Color.h>
 #include <Salix/math/Rect.h>
 #include <Salix/events/IEventListener.h>
@@ -21,7 +21,7 @@ namespace Salix {
     // Forward declaration for our internal ShaderProgram helper class
     class OpenGLShaderProgram; 
     class ICamera;
-    class SALIX_API OpenGLRenderer : public IRenderer, public IEventListener {
+    class SALIX_API OpenGLRenderer : public IRenderer3D, public IEventListener {
     public:
         OpenGLRenderer();
         virtual ~OpenGLRenderer() override;
