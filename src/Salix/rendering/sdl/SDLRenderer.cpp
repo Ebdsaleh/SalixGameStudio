@@ -169,20 +169,6 @@ namespace Salix {
     }
 
 
-    uint32_t SDLRenderer::create_framebuffer(int /*width*/, int /*height*/) {
-        return 0;
-    }
-    
-    ImTextureID SDLRenderer::get_framebuffer_texture_id(uint32_t /*framebuffer_id*/) {
-        return 0;
-    }
-
-    void SDLRenderer::bind_framebuffer(uint32_t /*framebuffer_id*/) {}
-    void SDLRenderer::unbind_framebuffer() {}
-    void SDLRenderer::delete_framebuffer(uint32_t /*framebuffer_id*/) {
-        // Not implemented for this Renderer.
-    }
-
     // This will just return nullptr.
     SDL_GLContext SDLRenderer::get_sdl_gl_context() const {
         return nullptr;

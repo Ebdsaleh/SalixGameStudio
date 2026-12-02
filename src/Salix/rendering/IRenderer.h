@@ -49,21 +49,6 @@ namespace Salix {
         virtual SDL_GLContext get_sdl_gl_context() const = 0;
 
         virtual OpenGLRenderer* as_opengl_renderer() { return nullptr;}
-        // Returns a unique ID for the new framebuffer
-        virtual uint32_t create_framebuffer(int width, int height) = 0;
-        virtual ImTextureID get_framebuffer_texture_id(uint32_t framebuffer_id) = 0;
-        virtual void bind_framebuffer(uint32_t framebuffer_id) = 0;
-        virtual void unbind_framebuffer() = 0;
-        virtual GLint get_current_framebuffer_binding() const = 0;
-        virtual void delete_framebuffer(uint32_t framebuffer_id) = 0;
-        // A method to restore a framebuffer binding (useful for saving/restoring state)
-        virtual void restore_framebuffer_binding(GLint fbo_id) = 0;
-        // High-level, stateful render pass management
-
-        virtual void begin_render_pass(uint32_t framebuffer_id) = 0;
-        virtual void end_render_pass() = 0;
-        
-
         virtual void set_viewport(int x, int y, int width, int height) = 0;
 
         virtual void on_window_resize(int width, int height) = 0;

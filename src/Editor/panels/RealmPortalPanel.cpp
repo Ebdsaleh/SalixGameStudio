@@ -16,6 +16,7 @@
 #include <Salix/reflection/EditorDataMode.h>
 #include <Salix/rendering/IRenderer.h>
 #include <Salix/rendering/IRenderer3D.h>
+#include <Salix/rendering/IRenderTargetProvider.h>
 #include <Salix/rendering/DummyCamera.h>
 #include <Salix/rendering/ICamera.h>
 #include <Salix/rendering/opengl/OpenGLRenderer.h>
@@ -75,7 +76,11 @@ namespace Salix {
         
 
         // Get the renderer from the context
-        IRenderer* renderer = pimpl->context->init_context->renderer;
+        auto* renderer = dynamic_cast<IRenderTargetProvider*>(pimpl->context->init_context->renderer);
+        if (!renderer) {
+            std::cerr << "Viewport requires offscreen render target support.\n";
+            return;
+        }
 
         // Create the framebuffer with the panel's default size
         pimpl->framebuffer_id = renderer->create_framebuffer(
@@ -142,7 +147,7 @@ namespace Salix {
         
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
         if (ImGui::Begin("Realm Portal", &pimpl->is_visible)) {
-            IRenderer* renderer = pimpl->context->init_context->renderer;
+            auto* renderer = dynamic_cast<IRenderTargetProvider*>(pimpl->context->init_context->renderer);
             if (!renderer) {
                 std::cerr << "[ERROR] Renderer is null in on_gui_update.\n";
                 ImGui::End();
@@ -238,9 +243,11 @@ namespace Salix {
         
         auto* renderer = dynamic_cast<IRenderer3D*>(pimpl->context->renderer);
         if (!renderer) return;
+        auto* targets = dynamic_cast<IRenderTargetProvider*>(renderer);
+        if (!targets) return;
 
         // --- Begin The Render Pass ---
-        renderer->begin_render_pass(pimpl->framebuffer_id);
+        targets->begin_render_pass(pimpl->framebuffer_id);
         renderer->set_viewport(0, 0, (int)pimpl->viewport_size.x, (int)pimpl->viewport_size.y);
         renderer->clear();
 
@@ -253,7 +260,7 @@ namespace Salix {
         }
 
         // --- End The Render Pass ---
-        renderer->end_render_pass();
+        targets->end_render_pass();
     }
 
 

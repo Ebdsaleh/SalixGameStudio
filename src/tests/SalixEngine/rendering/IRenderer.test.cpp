@@ -59,9 +59,9 @@ TEST_SUITE("Salix::rendering::IRendererBatch1347") {
         CHECK(interface_ptr->get_pixels_per_unit() == doctest::Approx(64.0f));
     }
 
-    TEST_CASE("renderer framebuffer lifecycle preserves mock binding state") {
-        MockIRenderer renderer;
-        Salix::IRenderer* interface_ptr = &renderer;
+    TEST_CASE("optional render target lifecycle preserves mock binding state") {
+        MockTargetRenderer renderer;
+        Salix::IRenderTargetProvider* interface_ptr = &renderer;
         const uint32_t id = interface_ptr->create_framebuffer(320, 180);
         CHECK(id == 1u);
         CHECK(renderer.last_framebuffer_width == 320);
@@ -161,7 +161,7 @@ TEST_SUITE("Salix::rendering::IRendererBatch6647") {
     }
 
     TEST_CASE("batch6647 framebuffer identifiers increment monotonically") {
-        MockIRenderer renderer;
+        MockTargetRenderer renderer;
         const auto first = renderer.create_framebuffer(64, 47);
         const auto second = renderer.create_framebuffer(66, 46);
         CHECK(first == 1u);
@@ -169,20 +169,20 @@ TEST_SUITE("Salix::rendering::IRendererBatch6647") {
     }
 
     TEST_CASE("batch6647 framebuffer texture identifier is deterministic from framebuffer id") {
-        MockIRenderer renderer;
+        MockTargetRenderer renderer;
         CHECK(renderer.get_framebuffer_texture_id(0u) == static_cast<ImTextureID>(1000u));
         CHECK(renderer.get_framebuffer_texture_id(47u) == static_cast<ImTextureID>(1047u));
     }
 
     TEST_CASE("batch6647 begin render pass binds requested framebuffer and records call") {
-        MockIRenderer renderer;
+        MockTargetRenderer renderer;
         renderer.begin_render_pass(66u);
         CHECK(renderer.begin_render_pass_calls == 1);
         CHECK(renderer.get_current_framebuffer_binding() == 66);
     }
 
     TEST_CASE("batch6647 end render pass is independently observable") {
-        MockIRenderer renderer;
+        MockTargetRenderer renderer;
         renderer.end_render_pass();
         renderer.end_render_pass();
         CHECK(renderer.end_render_pass_calls == 2);
@@ -261,34 +261,34 @@ TEST_SUITE("Salix::rendering::IRendererBatch7578") {
         CHECK(dynamic_cast<Salix::IRenderer3D*>(run.renderer()) == nullptr);
         CHECK(run.renderer()->as_opengl_renderer() == nullptr);
     }
-    TEST_CASE("batch7578 SDL concrete framebuffer binding stub returns zero") {
+    TEST_CASE("batch7578 failed SDL renderer does not expose render targets") {
         Batch7578SDLRendererProbe run; REQUIRE(run.renderer() != nullptr);
-        CHECK(run.renderer()->get_current_framebuffer_binding() == 0);
+        CHECK(dynamic_cast<Salix::IRenderTargetProvider*>(run.renderer()) == nullptr);
     }
     TEST_CASE("batch7578 SDL concrete viewport stub accepts arbitrary rectangle") {
         Batch7578SDLRendererProbe run; REQUIRE(run.renderer() != nullptr);
         CHECK_NOTHROW(run.renderer()->set_viewport(-75, 78, 757, 578));
     }
-    TEST_CASE("batch7578 SDL concrete restore framebuffer stub accepts arbitrary id") {
-        Batch7578SDLRendererProbe run; REQUIRE(run.renderer() != nullptr);
-        CHECK_NOTHROW(run.renderer()->restore_framebuffer_binding(7578));
+    TEST_CASE("batch7578 optional target binding restoration is observable") {
+        MockTargetRenderer r; Salix::IRenderTargetProvider* targets = &r;
+        targets->restore_framebuffer_binding(7578); CHECK(targets->get_current_framebuffer_binding() == 7578);
     }
-    TEST_CASE("batch7578 SDL concrete begin render pass stub accepts arbitrary id") {
-        Batch7578SDLRendererProbe run; REQUIRE(run.renderer() != nullptr);
-        CHECK_NOTHROW(run.renderer()->begin_render_pass(7578u));
+    TEST_CASE("batch7578 optional target pass begins at selected binding") {
+        MockTargetRenderer r; Salix::IRenderTargetProvider* targets = &r;
+        targets->begin_render_pass(7578u); CHECK(r.begin_render_pass_calls == 1); CHECK(targets->get_current_framebuffer_binding() == 7578);
     }
-    TEST_CASE("batch7578 SDL concrete end render pass stub is safe") {
-        Batch7578SDLRendererProbe run; REQUIRE(run.renderer() != nullptr);
-        CHECK_NOTHROW(run.renderer()->end_render_pass());
+    TEST_CASE("batch7578 optional target pass completion is observable") {
+        MockTargetRenderer r; Salix::IRenderTargetProvider* targets = &r;
+        targets->end_render_pass(); CHECK(r.end_render_pass_calls == 1);
     }
     TEST_CASE("batch7578 SDL concrete pixels per unit remains fixed one") {
         Batch7578SDLRendererProbe run; REQUIRE(run.renderer() != nullptr);
         run.renderer()->set_pixels_per_unit(75.78f); CHECK(run.renderer()->get_pixels_per_unit() == doctest::Approx(1.0f));
     }
-    TEST_CASE("batch7578 SDL concrete framebuffer stubs return zero identifiers") {
-        Batch7578SDLRendererProbe run; REQUIRE(run.renderer() != nullptr);
-        CHECK(run.renderer()->create_framebuffer(757, 578) == 0u);
-        CHECK(run.renderer()->get_framebuffer_texture_id(7578u) == static_cast<ImTextureID>(0));
+    TEST_CASE("batch7578 offscreen capability does not require spatial renderer") {
+        MockTargetRenderer r; Salix::IRenderer* common = &r;
+        CHECK(dynamic_cast<Salix::IRenderTargetProvider*>(common) != nullptr);
+        CHECK(dynamic_cast<Salix::IRenderer3D*>(common) == nullptr);
     }
     TEST_CASE("batch7578 SDL renderer does not advertise spatial debug drawing") {
         Batch7578SDLRendererProbe run; REQUIRE(run.renderer() != nullptr);
@@ -366,16 +366,14 @@ TEST_SUITE("Salix::rendering::IRendererBatch7678") {
         Batch7678NativeSDLRenderer run; REQUIRE(run.initialized);
         CHECK_NOTHROW(run.renderer()->on_window_resize(80, 48));
     }
-    TEST_CASE("batch7678 native SDL renderer framebuffer bind unbind delete stubs remain safe") {
+    TEST_CASE("batch7678 native SDL renderer lacks offscreen capability") {
         Batch7678NativeSDLRenderer run; REQUIRE(run.initialized);
-        CHECK_NOTHROW(run.renderer()->bind_framebuffer(7678u));
-        CHECK_NOTHROW(run.renderer()->unbind_framebuffer());
-        CHECK_NOTHROW(run.renderer()->delete_framebuffer(7678u));
+        CHECK(dynamic_cast<Salix::IRenderTargetProvider*>(run.renderer()) == nullptr);
     }
-    TEST_CASE("batch7678 native SDL renderer framebuffer creation remains unsupported zero") {
+    TEST_CASE("batch7678 initialized SDL remains common-only") {
         Batch7678NativeSDLRenderer run; REQUIRE(run.initialized);
-        CHECK(run.renderer()->create_framebuffer(80, 48) == 0u);
-        CHECK(run.renderer()->get_framebuffer_texture_id(7678u) == static_cast<ImTextureID>(0));
+        CHECK(dynamic_cast<Salix::IRenderTargetProvider*>(run.renderer()) == nullptr);
+        CHECK(dynamic_cast<Salix::IRenderer3D*>(run.renderer()) == nullptr);
     }
     TEST_CASE("batch7678 native SDL renderer fixed pixels per unit survives setter") {
         Batch7678NativeSDLRenderer run; REQUIRE(run.initialized);
@@ -402,7 +400,7 @@ TEST_SUITE("Salix::rendering::IRendererBatch7778") {
     TEST_CASE("batch7778 native SDL renderer begin frame then texture draw remains safe") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);Batch7778TempFile f{batch7778_make_sdl_bmp(3,3)};std::unique_ptr<Salix::ITexture> t(run.renderer()->load_texture(f.path.string().c_str()));REQUIRE(t!=nullptr);run.renderer()->begin_frame();run.renderer()->draw_texture(t.get(),Salix::Rect{0,0,9,9});CHECK_NOTHROW(run.renderer()->end_frame()); }
     TEST_CASE("batch7778 native SDL renderer preserves loaded texture dimensions after resize") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);Batch7778TempFile f{batch7778_make_sdl_bmp(6,2)};std::unique_ptr<Salix::ITexture> t(run.renderer()->load_texture(f.path.string().c_str()));REQUIRE(t!=nullptr);run.renderer()->on_window_resize(80,60);CHECK(t->get_width()==6);CHECK(t->get_height()==2); }
     TEST_CASE("batch7778 native SDL renderer loads two independent textures") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);Batch7778TempFile a{batch7778_make_sdl_bmp(2,4)},b{batch7778_make_sdl_bmp(4,2)};std::unique_ptr<Salix::ITexture> ta(run.renderer()->load_texture(a.path.string().c_str())),tb(run.renderer()->load_texture(b.path.string().c_str()));REQUIRE(ta!=nullptr);REQUIRE(tb!=nullptr);CHECK(ta->get_imgui_texture_id()!=tb->get_imgui_texture_id()); }
-    TEST_CASE("batch7778 native SDL renderer texture survives framebuffer noops") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);Batch7778TempFile f{batch7778_make_sdl_bmp(2,2)};std::unique_ptr<Salix::ITexture> t(run.renderer()->load_texture(f.path.string().c_str()));REQUIRE(t!=nullptr);run.renderer()->bind_framebuffer(7778);run.renderer()->unbind_framebuffer();CHECK_NOTHROW(run.renderer()->draw_texture(t.get(),Salix::Rect{0,0,2,2})); }
+    TEST_CASE("batch7778 native SDL renderer texture draws without offscreen capability") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);Batch7778TempFile f{batch7778_make_sdl_bmp(2,2)};std::unique_ptr<Salix::ITexture> t(run.renderer()->load_texture(f.path.string().c_str()));REQUIRE(t!=nullptr);CHECK(dynamic_cast<Salix::IRenderTargetProvider*>(run.renderer())==nullptr);CHECK_NOTHROW(run.renderer()->draw_texture(t.get(),Salix::Rect{0,0,2,2})); }
     TEST_CASE("batch7778 native SDL renderer texture deletion occurs before engine teardown") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);Batch7778TempFile f{batch7778_make_sdl_bmp(1,1)};auto* t=run.renderer()->load_texture(f.path.string().c_str());REQUIRE(t!=nullptr);CHECK_NOTHROW(delete t); }
 }
 

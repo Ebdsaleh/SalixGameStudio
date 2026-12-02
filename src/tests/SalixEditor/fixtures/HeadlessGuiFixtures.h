@@ -14,6 +14,7 @@
 #include <Salix/gui/imgui/sdl/SDLImGui.h>
 #include <Salix/rendering/sdl/SDLRenderer.h>
 #include <Salix/rendering/IRenderer3D.h>
+#include <Salix/rendering/IRenderTargetProvider.h>
 #include <type_traits>
 #include <Salix/rendering/ITexture.h>
 #include <Salix/assets/AssetManager.h>
@@ -95,7 +96,7 @@ namespace EditorCri {
     };
     struct SpriteDraw { ITexture* texture; glm::mat4 matrix; Color color; };
     // Explicit spatial test double; never creates a window or GPU context.
-    struct RenderProbe : IRenderer3D {
+    struct RenderProbe : IRenderer3D, IRenderTargetProvider {
         bool initialize(const WindowConfig&) override { return false; }
         void shutdown() override {}
         void begin_frame() override {}

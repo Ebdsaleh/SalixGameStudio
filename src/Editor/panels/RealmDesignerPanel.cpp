@@ -14,6 +14,7 @@
 #include <Salix/reflection/EditorDataMode.h>
 #include <Salix/rendering/IRenderer.h>
 #include <Salix/rendering/IRenderer3D.h>
+#include <Salix/rendering/IRenderTargetProvider.h>
 #include <Salix/rendering/opengl/OpenGLRenderer.h>
 #include <Salix/ecs/Realm.h>
 #include <Salix/ecs/Entity.h>
@@ -93,7 +94,7 @@ namespace Salix {
         void draw_test_cube(IRenderer3D* renderer);
         void draw_lock_button();
         void draw_gizmo_toolbar();
-        void update_viewport(IRenderer* renderer);
+        void update_viewport(IRenderTargetProvider* renderer);
         // void handle_gizmos_for_live_entity(EditorCamera* camera, Entity* selected_entity);
         void handle_input();
         void handle_mouse_picking(const ImVec2& viewport_min, const ImVec2& viewport_max);
@@ -137,7 +138,11 @@ namespace Salix {
         
 
         // Get the renderer from the context
-        IRenderer* renderer = pimpl->context->init_context->renderer;
+        auto* renderer = dynamic_cast<IRenderTargetProvider*>(pimpl->context->init_context->renderer);
+        if (!renderer) {
+            std::cerr << "Viewport requires offscreen render target support.\n";
+            return;
+        }
         
         // Create the framebuffer with the panel's default size
         pimpl->framebuffer_id = renderer->create_framebuffer(
@@ -331,7 +336,7 @@ namespace Salix {
         const bool draw_contents = ImGui::Begin("Realm Designer", &pimpl->is_visible);
         const DesignerWindowScope window_scope;
         if (draw_contents) {
-            IRenderer* renderer = pimpl->context->init_context->renderer;
+            auto* renderer = dynamic_cast<IRenderTargetProvider*>(pimpl->context->init_context->renderer);
             if (!renderer) return;
 
             // --- Scene Preparation ---
@@ -414,7 +419,7 @@ namespace Salix {
     }
 
 
-    void RealmDesignerPanel::Pimpl::update_viewport(IRenderer* renderer) {
+    void RealmDesignerPanel::Pimpl::update_viewport(IRenderTargetProvider* renderer) {
         ImVec2 new_size = ImGui::GetContentRegionAvail();
         if (new_size.x > 0 && new_size.y > 0 && 
                 (new_size.x != viewport_size.x || new_size.y != viewport_size.y)) {
@@ -778,9 +783,11 @@ namespace Salix {
         
         auto* renderer = dynamic_cast<IRenderer3D*>(pimpl->context->renderer);
         if (!renderer) return;
+        auto* targets = dynamic_cast<IRenderTargetProvider*>(renderer);
+        if (!targets) return;
 
         // 1. Prepare the render pass (state management)
-        renderer->begin_render_pass(pimpl->framebuffer_id);
+        targets->begin_render_pass(pimpl->framebuffer_id);
         renderer->set_viewport(0, 0, (int)pimpl->viewport_size.x, (int)pimpl->viewport_size.y);
         renderer->set_active_camera(pimpl->context->editor_camera);       
         renderer->clear();
@@ -795,7 +802,7 @@ namespace Salix {
             {1.0f, 1.0f, 0.0f, 1.0f} // Yellow
     );
         pimpl->draw_grid(renderer);
-        renderer->end_render_pass();
+        targets->end_render_pass();
     }
 
     void RealmDesignerPanel::Pimpl::draw_scene(IRenderer3D* renderer) {

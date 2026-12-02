@@ -1322,7 +1322,7 @@ TEST_SUITE("CRI071d") {
     TEST_CASE("RealmDesigner rejects nonspatial rendering and recovers with spatial probe") {
         DesignerViewportFixture v;
         v.f.c.ctx.grid_settings.snap_enabled = false;
-        MockIRenderer nonspatial;
+        MockTargetRenderer nonspatial;
         v.f.c.ctx.renderer = &nonspatial;
         v.f.panel.on_render();
         CHECK(nonspatial.begin_render_pass_calls == 0);
@@ -1336,5 +1336,21 @@ TEST_SUITE("CRI071d") {
         CHECK(v.f.c.renderer.begins == 1);
         CHECK(v.f.c.renderer.ends == 1);
         CHECK(v.f.c.renderer.camera == &v.camera);
+    }
+}
+
+TEST_SUITE("CRI071g") {
+    TEST_CASE("RealmDesigner spatial renderer without offscreen support skips pass") {
+        DesignerViewportFixture v;
+        MockSpatialRenderer spatial_only;
+        v.f.c.ctx.renderer = &spatial_only;
+        v.f.panel.on_render();
+        CHECK(spatial_only.clear_calls == 0);
+        CHECK(spatial_only.active_camera == nullptr);
+        CHECK(spatial_only.matrix_sprite_calls == 0);
+        v.f.c.ctx.renderer = &v.f.c.renderer;
+        v.f.panel.on_render();
+        CHECK(v.f.c.renderer.begins == 1);
+        CHECK(v.f.c.renderer.ends == 1);
     }
 }

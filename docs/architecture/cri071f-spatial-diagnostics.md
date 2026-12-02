@@ -49,3 +49,11 @@ No coverage baseline reruns, tags or main changes. Next review
 render-target and native GUI handle boundaries; avoid imposing
 OpenGL-specific operations on all renderers. SDL sprite restoration
 remains outstanding.
+
+## Native acceptance
+
+ERIDU console at f3a8257e (HEAD test, origin/test): Engine focused
+180/180 cases, 485/485 assertions, 8251 filtered; Editor focused
+259/259 cases, 1441/1441 assertions, 892 filtered; Game CTest
+14/14, zero failures, 0.35 seconds, exit 0. Launcher build reported
+successful. No new coverage or rendered pixel measurement.

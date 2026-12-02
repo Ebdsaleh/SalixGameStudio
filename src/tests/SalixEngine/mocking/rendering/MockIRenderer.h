@@ -1,6 +1,7 @@
 // Tests/SalixEngine/mocking/rendering/MockIRenderer.h
 #pragma once
 #include <Salix/rendering/IRenderer3D.h>
+#include <Salix/rendering/IRenderTargetProvider.h>
 #include <Salix/window/WindowConfig.h>
 #include <Tests/SalixEngine/mocking/rendering/MockITexture.h>
 #include <iostream>
@@ -41,24 +42,6 @@ public:
     SDL_GLContext get_sdl_gl_context() const override { return nullptr; }
     Salix::OpenGLRenderer* as_opengl_renderer() override { return nullptr; }
 
-    uint32_t create_framebuffer(int width, int height) override {
-        last_framebuffer_width = width;
-        last_framebuffer_height = height;
-        return next_framebuffer_id++;
-    }
-
-    ImTextureID get_framebuffer_texture_id(uint32_t framebuffer_id) override {
-        return static_cast<ImTextureID>(framebuffer_id + 1000u);
-    }
-
-    void bind_framebuffer(uint32_t framebuffer_id) override { current_framebuffer = static_cast<GLint>(framebuffer_id); }
-    void unbind_framebuffer() override { current_framebuffer = 0; }
-    GLint get_current_framebuffer_binding() const override { return current_framebuffer; }
-    void delete_framebuffer(uint32_t framebuffer_id) override { last_deleted_framebuffer = framebuffer_id; }
-    void restore_framebuffer_binding(GLint fbo_id) override { current_framebuffer = fbo_id; }
-    void begin_render_pass(uint32_t framebuffer_id) override { bind_framebuffer(framebuffer_id); ++begin_render_pass_calls; }
-    void end_render_pass() override { ++end_render_pass_calls; }
-
     void set_viewport(int x, int y, int width, int height) override {
         viewport_x = x; viewport_y = y; viewport_width = width; viewport_height = height;
     }
@@ -98,14 +81,7 @@ public:
     int clear_calls = 0;
     int load_texture_calls = 0;
     int draw_texture_calls = 0;
-    int begin_render_pass_calls = 0;
-    int end_render_pass_calls = 0;
     float pixels_per_unit = 100.0f;
-    uint32_t next_framebuffer_id = 1;
-    uint32_t last_deleted_framebuffer = 0;
-    int last_framebuffer_width = 0;
-    int last_framebuffer_height = 0;
-    GLint current_framebuffer = 0;
     int viewport_x = 0;
     int viewport_y = 0;
     int viewport_width = 0;
@@ -124,6 +100,36 @@ public:
 
 // The ordinary mock deliberately does not advertise spatial capabilities.
 class MockIRenderer : public MockRendererBase<Salix::IRenderer> {};
+
+// Offscreen capability need not imply spatial rendering.
+class MockTargetRenderer : public MockIRenderer, public Salix::IRenderTargetProvider {
+public:
+    uint32_t create_framebuffer(int width, int height) override {
+        last_framebuffer_width = width;
+        last_framebuffer_height = height;
+        return next_framebuffer_id++;
+    }
+
+    ImTextureID get_framebuffer_texture_id(uint32_t framebuffer_id) override {
+        return static_cast<ImTextureID>(framebuffer_id + 1000u);
+    }
+
+    void bind_framebuffer(uint32_t framebuffer_id) override { current_framebuffer = static_cast<GLint>(framebuffer_id); }
+    void unbind_framebuffer() override { current_framebuffer = 0; }
+    GLint get_current_framebuffer_binding() const override { return current_framebuffer; }
+    void delete_framebuffer(uint32_t framebuffer_id) override { last_deleted_framebuffer = framebuffer_id; }
+    void restore_framebuffer_binding(GLint fbo_id) override { current_framebuffer = fbo_id; }
+    void begin_render_pass(uint32_t framebuffer_id) override { bind_framebuffer(framebuffer_id); ++begin_render_pass_calls; }
+    void end_render_pass() override { ++end_render_pass_calls; }
+
+    int begin_render_pass_calls = 0;
+    int end_render_pass_calls = 0;
+    uint32_t next_framebuffer_id = 1;
+    uint32_t last_deleted_framebuffer = 0;
+    int last_framebuffer_width = 0;
+    int last_framebuffer_height = 0;
+    GLint current_framebuffer = 0;
+};
 
 class MockSpatialRenderer : public MockRendererBase<Salix::IRenderer3D> {
 public:

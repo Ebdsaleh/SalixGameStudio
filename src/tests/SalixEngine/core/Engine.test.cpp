@@ -1,4 +1,5 @@
 #include <Salix/rendering/IRenderer3D.h>
+#include <Salix/rendering/IRenderTargetProvider.h>
 #include <doctest.h>
 #include <Salix/core/ApplicationConfig.h>
 #include <Salix/rendering/opengl/OpenGLRenderer.h>
@@ -1303,7 +1304,8 @@ TEST_SUITE("Salix::core::EngineBatch7778") {
     }
     TEST_CASE("batch7778 native OpenGL engine creates and deletes framebuffer through renderer") {
         Batch7778OpenGLEngine run; REQUIRE(run.initialized); auto* r=run.engine.get_renderer(); REQUIRE(r!=nullptr);
-        const auto id=r->create_framebuffer(32,24); REQUIRE(id!=0u); CHECK(r->get_framebuffer_texture_id(id)!=static_cast<ImTextureID>(0)); r->delete_framebuffer(id);
+        auto* targets=dynamic_cast<Salix::IRenderTargetProvider*>(r); REQUIRE(targets!=nullptr);
+        const auto id=targets->create_framebuffer(32,24); REQUIRE(id!=0u); CHECK(targets->get_framebuffer_texture_id(id)!=static_cast<ImTextureID>(0)); targets->delete_framebuffer(id);
     }
 }
 

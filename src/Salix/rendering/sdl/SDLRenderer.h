@@ -39,21 +39,7 @@ namespace Salix{
             SDL_Window* get_sdl_window() const override;
 
 
-            // Frame buffering (not needed for this type of renderer).
-            uint32_t create_framebuffer(int width, int height) override;
-            ImTextureID get_framebuffer_texture_id(uint32_t framebuffer_id) override;
-            void bind_framebuffer(uint32_t framebuffer_id) override;
-            void unbind_framebuffer() override;
-            void delete_framebuffer(uint32_t framebuffer_id) override; 
-            GLint get_current_framebuffer_binding() const override { return 0;}
             void set_viewport(int x, int y, int width, int height) override { x, y, width, height = 0; return;}
-            // No-op for SDLRenderer as it doesn't use OpenGL framebuffers
-            void SDLRenderer::restore_framebuffer_binding(GLint fbo_id) { (void) fbo_id;   }
-
-            // Not compatible with this renderer implementation.
-            void begin_render_pass(uint32_t framebuffer_id) override { (void)framebuffer_id; }
-            void end_render_pass() override {}
-
             void set_pixels_per_unit(float ppu) override {(void) ppu;}
             float get_pixels_per_unit() const override { return 1.0f;}
             // Delcare Texture loading.

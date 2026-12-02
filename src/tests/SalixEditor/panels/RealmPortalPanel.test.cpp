@@ -245,7 +245,7 @@ TEST_SUITE("CRI071d") {
         auto* camera = f.add_camera(11);
         REQUIRE(camera);
         f.select(11);
-        MockIRenderer nonspatial;
+        MockTargetRenderer nonspatial;
         f.c.ctx.renderer = &nonspatial;
         f.panel.on_render();
         CHECK(nonspatial.begin_render_pass_calls == 0);
@@ -258,5 +258,21 @@ TEST_SUITE("CRI071d") {
         CHECK(f.c.renderer.begins == 1);
         CHECK(f.c.renderer.ends == 1);
         CHECK(f.c.renderer.camera == camera);
+    }
+}
+
+TEST_SUITE("CRI071g") {
+    TEST_CASE("RealmPortal spatial renderer without offscreen support skips pass") {
+        PortalFixture f;
+        MockSpatialRenderer spatial_only;
+        f.c.ctx.renderer = &spatial_only;
+        f.panel.on_render();
+        CHECK(spatial_only.clear_calls == 0);
+        CHECK(spatial_only.active_camera == nullptr);
+        CHECK(spatial_only.matrix_sprite_calls == 0);
+        f.c.ctx.renderer = &f.c.renderer;
+        f.panel.on_render();
+        CHECK(f.c.renderer.begins == 1);
+        CHECK(f.c.renderer.ends == 1);
     }
 }
