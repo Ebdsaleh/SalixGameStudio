@@ -88,16 +88,6 @@ public:
         ++draw_sprite_call_count;
     }
 
-    void draw_wire_box(const glm::mat4&, const Salix::Color&) override { ++draw_wire_box_calls; }
-    void draw_line(const glm::vec3&, const glm::vec3&, const Salix::Color&) override { ++draw_line_calls; }
-
-    const float get_line_width() const override { return line_width; }
-    void draw_sphere(const glm::vec3&, float radius, const Salix::Color&, int segments = 16) override {
-        last_sphere_radius = radius;
-        last_sphere_segments = segments;
-        ++draw_sphere_calls;
-    }
-    void set_line_width(float value) override { line_width = value; }
 
     bool initialize_result = true;
     bool initialized = false;
@@ -108,15 +98,9 @@ public:
     int clear_calls = 0;
     int load_texture_calls = 0;
     int draw_texture_calls = 0;
-    int draw_wire_box_calls = 0;
-    int draw_line_calls = 0;
-    int draw_sphere_calls = 0;
     int begin_render_pass_calls = 0;
     int end_render_pass_calls = 0;
     float pixels_per_unit = 100.0f;
-    float line_width = 1.0f;
-    float last_sphere_radius = 0.0f;
-    int last_sphere_segments = 0;
     uint32_t next_framebuffer_id = 1;
     uint32_t last_deleted_framebuffer = 0;
     int last_framebuffer_width = 0;
@@ -146,6 +130,38 @@ public:
     using MockRendererBase<Salix::IRenderer3D>::draw_sprite;
     int clear_depth_calls = 0;
     int matrix_sprite_calls = 0;
+    int draw_wire_box_calls = 0;
+    int draw_line_calls = 0;
+    int draw_sphere_calls = 0;
+    float line_width = 1.0f;
+    float last_sphere_radius = 0.0f;
+    int last_sphere_segments = 0;
+    glm::mat4 last_wire_box_matrix{1.0f};
+    glm::vec3 last_line_start{0.0f};
+    glm::vec3 last_line_end{0.0f};
+    glm::vec3 last_sphere_center{0.0f};
+    Salix::Color last_debug_color{};
+
+    void draw_wire_box(const glm::mat4& matrix, const Salix::Color& color) override {
+        last_wire_box_matrix = matrix;
+        last_debug_color = color;
+        ++draw_wire_box_calls;
+    }
+    void draw_line(const glm::vec3& start, const glm::vec3& end, const Salix::Color& color) override {
+        last_line_start = start;
+        last_line_end = end;
+        last_debug_color = color;
+        ++draw_line_calls;
+    }
+    const float get_line_width() const override { return line_width; }
+    void set_line_width(float value) override { line_width = value; }
+    void draw_sphere(const glm::vec3& center, float radius, const Salix::Color& color, int segments = 16) override {
+        last_sphere_center = center;
+        last_sphere_radius = radius;
+        last_sphere_segments = segments;
+        last_debug_color = color;
+        ++draw_sphere_calls;
+    }
     Salix::ICamera* active_camera = nullptr;
     glm::mat4 last_model_matrix{1.0f};
 

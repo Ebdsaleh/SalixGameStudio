@@ -127,6 +127,11 @@ namespace EditorCri {
         std::vector<WireBoxDraw> wire_boxes;
         void draw_wire_box(const glm::mat4& m, const Color& c) override { wire_boxes.push_back({m,c}); }
         int lines=0;
+        int spheres=0;
+        float line_width=1.0f;
+        const float get_line_width() const override { return line_width; }
+        void set_line_width(float value) override { line_width=value; }
+        void draw_sphere(const glm::vec3&, float, const Color&, int) override { ++spheres; }
         void draw_line(const glm::vec3&,const glm::vec3&,const Color&) override { ++lines; }
         ICamera* camera=nullptr;
         uint32_t create_framebuffer(int w,int h) override { ++creates;width=w;height=h;return result; }

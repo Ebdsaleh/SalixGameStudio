@@ -60,3 +60,29 @@ namespace {
     static_assert(!HasDepthClear<Salix::SDLRenderer>::value && !HasCameraSet<Salix::SDLRenderer>::value &&
                   !HasCameraGet<Salix::SDLRenderer>::value && !HasMatrixSprite<Salix::SDLRenderer>::value);
 }
+
+namespace {
+    template<class T, class = void> struct HasSpatialLine : std::false_type {};
+    template<class T> struct HasSpatialLine<T, std::void_t<decltype(
+        std::declval<T&>().draw_line(glm::vec3{}, glm::vec3{}, Salix::Color{}))>> : std::true_type {};
+    template<class T, class = void> struct HasWireBox : std::false_type {};
+    template<class T> struct HasWireBox<T, std::void_t<decltype(
+        std::declval<T&>().draw_wire_box(glm::mat4{}, Salix::Color{}))>> : std::true_type {};
+    template<class T, class = void> struct HasSphere : std::false_type {};
+    template<class T> struct HasSphere<T, std::void_t<decltype(
+        std::declval<T&>().draw_sphere(glm::vec3{}, 1.0f, Salix::Color{}))>> : std::true_type {};
+    template<class T, class = void> struct HasLineWidthGet : std::false_type {};
+    template<class T> struct HasLineWidthGet<T, std::void_t<decltype(
+        std::declval<const T&>().get_line_width())>> : std::true_type {};
+    template<class T, class = void> struct HasLineWidthSet : std::false_type {};
+    template<class T> struct HasLineWidthSet<T, std::void_t<decltype(
+        std::declval<T&>().set_line_width(1.0f))>> : std::true_type {};
+    static_assert(!HasSpatialLine<Salix::IRenderer>::value && HasSpatialLine<Salix::IRenderer3D>::value);
+    static_assert(!HasWireBox<Salix::IRenderer>::value && HasWireBox<Salix::IRenderer3D>::value);
+    static_assert(!HasSphere<Salix::IRenderer>::value && HasSphere<Salix::IRenderer3D>::value);
+    static_assert(!HasLineWidthGet<Salix::IRenderer>::value && HasLineWidthGet<Salix::IRenderer3D>::value);
+    static_assert(!HasLineWidthSet<Salix::IRenderer>::value && HasLineWidthSet<Salix::IRenderer3D>::value);
+    static_assert(!HasSpatialLine<Salix::SDLRenderer>::value && !HasWireBox<Salix::SDLRenderer>::value &&
+                  !HasSphere<Salix::SDLRenderer>::value && !HasLineWidthGet<Salix::SDLRenderer>::value &&
+                  !HasLineWidthSet<Salix::SDLRenderer>::value);
+}

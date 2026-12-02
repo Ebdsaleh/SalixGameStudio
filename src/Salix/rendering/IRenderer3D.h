@@ -4,7 +4,7 @@
 
 namespace Salix {
     // Spatial extension of the common 2D/lifecycle contract.
-    // Camera, depth and matrix submission require this capability.
+    // Camera, depth, matrix submission and spatial debug drawing require this capability.
     class SALIX_API IRenderer3D : public IRenderer {
     public:
         ~IRenderer3D() override = default;
@@ -19,5 +19,13 @@ namespace Salix {
         virtual void draw_sprite(ITexture* texture,
                                  const glm::mat4& model_matrix,
                                  const Color& color) = 0;
+
+        // World-space diagnostic geometry, not a screen-space 2D drawing API.
+        virtual void draw_wire_box(const glm::mat4& model_matrix, const Color& color) = 0;
+        virtual void draw_line(const glm::vec3& start, const glm::vec3& end, const Color& color) = 0;
+        virtual void draw_sphere(const glm::vec3& center, float radius,
+                                 const Color& color, int segments = 16) = 0;
+        virtual const float get_line_width() const = 0;
+        virtual void set_line_width(float line_width) = 0;
     };
 }

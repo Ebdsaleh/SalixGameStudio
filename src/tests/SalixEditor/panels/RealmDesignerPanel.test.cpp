@@ -1330,7 +1330,7 @@ TEST_SUITE("CRI071d") {
         CHECK(nonspatial.clear_calls == 0);
         Salix::IRenderer* common = &nonspatial;
         CHECK(dynamic_cast<Salix::IRenderer3D*>(common) == nullptr);
-        CHECK(nonspatial.draw_line_calls == 0);
+        CHECK(nonspatial.begin_frame_calls == 0);
         v.f.c.ctx.renderer = &v.f.c.renderer;
         v.f.panel.on_render();
         CHECK(v.f.c.renderer.begins == 1);

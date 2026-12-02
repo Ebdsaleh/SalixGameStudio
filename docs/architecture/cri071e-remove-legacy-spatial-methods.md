@@ -49,3 +49,14 @@ separately). Expected Editor 259 and Game 14. No release tags changed.
 Next extract remaining genuinely spatial debug operations after
 consumer review; fix sprite behavior and screen/world semantics
 before claiming a functional common contract.
+
+## Native acceptance
+
+Previous Engine validation at 9b4f00f3: 180/180 cases, 482/482
+assertions, 8251 intentionally filtered out. Subsequent ERIDU console
+and Game/configure logs: Editor Debug build successful, focused
+Editor suites 259/259 cases, 1441/1441 assertions, 892 filtered out;
+Game Debug build successful, CTest 14/14, 0 failures, 0.39 s, exit 0;
+launcher Debug build successful, all three DLL targets present.
+The latter console does not print HEAD; linked to CRI071e by the
+preceding workflow, not a new revision stamp. No new coverage claim.

@@ -126,9 +126,9 @@ TEST_SUITE("Salix::rendering::IRendererBatch1347") {
         CHECK(renderer.last_flip_state == Salix::SpriteFlip::Horizontal);
     }
 
-    TEST_CASE("renderer line and sphere state remains isolated from backend implementation") {
-        MockIRenderer renderer;
-        Salix::IRenderer* interface_ptr = &renderer;
+    TEST_CASE("spatial renderer line and sphere state remains isolated from backend implementation") {
+        MockSpatialRenderer renderer;
+        Salix::IRenderer3D* interface_ptr = &renderer;
         interface_ptr->set_line_width(3.5f);
         CHECK(interface_ptr->get_line_width() == doctest::Approx(3.5f));
         interface_ptr->draw_line(glm::vec3(0.0f), glm::vec3(1.0f), Salix::Color{});
@@ -142,7 +142,7 @@ TEST_SUITE("Salix::rendering::IRendererBatch1347") {
 
 TEST_SUITE("Salix::rendering::IRendererBatch6647") {
     TEST_CASE("batch6647 fresh mock renderer exposes canonical pixels per unit and line width") {
-        MockIRenderer renderer;
+        MockSpatialRenderer renderer;
         CHECK(renderer.get_pixels_per_unit() == doctest::Approx(100.0f));
         CHECK(renderer.get_line_width() == doctest::Approx(1.0f));
     }
@@ -154,7 +154,7 @@ TEST_SUITE("Salix::rendering::IRendererBatch6647") {
     }
 
     TEST_CASE("batch6647 zero line width roundtrips without changing pixels per unit") {
-        MockIRenderer renderer;
+        MockSpatialRenderer renderer;
         renderer.set_line_width(0.0f);
         CHECK(renderer.get_line_width() == doctest::Approx(0.0f));
         CHECK(renderer.get_pixels_per_unit() == doctest::Approx(100.0f));
@@ -290,10 +290,9 @@ TEST_SUITE("Salix::rendering::IRendererBatch7578") {
         CHECK(run.renderer()->create_framebuffer(757, 578) == 0u);
         CHECK(run.renderer()->get_framebuffer_texture_id(7578u) == static_cast<ImTextureID>(0));
     }
-    TEST_CASE("batch7578 SDL concrete debug drawing stubs remain backend free") {
+    TEST_CASE("batch7578 SDL renderer does not advertise spatial debug drawing") {
         Batch7578SDLRendererProbe run; REQUIRE(run.renderer() != nullptr);
-        CHECK_NOTHROW(run.renderer()->draw_wire_box(glm::mat4(1.0f), Salix::Color{}));
-        CHECK_NOTHROW(run.renderer()->draw_line(glm::vec3(0.0f), glm::vec3(1.0f), Salix::Color{}));
+        CHECK(dynamic_cast<Salix::IRenderer3D*>(run.renderer()) == nullptr);
     }
 }
 
@@ -411,12 +410,12 @@ TEST_SUITE("Salix::rendering::IRendererBatch7878") {
     TEST_CASE("batch7878 DLL SDL renderer base OpenGL cast default is null") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);CHECK(run.renderer()->as_opengl_renderer()==nullptr); }
     TEST_CASE("batch7878 initialized SDL renderer does not expose spatial matrix submission") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);CHECK(dynamic_cast<Salix::IRenderer3D*>(run.renderer())==nullptr); }
     TEST_CASE("batch7878 spatial matrix submission preserves texture and identity matrix") { MockSpatialRenderer r; MockITexture t; Salix::IRenderer3D* spatial=&r; const glm::mat4 model(1.0f); spatial->draw_sprite(&t,model,Salix::Color{}); CHECK(r.matrix_sprite_calls==1); CHECK(r.last_texture==&t); CHECK(r.last_model_matrix==model); CHECK(r.draw_sprite_call_count==0); }
-    TEST_CASE("batch7878 DLL SDL renderer inherited line width default is one") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);CHECK(run.renderer()->get_line_width()==doctest::Approx(1.0f)); }
-    TEST_CASE("batch7878 DLL SDL renderer inherited sphere default accepts canonical segments") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);CHECK_NOTHROW(run.renderer()->draw_sphere(glm::vec3(0.0f),1.0f,Salix::Color{})); }
-    TEST_CASE("batch7878 DLL SDL renderer inherited sphere default accepts explicit segments") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);CHECK_NOTHROW(run.renderer()->draw_sphere(glm::vec3(1.0f),2.0f,Salix::Color{},7)); }
-    TEST_CASE("batch7878 DLL SDL renderer inherited line width setter is no op") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);run.renderer()->set_line_width(7.878f);CHECK(run.renderer()->get_line_width()==doctest::Approx(1.0f)); }
-    TEST_CASE("batch7878 DLL SDL renderer inherited line width setter accepts zero") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);CHECK_NOTHROW(run.renderer()->set_line_width(0.0f));CHECK(run.renderer()->get_line_width()==doctest::Approx(1.0f)); }
-    TEST_CASE("batch7878 DLL SDL renderer inherited sphere default accepts negative radius without backend work") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);CHECK_NOTHROW(run.renderer()->draw_sphere(glm::vec3(-1.0f),-7.878f,Salix::Color{},3)); }
+    TEST_CASE("batch7878 spatial line width default is one") { MockSpatialRenderer r; Salix::IRenderer3D* spatial=&r; CHECK(spatial->get_line_width()==doctest::Approx(1.0f)); }
+    TEST_CASE("batch7878 spatial sphere submission preserves default segments") { MockSpatialRenderer r; Salix::IRenderer3D* spatial=&r; spatial->draw_sphere(glm::vec3(0.0f),1.0f,Salix::Color{}); CHECK(r.draw_sphere_calls==1); CHECK(r.last_sphere_segments==16); CHECK(r.last_sphere_radius==doctest::Approx(1.0f)); }
+    TEST_CASE("batch7878 spatial sphere submission preserves center and explicit segments") { MockSpatialRenderer r; Salix::IRenderer3D* spatial=&r; spatial->draw_sphere(glm::vec3(1.0f),2.0f,Salix::Color{},7); CHECK(r.draw_sphere_calls==1); CHECK(r.last_sphere_center==glm::vec3(1.0f)); CHECK(r.last_sphere_radius==doctest::Approx(2.0f)); CHECK(r.last_sphere_segments==7); }
+    TEST_CASE("batch7878 spatial line style is isolated from common pixel density") { MockSpatialRenderer r; Salix::IRenderer3D* spatial=&r; spatial->set_line_width(7.878f); CHECK(spatial->get_line_width()==doctest::Approx(7.878f)); CHECK(spatial->get_pixels_per_unit()==doctest::Approx(100.0f)); }
+    TEST_CASE("batch7878 spatial wire box submission preserves matrix") { MockSpatialRenderer r; Salix::IRenderer3D* spatial=&r; const glm::mat4 matrix(2.0f); spatial->draw_wire_box(matrix,Salix::Color{}); CHECK(r.draw_wire_box_calls==1); CHECK(r.last_wire_box_matrix==matrix); CHECK(r.draw_line_calls==0); }
+    TEST_CASE("batch7878 spatial line submission preserves endpoints") { MockSpatialRenderer r; Salix::IRenderer3D* spatial=&r; const glm::vec3 a(-1.0f),b(2.0f); spatial->draw_line(a,b,Salix::Color{}); CHECK(r.draw_line_calls==1); CHECK(r.last_line_start==a); CHECK(r.last_line_end==b); CHECK(r.draw_wire_box_calls==0); }
     TEST_CASE("batch7878 spatial matrix submission preserves transformed matrix") { MockSpatialRenderer r; MockITexture t; Salix::IRenderer3D* spatial=&r; const glm::mat4 model(2.0f); spatial->draw_sprite(&t,model,Salix::Color{}); CHECK(r.matrix_sprite_calls==1); CHECK(r.last_model_matrix==model); CHECK(r.last_texture==&t); }
 }
 
