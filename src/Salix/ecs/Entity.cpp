@@ -115,9 +115,11 @@ namespace Salix {
     }
 
     void Entity::render(IRenderer* renderer) {
-        if (pimpl->is_purged_flag) return;
+        if (pimpl->is_purged_flag || !pimpl->is_visible) return;
         for (auto& element : pimpl->renderable_elements) {
-            element->render(renderer);
+            if (element->is_visible()) {
+                element->render(renderer);
+            }
         }
     }
 
