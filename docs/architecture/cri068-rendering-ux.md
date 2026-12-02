@@ -87,3 +87,15 @@ salix set-test Game && salix configure && build_debug.bat Game_tests && salix te
 
 Expected focused Engine count: 3; existing Game count: 14.
 No coverage exclusions, existing test changes or authored asset writes.
+
+## Native acceptance
+
+CRI068 focused Engine suite previously reported 3/3 cases and 43
+assertions passing. Subsequent ERIDU logs dated 2026-12-02 confirm
+Game scope CMake configure exit 0, successful Game_tests Debug build
+(including SalixEngine.dll and Game.dll targets), and CTest 14/14,
+zero failures, 0.35 seconds, exit 0. The Game CTest log does not report
+assertion counts or coverage; no fresh assertion total or coverage
+measurement is claimed. Its command did not print HEAD; acceptance
+is linked to CRI068 by the preceding workflow, not a fresh revision
+stamp in the Game log. No full module baseline rerun.
