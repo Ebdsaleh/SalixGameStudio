@@ -237,3 +237,25 @@ TEST_SUITE("EditorCRI011_RealmPortalPanel") {
         GuiFrame g;PortalFixture f;f.c.renderer.framebuffer_texture=ImTextureID(77);for(int i=0;i<2;++i)g.frame([&]{ImGui::SetNextWindowPos(ImVec2(20,20),ImGuiCond_Always);ImGui::SetNextWindowSize(ImVec2(500,400),ImGuiCond_Always);f.panel.on_gui_update();});auto* data=ImGui::GetDrawData();REQUIRE(data);bool found=false;for(int i=0;i<data->CmdListsCount;++i)for(const auto& cmd:data->CmdLists[i]->CmdBuffer)if(cmd.GetTexID()==ImTextureID(77))found=true;CHECK(found);CHECK(g.current->StyleVarStack.Size==0);
     }
 }
+
+#include <Tests/SalixEngine/mocking/rendering/MockIRenderer.h>
+TEST_SUITE("CRI071d") {
+    TEST_CASE("RealmPortal rejects nonspatial rendering and recovers with spatial probe") {
+        PortalFixture f;
+        auto* camera = f.add_camera(11);
+        REQUIRE(camera);
+        f.select(11);
+        MockIRenderer nonspatial;
+        f.c.ctx.renderer = &nonspatial;
+        f.panel.on_render();
+        CHECK(nonspatial.begin_render_pass_calls == 0);
+        CHECK(nonspatial.end_render_pass_calls == 0);
+        CHECK(nonspatial.clear_calls == 0);
+        CHECK(nonspatial.active_camera == nullptr);
+        f.c.ctx.renderer = &f.c.renderer;
+        f.panel.on_render();
+        CHECK(f.c.renderer.begins == 1);
+        CHECK(f.c.renderer.ends == 1);
+        CHECK(f.c.renderer.camera == camera);
+    }
+}

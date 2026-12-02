@@ -1315,3 +1315,25 @@ TEST_SUITE("EditorCRI053_RealmDesignerPanel") {
         CHECK(YAML::Dump(a->elements[1].data)==original);
     }
 }
+
+// CRI071d: a nonspatial renderer cannot execute an Editor viewport pass.
+#include <Tests/SalixEngine/mocking/rendering/MockIRenderer.h>
+TEST_SUITE("CRI071d") {
+    TEST_CASE("RealmDesigner rejects nonspatial rendering and recovers with spatial probe") {
+        DesignerViewportFixture v;
+        v.f.c.ctx.grid_settings.snap_enabled = false;
+        MockIRenderer nonspatial;
+        v.f.c.ctx.renderer = &nonspatial;
+        v.f.panel.on_render();
+        CHECK(nonspatial.begin_render_pass_calls == 0);
+        CHECK(nonspatial.end_render_pass_calls == 0);
+        CHECK(nonspatial.clear_calls == 0);
+        CHECK(nonspatial.active_camera == nullptr);
+        CHECK(nonspatial.draw_line_calls == 0);
+        v.f.c.ctx.renderer = &v.f.c.renderer;
+        v.f.panel.on_render();
+        CHECK(v.f.c.renderer.begins == 1);
+        CHECK(v.f.c.renderer.ends == 1);
+        CHECK(v.f.c.renderer.camera == &v.camera);
+    }
+}

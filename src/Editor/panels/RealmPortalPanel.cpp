@@ -15,6 +15,7 @@
 #include <Salix/events/EventManager.h>
 #include <Salix/reflection/EditorDataMode.h>
 #include <Salix/rendering/IRenderer.h>
+#include <Salix/rendering/IRenderer3D.h>
 #include <Salix/rendering/DummyCamera.h>
 #include <Salix/rendering/ICamera.h>
 #include <Salix/rendering/opengl/OpenGLRenderer.h>
@@ -46,7 +47,7 @@ namespace Salix {
         bool is_panel_focused_this_frame = false;
         std::unique_ptr<DummyCamera> failsafe_camera;
         ICamera* game_camera = nullptr;  
-        void draw_realm();
+        void draw_realm(IRenderer3D* renderer);
         void draw_lock_button();
         
     };
@@ -235,7 +236,7 @@ namespace Salix {
             camera_to_use = pimpl->failsafe_camera.get();
         }
         
-        IRenderer* renderer = pimpl->context->renderer;
+        auto* renderer = dynamic_cast<IRenderer3D*>(pimpl->context->renderer);
         if (!renderer) return;
 
         // --- Begin The Render Pass ---
@@ -248,7 +249,7 @@ namespace Salix {
         
         if (camera_to_use->get_is_active()) {
            // --- Draw the Realm ---
-            pimpl->draw_realm();
+            pimpl->draw_realm(renderer);
         }
 
         // --- End The Render Pass ---
@@ -263,10 +264,9 @@ struct RenderJob {
     int sorting_layer;
 };
 
-    void RealmPortalPanel::Pimpl::draw_realm() {
+    void RealmPortalPanel::Pimpl::draw_realm(IRenderer3D* renderer) {
         Realm* active_realm = context->active_realm;
-        IRenderer* renderer = context->renderer;
-        if (!renderer || !active_realm) return;
+        if (!active_realm) return;
 
         // --- STEP 1: COLLECT all visible sprites into a render queue ---
         std::vector<RenderJob> render_queue;

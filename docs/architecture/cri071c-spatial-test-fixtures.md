@@ -29,3 +29,12 @@ git pull --ff-only && git log -1 --oneline && salix set-test Editor && salix con
 ```
 
 No full Engine or Game regression or coverage rerun needed.
+
+## Native acceptance
+
+ERIDU console at b0be6b92 (HEAD test, origin/test), fast-forward,
+configure SUCCESS, Debug SalixEditor_tests build successful.
+Focused CRI071b/CRI071c and RealmDesignerPanel/Toolbar,
+RealmPortalPanel and EditorState suites: 257/257 cases,
+1425/1425 assertions, 892 filtered out, doctest SUCCESS.
+No new coverage or real GPU rendering measurement.

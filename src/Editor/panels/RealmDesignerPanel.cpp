@@ -13,6 +13,7 @@
 #include <Salix/core/InitContext.h>
 #include <Salix/reflection/EditorDataMode.h>
 #include <Salix/rendering/IRenderer.h>
+#include <Salix/rendering/IRenderer3D.h>
 #include <Salix/rendering/opengl/OpenGLRenderer.h>
 #include <Salix/ecs/Realm.h>
 #include <Salix/ecs/Entity.h>
@@ -88,8 +89,8 @@ namespace Salix {
         void apply_gizmo_matrix(const glm::mat4& matrix);
         std::optional<glm::mat4> get_world_matrix(const EntityArchetype& archetype);
         std::optional<glm::mat4> get_picking_box(const EntityArchetype& archetype, const ElementArchetype& collider, glm::vec3& half_extents);
-        void draw_scene();
-        void draw_test_cube();
+        void draw_scene(IRenderer3D* renderer);
+        void draw_test_cube(IRenderer3D* renderer);
         void draw_lock_button();
         void draw_gizmo_toolbar();
         void update_viewport(IRenderer* renderer);
@@ -97,8 +98,8 @@ namespace Salix {
         void handle_input();
         void handle_mouse_picking(const ImVec2& viewport_min, const ImVec2& viewport_max);
         void pick_at(const ImVec2& mouse_pos, const ImVec2& viewport_min, const ImVec2& viewport_max, bool double_click);
-        void draw_bounding_boxes();
-        void draw_grid();
+        void draw_bounding_boxes(IRenderer3D* renderer);
+        void draw_grid(IRenderer3D* renderer);
 
         // Events
         void handle_property_value_changed_event(const PropertyValueChangedEvent& e);
@@ -775,34 +776,36 @@ namespace Salix {
             
         }
         
+        auto* renderer = dynamic_cast<IRenderer3D*>(pimpl->context->renderer);
+        if (!renderer) return;
+
         // 1. Prepare the render pass (state management)
-        pimpl->context->renderer->begin_render_pass(pimpl->framebuffer_id);
-        pimpl->context->renderer->set_viewport(0, 0, (int)pimpl->viewport_size.x, (int)pimpl->viewport_size.y);
-        pimpl->context->renderer->set_active_camera(pimpl->context->editor_camera);       
-        pimpl->context->renderer->clear();
+        renderer->begin_render_pass(pimpl->framebuffer_id);
+        renderer->set_viewport(0, 0, (int)pimpl->viewport_size.x, (int)pimpl->viewport_size.y);
+        renderer->set_active_camera(pimpl->context->editor_camera);       
+        renderer->clear();
 
          
-        pimpl->draw_test_cube(); // draw 3D first.
-        pimpl->draw_scene(); // draw 2D (in game gui/HUD elements).
-        pimpl->draw_bounding_boxes();
-        pimpl->context->renderer->draw_line(
+        pimpl->draw_test_cube(renderer); // draw 3D first.
+        pimpl->draw_scene(renderer); // draw 2D (in game gui/HUD elements).
+        pimpl->draw_bounding_boxes(renderer);
+        renderer->draw_line(
             pimpl->last_picking_ray.origin,
             pimpl->last_picking_ray.origin + pimpl->last_picking_ray.direction * 1000.0f, // A long line
             {1.0f, 1.0f, 0.0f, 1.0f} // Yellow
     );
-        pimpl->draw_grid();
-        pimpl->context->renderer->end_render_pass();
+        pimpl->draw_grid(renderer);
+        renderer->end_render_pass();
     }
 
-    void RealmDesignerPanel::Pimpl::draw_scene() {
+    void RealmDesignerPanel::Pimpl::draw_scene(IRenderer3D* renderer) {
         Realm* active_realm = nullptr;
         if (context->data_mode == EditorDataMode::Yaml) { 
             active_realm = context->preview_realm.get();
         }
         
 
-        IRenderer* renderer = context->renderer;
-        if (!renderer || !active_realm) return;
+        if (!active_realm) return;
 
         // --- STEP 1: COLLECT all visible sprites into a render queue ---
         std::vector<RenderJob> render_queue;
@@ -1194,8 +1197,8 @@ namespace Salix {
         return pimpl->viewport_size;
     }
 
-    void RealmDesignerPanel::Pimpl::draw_test_cube() {
-        OpenGLRenderer* cube_renderer = context->renderer->as_opengl_renderer();
+    void RealmDesignerPanel::Pimpl::draw_test_cube(IRenderer3D* renderer) {
+        OpenGLRenderer* cube_renderer = renderer->as_opengl_renderer();
         if (!cube_renderer) return;
 
         glm::mat4 model_matrix = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -5.0f));
@@ -1217,9 +1220,7 @@ namespace Salix {
         pimpl->is_locked = true;
     }   
 
-    void RealmDesignerPanel::Pimpl::draw_bounding_boxes() {
-        IRenderer* renderer = context->renderer;
-        if (!renderer) return;
+    void RealmDesignerPanel::Pimpl::draw_bounding_boxes(IRenderer3D* renderer) {
         // Define a color for the bounding boxes
         Color box_color = {0.0f, 1.0f, 0.0f, 1.0f}; // Green
         Realm* active_realm = nullptr;
@@ -1253,11 +1254,10 @@ namespace Salix {
 
 
 
-    void RealmDesignerPanel::Pimpl::draw_grid() {
+    void RealmDesignerPanel::Pimpl::draw_grid(IRenderer3D* renderer) {
         if (!context || !context->grid_settings.snap_enabled) 
             return;
 
-        IRenderer* renderer = context->renderer;
         const auto& grid = context->grid_settings;
         
         // Get camera information
