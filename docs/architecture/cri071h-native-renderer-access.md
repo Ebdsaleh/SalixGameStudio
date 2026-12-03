@@ -88,3 +88,22 @@ production change, test assertions removed, new audit finding closed,
 main change, or coverage run. Native acceptance remains pending.
 Include *ImGuiInputEventBatch* in the focused Engine selection; only
 run the additional SDL native handle tests after a successful build.
+
+## Native acceptance of CRI071h / CRI071h1
+
+ERIDU subsequent expanded Engine run: 658/658 cases, 1918/1918
+assertions, 7778 intentionally filtered, no crash. Rebuilding the
+application before running cross-DLL tests supported the stale ABI
+hypothesis; no debugger confirmation of the earlier crash cause.
+Latest console: 4/4 additional native SDL cases, 18/18 assertions;
+261/261 Editor cases, 1451/1451 assertions, 892 filtered; Game CTest
+14/14, 0.34 seconds, no failures; Editor, Game and launcher builds
+successful. Combined 937 passing cases across the four selected runs.
+These logs do not print HEAD; linked to the a65295a1 checkpoint by
+the prior workflow. No fresh line coverage or graphical verification.
+
+For future shared virtual ABI changes, rebuild the launcher and all
+DLL consumers before running Engine integration tests that dynamically
+load Game/Editor. MSB8028 and missing build dependencies are separately
+tracked. ISDLRendererAccess remains provisional; no new interface
+approval inferred from test acceptance.

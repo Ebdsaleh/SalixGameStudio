@@ -129,20 +129,16 @@ namespace Salix {
         return pimpl->clear_color;
     }
     void SDLRenderer::draw_texture(ITexture* texture, const Rect& dest_rect) {
-        if (texture) {
-            // --- Translation Layer ---
-            // Convert our Rect to an SDL_Rect
-            SDL_Rect sdl_dest_rect = { dest_rect.x, dest_rect.y, dest_rect.w, dest_rect.h };
+        if (!pimpl->sdl_renderer || !texture) return;
 
-            // Safely cast the interface pointer back to our concrete SDLTexture type.
-            SDLTexture* sdl_texture_wrapper = dynamic_cast<SDLTexture*>(texture);
+        // A texture from another graphics backend is not an SDLTexture.
+        auto* sdl_texture = dynamic_cast<SDLTexture*>(texture);
+        if (!sdl_texture) return;
+        SDL_Texture* raw_texture = sdl_texture->get_raw_texture();
+        if (!raw_texture) return;
 
-            // Get the raw SDL_Texture pointer needed for the API call.
-            SDL_Texture* raw_texture = sdl_texture_wrapper->get_raw_texture();
-
-            //  SDL_RenderCopy is the function that actually draws the texture to the backbuffer
-            SDL_RenderCopy(pimpl->sdl_renderer, raw_texture, NULL, &sdl_dest_rect);
-        }
+        SDL_Rect destination = { dest_rect.x, dest_rect.y, dest_rect.w, dest_rect.h };
+        SDL_RenderCopy(pimpl->sdl_renderer, raw_texture, nullptr, &destination);
     }
     // NULLIFIED NOW USING OpenGL and others.
     void SDLRenderer::draw_sprite(ITexture* texture, const Transform* transform, const Color& color, SpriteFlip flip) {

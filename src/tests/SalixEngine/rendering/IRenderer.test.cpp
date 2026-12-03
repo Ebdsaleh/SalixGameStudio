@@ -454,3 +454,61 @@ TEST_SUITE("Salix::rendering::IRendererBatch8678") {
         CHECK(renderer.get_sdl_window() == nullptr);
     }
 }
+
+// CRI072a: actual backbuffer output, before SDL_RenderPresent.
+// Reuse the existing Windows-native SDL fixture and isolated BMP helper.
+TEST_SUITE("CRI072a") {
+    TEST_CASE("SDL texture drawing rejects invalid inputs before backend use") {
+        Salix::SDLRenderer renderer;
+        MockITexture foreign;
+        Salix::IRenderer* common = &renderer;
+        CHECK_NOTHROW(common->draw_texture(nullptr, Salix::Rect{0,0,16,16}));
+        CHECK_NOTHROW(common->draw_texture(&foreign, Salix::Rect{0,0,16,16}));
+    }
+
+    TEST_CASE("SDL draws real texture pixels after rejecting a foreign texture") {
+        Batch7678NativeSDLRenderer run;
+        REQUIRE(run.initialized);
+        auto* access = dynamic_cast<Salix::ISDLRendererAccess*>(run.renderer());
+        REQUIRE(access != nullptr);
+        SDL_Renderer* native = access->get_sdl_renderer();
+        REQUIRE(native != nullptr);
+        // Isolate the destination-rectangle contract from DPI/logical scaling.
+        REQUIRE(SDL_RenderSetLogicalSize(native, 0, 0) == 0);
+        REQUIRE(SDL_RenderSetViewport(native, nullptr) == 0);
+        REQUIRE(SDL_RenderSetScale(native, 1.0f, 1.0f) == 0);
+        int width = 0, height = 0;
+        REQUIRE(SDL_GetRendererOutputSize(native, &width, &height) == 0);
+        REQUIRE(width >= 32);
+        REQUIRE(height >= 32);
+
+        auto read_pixel = [&](int x, int y, Uint8 (&pixel)[4]) {
+            SDL_Rect sample{x, y, 1, 1};
+            REQUIRE(SDL_RenderReadPixels(native, &sample, SDL_PIXELFORMAT_RGBA32, pixel, 4) == 0);
+        };
+        Batch7778TempFile file{batch7778_make_sdl_bmp(4,4)};
+        REQUIRE(!file.path.empty());
+        std::unique_ptr<Salix::ITexture> texture(run.renderer()->load_texture(file.path.string().c_str()));
+        REQUIRE(texture != nullptr);
+
+        run.renderer()->clear();
+        MockITexture foreign;
+        run.renderer()->draw_texture(&foreign, Salix::Rect{0,0,16,16});
+        Uint8 rejected[4]{};
+        read_pixel(8,8,rejected);
+        CHECK(rejected[0] == 0);
+        CHECK(rejected[1] == 0);
+        CHECK(rejected[2] == 0);
+
+        run.renderer()->draw_texture(texture.get(), Salix::Rect{0,0,16,16});
+        Uint8 inside[4]{}, outside[4]{};
+        read_pixel(8,8,inside);
+        read_pixel(24,24,outside);
+        CHECK(inside[0] == 40);
+        CHECK(inside[1] == 80);
+        CHECK(inside[2] == 120);
+        CHECK(outside[0] == 0);
+        CHECK(outside[1] == 0);
+        CHECK(outside[2] == 0);
+    }
+}
