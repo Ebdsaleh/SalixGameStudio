@@ -100,3 +100,59 @@ rotation/flip compatibility policy are decisions for review, not
 approved behavior. No tests needed for documentation-only commit.
 Main and historical release tag unchanged. Full native regression at
 substantial integration gate; no repeated baseline coverage campaign.
+
+## Owner decision — 3 December 2026 (supersedes coordinate proposal above)
+
+The owner explicitly selected Unity-style world coordinates as the
+default for new Salix projects, consistent with the motivation for
+creating Salix as an alternative to Unity. Call the proposed public
+preset Salix Standard: +X right, +Y up, +Z forward (left-handed).
+Jump increases Y; fall decreases Y; forward increases Z. Negative
+coordinates remain valid. The earlier -Z-forward convention is the
+existing implementation, not the new-project public design default.
+
+The preceding discussion also established the owner's preference for
+an initially bottom-left 2D world view, selectable conventions for
+porting gameplay logic, and independent camera orientation/perception
+effects. Retain a fixed world origin while moving the camera; never
+tie authored world positions to a changing window or viewport size.
+Top-left/Y-down remains the GUI and logical screen convention.
+Project convention and per-camera view effects must be independent:
+rolling or reflecting one camera must not change physics, other
+cameras, entity transforms or the world's coordinate convention.
+
+Implementation recommendation, not a completed migration: keep the
+existing right-handed internal math and translate at well-defined
+public coordinate boundaries. Existing projects without explicit
+metadata retain their legacy semantics; no automatic reinterpretation
+or mass coordinate migration. A future Traditional 2D Y-down option
+and legacy preset are planned, not required in the first batch.
+The precise metadata schema, API names, Euler rotation order/signs,
+full transform conversion, script/physics boundaries and conversion
+of already-authored content remain design and test obligations.
+Matching axis directions alone is not full Unity API or rotation
+compatibility. Imported assets must use the actual source format's
+axis, handedness and unit conventions, not a hardcoded Blender
+assumption. Reflections require correct winding, normals, tangents,
+hierarchy and animation treatment where applicable.
+
+CRI073a should first establish pure, tested coordinate conversion
+and view/presentation math without changing renderer virtual
+interfaces or existing Transform behavior. For the proposed Z
+reflection S = diag(1,1,-1), convert points and directions by S,
+and equivalent affine transforms by homogeneous S*M*S (including
+translation). Rotation conversion is not a blanket negation of all
+Euler angles. Test round trips, directional semantics, parent-child
+composition and preservation of legacy values; separately test
+camera framing and inverse input mapping. Integrate project settings
+and gameplay consumers incrementally after these foundations pass.
+Per-camera roll, reflection, zoom and advanced perception effects
+are future work; do not implement post-processing at this gate.
+
+This decision record changes documentation only. The accepted
+CRI072d pixel milestone remains valid for its tested old internal
+convention. No runtime defaults, project descriptors, tests, public
+interfaces or production code changed. No new native validation
+required. ISDLRendererAccess remains provisional; SGS-ARCH-003
+remains in remediation, all other audit findings queued. No main
+or release-tag changes.
