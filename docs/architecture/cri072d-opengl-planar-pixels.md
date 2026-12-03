@@ -33,3 +33,15 @@ No full baseline, Editor/Game rerun or merge/tag. If pixel tests
 fail, investigate real output before changing the expectation or
 implementation. Next review shared camera/presentation and authored
 sprite semantics with owner before changing their contract.
+
+## Native acceptance
+
+ERIDU console confirms fast-forward to 8a1d4fc6 (HEAD test,
+origin/test), successful configure and Windows x64 Debug test build.
+Combined CRI072a/b/c/d and IRenderer/OpenGLRenderer/OpenGLTexture
+selection: 185/185 cases, 814/814 assertions, zero failures, 8260
+intentionally filtered, doctest SUCCESS. Both native renderers
+produce the expected interior sample colors for the controlled
+planar tests. This is separate native execution with matched expected
+pixels, not a direct full-image comparison or a standalone game.
+MSB8028 remains outstanding. No fresh coverage measurement.
