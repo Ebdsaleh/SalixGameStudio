@@ -48,3 +48,14 @@ Next reconcile the real SDL and GL sprite semantics; review viewport,
 camera and shared submissions before integrated Ghost Test. Keep
 ISDLRendererAccess provisional; do not introduce other interfaces
 without discussion. No merge or tag changes.
+
+## Native acceptance
+
+ERIDU console at 58e2fbde (HEAD test, origin/test), fast-forward,
+configure and Debug SalixEngine_tests build successful. CRI072a,
+CRI072b and *IRendererBatch*: 67/67 cases, 388/388 assertions,
+8374 intentionally filtered, doctest SUCCESS. Native SDL pixel
+checks validate planar position, scale, orientation, flips, rotation,
+tint/alpha, parent translation and invalid/nonplanar rejection.
+PPU configuration tests passed. No new coverage claim; authored
+camera and full runtime/Editor parity remain outstanding.

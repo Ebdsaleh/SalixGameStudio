@@ -937,15 +937,17 @@ namespace Salix {
         OpenGLTexture* opengl_texture = dynamic_cast<OpenGLTexture*>(texture);
         if (!opengl_texture) return;
 
+        // Reject a missing camera before changing any graphics state.
+        if (!pimpl->active_camera) {
+            std::cerr << "WARNING: draw_sprite called with no active 3D camera." << std::endl;
+            return;
+        }
+
         // --- State setup for transparency ---
         glad_glDepthMask(GL_FALSE);
         pimpl->texture_shader->use();
 
         // 1. Get the 3D camera matrices
-        if (!pimpl->active_camera) {
-            std::cerr << "WARNING: draw_sprite called with no active 3D camera." << std::endl;
-            return;
-        }
         pimpl->texture_shader->setMat4("view", pimpl->active_camera->get_view_matrix());
         pimpl->texture_shader->setMat4("projection", pimpl->active_camera->get_projection_matrix());
         

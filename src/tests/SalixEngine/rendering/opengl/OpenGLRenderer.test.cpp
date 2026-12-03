@@ -275,7 +275,7 @@ TEST_SUITE("Salix::rendering::OpenGLRendererBatch7878") {
     TEST_CASE("batch7878 framebuffer cube renders second alternating target") { Batch7778NativeGLRenderer f;REQUIRE(f.ready);MockICamera camera;f.renderer.set_active_camera(&camera);auto a=f.renderer.create_framebuffer(32,32),b=f.renderer.create_framebuffer(32,32);REQUIRE(a);REQUIRE(b);CHECK_NOTHROW(f.renderer.draw_cube(a,b,0.75f));f.renderer.delete_framebuffer(a);f.renderer.delete_framebuffer(b); }
     TEST_CASE("batch7878 three channel PPM loads through RGB texture branch") { Batch7778NativeGLRenderer f;REQUIRE(f.ready);auto img=batch7878_write_pnm(true);REQUIRE(std::filesystem::exists(img.path));std::unique_ptr<Salix::ITexture> t(f.renderer.load_texture(img.path.string().c_str()));REQUIRE(t!=nullptr);CHECK(t->get_width()==2);CHECK(t->get_height()==2); }
     TEST_CASE("batch7878 grayscale PGM rejects unsupported channel count safely") { Batch7778NativeGLRenderer f;REQUIRE(f.ready);auto img=batch7878_write_pnm(false);REQUIRE(std::filesystem::exists(img.path));CHECK(f.renderer.load_texture(img.path.string().c_str())==nullptr); }
-    TEST_CASE("batch7878 real texture transform draw rejects missing camera after shader bind") { Batch7778NativeGLRenderer f;REQUIRE(f.ready);auto img=batch7878_write_pnm(true);REQUIRE(std::filesystem::exists(img.path));std::unique_ptr<Salix::ITexture> t(f.renderer.load_texture(img.path.string().c_str()));REQUIRE(t!=nullptr);Salix::Transform tr;f.renderer.set_active_camera(nullptr);CHECK_NOTHROW(f.renderer.draw_sprite(t.get(),&tr,Salix::Color{},Salix::SpriteFlip::None)); }
+    TEST_CASE("batch7878 real texture transform draw rejects missing camera before shader bind") { Batch7778NativeGLRenderer f;REQUIRE(f.ready);auto img=batch7878_write_pnm(true);REQUIRE(std::filesystem::exists(img.path));std::unique_ptr<Salix::ITexture> t(f.renderer.load_texture(img.path.string().c_str()));REQUIRE(t!=nullptr);Salix::Transform tr;f.renderer.set_active_camera(nullptr);CHECK_NOTHROW(f.renderer.draw_sprite(t.get(),&tr,Salix::Color{},Salix::SpriteFlip::None)); }
     TEST_CASE("batch7878 parented transform sprite composes parent world matrix") { Batch7778NativeGLRenderer f;REQUIRE(f.ready);auto img=batch7878_write_pnm(true);REQUIRE(std::filesystem::exists(img.path));std::unique_ptr<Salix::ITexture> t(f.renderer.load_texture(img.path.string().c_str()));REQUIRE(t!=nullptr);MockICamera camera;f.renderer.set_active_camera(&camera);Salix::Transform parent;Salix::Transform child;child.set_parent(&parent);CHECK_NOTHROW(f.renderer.draw_sprite(t.get(),&child,Salix::Color{},Salix::SpriteFlip::Both)); }
     TEST_CASE("batch7878 shutdown deletes framebuffer left owned by renderer") { Batch7778NativeGLRenderer f;REQUIRE(f.ready);auto id=f.renderer.create_framebuffer(24,24);REQUIRE(id);CHECK_NOTHROW(f.renderer.shutdown());f.ready=false; }
     TEST_CASE("batch7878 nested render passes restore bindings in LIFO order") { Batch7778NativeGLRenderer f;REQUIRE(f.ready);auto a=f.renderer.create_framebuffer(20,20),b=f.renderer.create_framebuffer(18,18);REQUIRE(a);REQUIRE(b);auto base=f.renderer.get_current_framebuffer_binding();f.renderer.begin_render_pass(a);f.renderer.begin_render_pass(b);f.renderer.end_render_pass();f.renderer.end_render_pass();CHECK(f.renderer.get_current_framebuffer_binding()==base);f.renderer.delete_framebuffer(a);f.renderer.delete_framebuffer(b); }
@@ -495,5 +495,57 @@ TEST_SUITE("Salix::rendering::OpenGLRendererBatch8678") {
         fixture.renderer.set_cube_vao_for_testing(0u);
         CHECK_NOTHROW(fixture.renderer.draw_cube(glm::mat4(1.0f), Salix::Color{}));
         fixture.renderer.set_cube_vao_for_testing(original);
+    }
+}
+
+// CRI072c: rejected sprite draws must not disturb the caller's GL state.
+TEST_SUITE("CRI072c") {
+    TEST_CASE("OpenGL missing camera preserves depth-write mask and shader program") {
+        Batch7778NativeGLRenderer f;
+        REQUIRE(f.ready);
+        auto img = batch7878_write_pnm(true);
+        REQUIRE(std::filesystem::exists(img.path));
+        std::unique_ptr<Salix::ITexture> texture(f.renderer.load_texture(img.path.string().c_str()));
+        REQUIRE(texture != nullptr);
+
+        // Resolve real context entry points instead of depending on GLAD
+        // globals being shared between the test executable and Engine DLL.
+        auto get_boolean = reinterpret_cast<PFNGLGETBOOLEANVPROC>(SDL_GL_GetProcAddress("glGetBooleanv"));
+        auto get_integer = reinterpret_cast<PFNGLGETINTEGERVPROC>(SDL_GL_GetProcAddress("glGetIntegerv"));
+        auto depth_mask = reinterpret_cast<PFNGLDEPTHMASKPROC>(SDL_GL_GetProcAddress("glDepthMask"));
+        auto use_program = reinterpret_cast<PFNGLUSEPROGRAMPROC>(SDL_GL_GetProcAddress("glUseProgram"));
+        REQUIRE(get_boolean != nullptr);
+        REQUIRE(get_integer != nullptr);
+        REQUIRE(depth_mask != nullptr);
+        REQUIRE(use_program != nullptr);
+
+        f.renderer.set_active_camera(nullptr);
+        Salix::Transform transform;
+        GLboolean original_depth = GL_FALSE;
+        GLint original_program = 0;
+        get_boolean(GL_DEPTH_WRITEMASK, &original_depth);
+        get_integer(GL_CURRENT_PROGRAM, &original_program);
+
+        for (GLboolean expected : {static_cast<GLboolean>(GL_TRUE), static_cast<GLboolean>(GL_FALSE)}) {
+            depth_mask(expected);
+            use_program(0);
+            f.renderer.draw_sprite(texture.get(), &transform, Salix::Color{}, Salix::SpriteFlip::None);
+            GLboolean actual_depth = GL_FALSE;
+            GLint actual_program = -1;
+            get_boolean(GL_DEPTH_WRITEMASK, &actual_depth);
+            get_integer(GL_CURRENT_PROGRAM, &actual_program);
+            CHECK(actual_depth == expected);
+            CHECK(actual_program == 0);
+
+            depth_mask(expected);
+            use_program(0);
+            f.renderer.draw_sprite(texture.get(), glm::mat4(1.0f), Salix::Color{});
+            get_boolean(GL_DEPTH_WRITEMASK, &actual_depth);
+            get_integer(GL_CURRENT_PROGRAM, &actual_program);
+            CHECK(actual_depth == expected);
+            CHECK(actual_program == 0);
+        }
+        depth_mask(original_depth);
+        use_program(static_cast<GLuint>(original_program));
     }
 }
