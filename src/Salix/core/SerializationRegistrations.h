@@ -13,6 +13,7 @@
 // --- Step 3: Include All Your Serializable Engine Class Headers ---
 #include <Salix/ecs/Element.h>
 #include <Salix/ecs/Transform.h>
+#include <Salix/ecs/Camera.h>
 #include <Salix/ecs/RenderableElement.h>
 #include <Salix/ecs/RenderableElement2D.h>
 #include <Salix/ecs/RenderableElement3D.h>
@@ -24,6 +25,7 @@
 
 // --- Step 4: Register Your Engine's Concrete Types ---
 CEREAL_REGISTER_TYPE(Salix::Transform);
+CEREAL_REGISTER_TYPE(Salix::Camera);
 CEREAL_REGISTER_TYPE(Salix::Sprite2D);
 CEREAL_REGISTER_TYPE(Salix::ScriptElement);
 CEREAL_REGISTER_TYPE(Salix::CppScript); // Register the CppScript base class
@@ -31,6 +33,7 @@ CEREAL_REGISTER_TYPE(Salix::BoxCollider);
 
 // --- Step 5: Define Polymorphic Relationships for Engine Types ---
 CEREAL_REGISTER_POLYMORPHIC_RELATION(Salix::Element, Salix::Transform);
+CEREAL_REGISTER_POLYMORPHIC_RELATION(Salix::Element, Salix::Camera);
 CEREAL_REGISTER_POLYMORPHIC_RELATION(Salix::Element, Salix::RenderableElement);
 // 2D and 3D elements inherit from the base RenderableElement
 CEREAL_REGISTER_POLYMORPHIC_RELATION(Salix::RenderableElement, Salix::RenderableElement2D);

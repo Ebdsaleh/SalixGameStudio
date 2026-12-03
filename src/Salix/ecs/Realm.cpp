@@ -60,6 +60,9 @@ namespace Salix {
             
             // After loading, run the on_load lifecycle method for all entities
             realm->on_load(context);
+            // Restore the runtime selection only after owner links and
+            // elements have been initialized. Preserve unresolved IDs.
+            realm->set_active_camera_entity(realm->get_main_camera_entity_id());
             return realm;
         } catch (const cereal::Exception& e) {
             std::cerr << "Realm Error: Failed to deserialize realm from '" << path << "': " << e.what() << std::endl;

@@ -61,6 +61,10 @@ public:
 
 
 private:
+    friend class cereal::access;
+    template<class Archive>
+    void serialize(Archive& archive);
+
     // Recalculates the projection matrix when properties change.
     void recalculate_projection_matrix();
     struct Pimpl;

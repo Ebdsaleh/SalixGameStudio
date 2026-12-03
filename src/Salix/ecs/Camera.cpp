@@ -5,6 +5,10 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <memory>
 #include <cassert>
+#include <cmath>
+#include <cereal/archives/json.hpp>
+#include <cereal/archives/binary.hpp>
+#include <cereal/types/base_class.hpp>
 
 namespace Salix {
 
@@ -153,5 +157,47 @@ namespace Salix {
     float& Camera::get_near_clip() const { return pimpl->near_clip; }
     void Camera::set_far_clip(float far_clip) { pimpl->far_clip = far_clip; pimpl->projection_dirty = true; }
     float& Camera::get_far_clip() const { return pimpl->far_clip; }
+
+
+    template<class Archive>
+    void Camera::serialize(Archive& archive) {
+        archive(cereal::base_class<Element>(this));
+
+        // Persist authored settings only. The Realm owns camera selection;
+        // the render pass supplies viewport dimensions.
+        int mode = static_cast<int>(pimpl->projection_mode);
+        archive(
+            cereal::make_nvp("projection_mode", mode),
+            cereal::make_nvp("field_of_view", pimpl->field_of_view),
+            cereal::make_nvp("orthographic_size", pimpl->orthographic_size),
+            cereal::make_nvp("near_clip", pimpl->near_clip),
+            cereal::make_nvp("far_clip", pimpl->far_clip)
+        );
+
+        if constexpr (Archive::is_loading::value) {
+            if (mode != static_cast<int>(ProjectionMode::Perspective) &&
+                mode != static_cast<int>(ProjectionMode::Orthographic)) {
+                throw cereal::Exception("Camera: invalid saved projection mode");
+            }
+            if (!std::isfinite(pimpl->field_of_view) ||
+                !std::isfinite(pimpl->orthographic_size) ||
+                !std::isfinite(pimpl->near_clip) ||
+                !std::isfinite(pimpl->far_clip)) {
+                throw cereal::Exception("Camera: nonfinite saved projection settings");
+            }
+            pimpl->projection_mode = static_cast<ProjectionMode>(mode);
+            pimpl->is_active = false;
+            pimpl->aspect_ratio = 16.0f / 9.0f;
+            pimpl->view_matrix = glm::mat4(1.0f);
+            pimpl->projection_matrix = glm::mat4(1.0f);
+            pimpl->is_2D_project = false;
+            initialize();
+        }
+    }
+
+    template SALIX_API void Camera::serialize<cereal::JSONOutputArchive>(cereal::JSONOutputArchive&);
+    template SALIX_API void Camera::serialize<cereal::JSONInputArchive>(cereal::JSONInputArchive&);
+    template SALIX_API void Camera::serialize<cereal::BinaryOutputArchive>(cereal::BinaryOutputArchive&);
+    template SALIX_API void Camera::serialize<cereal::BinaryInputArchive>(cereal::BinaryInputArchive&);
 
 }

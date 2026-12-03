@@ -64,3 +64,12 @@ mandatory all-consumer rebuild. Native validation pending. At a
 substantial rendering integration gate rerun Editor and pixel tests.
 SGS-ARCH-003 remains in remediation, others queued; ISDLRendererAccess
 provisional. No merge/tag or authored-file modifications.
+
+## Native acceptance
+
+ERIDU console confirms fast-forward to 43a86d00 (HEAD test, origin/test)
+and successful Engine and Game Debug builds. Focused Engine selection:
+302/302 cases, 1606/1606 assertions, 8165 filtered, doctest SUCCESS.
+Game CTest 14/14, zero failures, 0.35 seconds, exit 0. Separate configure
+log exit 0. Combined 316 passing cases. MSB8028 remains. No fresh pixel
+or coverage measurement. No other audit remediation.

@@ -1665,3 +1665,120 @@ TEST_SUITE("Salix::ecs::RealmBatch8378") {
     TEST_CASE("batch8378 maintain removes purged entity") { Salix::Realm r;auto* e=r.create_entity("Gone8378");REQUIRE(e);e->simple_purge();r.maintain();CHECK(r.get_entity_by_name("Gone8378")==nullptr); }
 }
 
+TEST_SUITE("CRI073d") {
+    TEST_CASE("saved Realm restores authored Camera properties and selected owner") {
+        Batch7047RealmFile file("CRI073dCamera");
+        const auto path = file.root / "camera.realm";
+        Salix::Realm source("CameraRoundtrip", path.string());
+        auto* entity = source.create_entity("MainCamera");
+        REQUIRE(entity);
+        auto* camera = entity->add_element<Salix::Camera>();
+        REQUIRE(camera);
+        const auto entity_id = entity->get_id();
+        const auto camera_id = camera->get_id();
+        camera->set_name("AuthoredView");
+        camera->set_projection_mode(Salix::ProjectionMode::Orthographic);
+        camera->set_orthographic_size(7.2f);
+        camera->set_field_of_view(60.0f);
+        camera->set_near_clip(0.25f);
+        camera->set_far_clip(150.0f);
+        camera->set_viewport_size(800,600);
+        entity->get_transform()->set_position(6.4f,3.6f,10.0f);
+        source.set_active_camera_entity(entity_id);
+
+        auto* second = source.create_entity("SecondCamera");
+        REQUIRE(second);
+        auto* other_camera = second->add_element<Salix::Camera>();
+        REQUIRE(other_camera);
+        other_camera->set_projection_mode(Salix::ProjectionMode::Perspective);
+        other_camera->set_field_of_view(72.0f);
+        // Activation is runtime state, not a second persisted selection.
+        other_camera->activate();
+
+        REQUIRE(source.save_to_file(path.string()));
+        Salix::InitContext context{};
+        auto loaded = Salix::Realm::load_from_file(path.string(), context);
+        REQUIRE(loaded);
+        CHECK(loaded->get_main_camera_entity_id() == entity_id);
+        auto* owner = loaded->get_entity_by_id(entity_id);
+        REQUIRE(owner);
+        auto* restored = owner->get_element<Salix::Camera>();
+        REQUIRE(restored);
+        CHECK(restored->get_id() == camera_id);
+        CHECK(restored->get_name() == "AuthoredView");
+        CHECK(restored->get_owner() == owner);
+        CHECK(restored->get_transform() == owner->get_transform());
+        CHECK(restored->get_projection_mode() == Salix::ProjectionMode::Orthographic);
+        CHECK(restored->get_orthographic_size() == doctest::Approx(7.2f));
+        CHECK(restored->get_field_of_view() == doctest::Approx(60.0f));
+        CHECK(restored->get_near_clip() == doctest::Approx(0.25f));
+        CHECK(restored->get_far_clip() == doctest::Approx(150.0f));
+        CHECK(restored->get_transform()->get_position().x == doctest::Approx(6.4f));
+        CHECK(restored->get_transform()->get_position().y == doctest::Approx(3.6f));
+        CHECK(restored->get_transform()->get_position().z == doctest::Approx(10.0f));
+        CHECK(restored->get_is_active());
+        CHECK(loaded->get_active_camera() == restored);
+
+        // Projection is recomputed for the supplied viewport, not loaded
+        // from the source camera's cached matrix or last viewport size.
+        restored->set_viewport_size(1280,720);
+        const auto projection = restored->get_projection_matrix();
+        CHECK(projection[0][0] == doctest::Approx(2.0f/12.8f));
+        CHECK(projection[1][1] == doctest::Approx(2.0f/7.2f));
+        auto* second_owner = loaded->get_entity_by_name("SecondCamera");
+        REQUIRE(second_owner);
+        auto* second_restored = second_owner->get_element<Salix::Camera>();
+        REQUIRE(second_restored);
+        CHECK(second_restored->get_projection_mode() == Salix::ProjectionMode::Perspective);
+        CHECK(second_restored->get_field_of_view() == doctest::Approx(72.0f));
+        CHECK_FALSE(second_restored->get_is_active());
+    }
+
+    TEST_CASE("saved camera without main selection remains inactive after load") {
+        Batch7047RealmFile file("CRI073dUnselected");
+        const auto path = file.root / "unselected.realm";
+        Salix::Realm source("Unselected", path.string());
+        auto* entity = source.create_entity("Camera");
+        REQUIRE(entity);
+        auto* camera = entity->add_element<Salix::Camera>();
+        REQUIRE(camera);
+        camera->activate();
+        REQUIRE(source.save_to_file(path.string()));
+        auto loaded = Salix::Realm::load_from_file(path.string(), Salix::InitContext{});
+        REQUIRE(loaded);
+        auto* owner = loaded->get_entity_by_name("Camera");
+        REQUIRE(owner);
+        auto* restored = owner->get_element<Salix::Camera>();
+        REQUIRE(restored);
+        CHECK_FALSE(restored->get_is_active());
+        CHECK_FALSE(loaded->get_main_camera_entity_id().is_valid());
+        CHECK(loaded->get_active_camera() == nullptr);
+    }
+
+    TEST_CASE("camera-free Realm with unresolved saved selection preserves metadata") {
+        Batch7047RealmFile file("CRI073dUnresolved");
+        const auto path = file.root / "unresolved.realm";
+        Salix::Realm source("Unresolved", path.string());
+        const auto id = Salix::SimpleGuid::from_value(73040001ULL);
+        source.set_main_camera_entity(id);
+        REQUIRE(source.save_to_file(path.string()));
+        auto loaded = Salix::Realm::load_from_file(path.string(), Salix::InitContext{});
+        REQUIRE(loaded);
+        CHECK(loaded->get_main_camera_entity_id() == id);
+        CHECK(loaded->get_active_camera() == nullptr);
+        CHECK(loaded->get_entities().empty());
+    }
+
+    TEST_CASE("invalid saved camera projection mode rejects Realm deserialization") {
+        Batch7047RealmFile file("CRI073dInvalidMode");
+        const auto path = file.root / "invalid.realm";
+        Salix::Realm source("InvalidCamera", path.string());
+        auto* entity = source.create_entity("Camera");
+        REQUIRE(entity);
+        auto* camera = entity->add_element<Salix::Camera>();
+        REQUIRE(camera);
+        camera->set_projection_mode(static_cast<Salix::ProjectionMode>(99));
+        REQUIRE(source.save_to_file(path.string()));
+        CHECK(Salix::Realm::load_from_file(path.string(), Salix::InitContext{}) == nullptr);
+    }
+}
