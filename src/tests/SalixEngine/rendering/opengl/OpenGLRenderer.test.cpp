@@ -549,3 +549,149 @@ TEST_SUITE("CRI072c") {
         use_program(static_cast<GLuint>(original_program));
     }
 }
+
+namespace {
+    // Match CRI072b's 8x8 quadrant texture and centered planar projection.
+    // A single-sample offscreen target avoids OS drawable/DPI/MSAA variability.
+    struct CRI072dGLSpriteFixture {
+        MockICamera camera;
+        Batch7778NativeGLRenderer run;
+        Batch7878ImageFile file;
+        std::unique_ptr<Salix::ITexture> texture;
+        uint32_t target = 0;
+        PFNGLREADPIXELSPROC read_pixels = nullptr;
+        PFNGLCLEARCOLORPROC clear_color = nullptr;
+        PFNGLCLEARPROC clear_buffers = nullptr;
+        static constexpr int width = 96, height = 64;
+        static constexpr int cx = width/2, cy = height/2;
+
+        CRI072dGLSpriteFixture() {
+            REQUIRE(run.ready);
+            static std::atomic<unsigned> seq{0};
+            file.path = std::filesystem::temp_directory_path() /
+                ("cri072d_quadrants_" + std::to_string(++seq) + ".ppm");
+            // Write a complete isolated test image before loading.
+            {
+                std::ofstream out(file.path, std::ios::binary | std::ios::trunc);
+                REQUIRE(out.is_open());
+                out << "P6\n8 8\n255\n";
+                const unsigned char colors[4][3] = {
+                    {255,0,0}, {0,255,0}, {0,0,255}, {255,255,255}
+                };
+                for (int y=0; y<8; ++y)
+                    for (int x=0; x<8; ++x)
+                        out.write(reinterpret_cast<const char*>(colors[(y>=4?2:0)+(x>=4?1:0)]),3);
+                out.flush();
+                REQUIRE(out.good());
+            }
+            texture.reset(run.renderer.load_texture(file.path.string().c_str()));
+            REQUIRE(texture != nullptr);
+            REQUIRE(texture->get_width() == 8);
+            REQUIRE(texture->get_height() == 8);
+            read_pixels = reinterpret_cast<PFNGLREADPIXELSPROC>(SDL_GL_GetProcAddress("glReadPixels"));
+            clear_color = reinterpret_cast<PFNGLCLEARCOLORPROC>(SDL_GL_GetProcAddress("glClearColor"));
+            clear_buffers = reinterpret_cast<PFNGLCLEARPROC>(SDL_GL_GetProcAddress("glClear"));
+            REQUIRE(read_pixels != nullptr);
+            REQUIRE(clear_color != nullptr);
+            REQUIRE(clear_buffers != nullptr);
+
+            run.renderer.begin_frame();
+            run.renderer.set_pixels_per_unit(10.0f);
+            glm::mat4 projection(1.0f);
+            projection[0][0] = 20.0f/width;
+            projection[1][1] = 20.0f/height;
+            camera.set_mock_projection_matrix(projection);
+            run.renderer.set_active_camera(&camera);
+            target = run.renderer.create_framebuffer(width,height);
+            REQUIRE(target != 0u);
+            run.renderer.begin_render_pass(target);
+            run.renderer.set_viewport(0,0,width,height);
+            clear_color(0,0,0,1);
+            clear_buffers(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        }
+        ~CRI072dGLSpriteFixture() {
+            if (target) {
+                run.renderer.end_render_pass();
+                run.renderer.delete_framebuffer(target);
+            }
+            run.renderer.set_active_camera(nullptr);
+        }
+        void pixel(int x,int y,int r,int g,int b,int tolerance=1) {
+            unsigned char rgba[4]{};
+            // Report pixels in top-left coordinates, as in the SDL tests.
+            read_pixels(x,height-1-y,1,1,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
+            CHECK(std::abs(static_cast<int>(rgba[0])-r)<=tolerance);
+            CHECK(std::abs(static_cast<int>(rgba[1])-g)<=tolerance);
+            CHECK(std::abs(static_cast<int>(rgba[2])-b)<=tolerance);
+        }
+        void draw(const Salix::Transform& transform,
+                  Salix::SpriteFlip flip=Salix::SpriteFlip::None,
+                  const Salix::Color& tint=Salix::Color{}) {
+            run.renderer.draw_sprite(texture.get(),&transform,tint,flip);
+        }
+    };
+}
+
+TEST_SUITE("CRI072d") {
+    TEST_CASE("OpenGL transform sprite matches planar SDL pixel expectations") {
+        CRI072dGLSpriteFixture f;
+        Salix::Transform tr;
+        tr.set_position(1.0f,1.0f,0.0f);
+        tr.set_scale(2.0f,2.0f,1.0f);
+        const int x=f.cx+10,y=f.cy-10;
+        SUBCASE("normal") {
+            f.draw(tr);
+            f.pixel(x-4,y-4,255,0,0); f.pixel(x+4,y-4,0,255,0);
+            f.pixel(x-4,y+4,0,0,255); f.pixel(x+4,y+4,255,255,255);
+        }
+        SUBCASE("horizontal flip") {
+            f.draw(tr,Salix::SpriteFlip::Horizontal);
+            f.pixel(x-4,y-4,0,255,0); f.pixel(x+4,y-4,255,0,0);
+        }
+        SUBCASE("vertical flip") {
+            f.draw(tr,Salix::SpriteFlip::Vertical);
+            f.pixel(x-4,y-4,0,0,255); f.pixel(x+4,y-4,255,255,255);
+        }
+        SUBCASE("both flips") {
+            f.draw(tr,Salix::SpriteFlip::Both);
+            f.pixel(x-4,y-4,255,255,255); f.pixel(x+4,y+4,255,0,0);
+        }
+        SUBCASE("positive Z rotation is counterclockwise") {
+            tr.set_rotation(0.0f,0.0f,90.0f);
+            f.draw(tr);
+            f.pixel(x-4,y+4,255,0,0); f.pixel(x-4,y-4,0,255,0);
+        }
+        SUBCASE("tint and alpha") {
+            f.draw(tr,Salix::SpriteFlip::None,Salix::Color{1.0f,0.0f,1.0f,0.5f});
+            f.pixel(x+4,y+4,128,0,128,2);
+        }
+        f.pixel(x-10,y,0,0,0);
+    }
+
+    TEST_CASE("OpenGL matrix sprite draws equivalent resolved planar geometry") {
+        CRI072dGLSpriteFixture f;
+        glm::mat4 model(1.0f);
+        model[0][0]=1.6f;
+        model[1][1]=1.6f;
+        model[3]=glm::vec4(-1.0f,0.0f,0.0f,1.0f);
+        f.run.renderer.draw_sprite(f.texture.get(),model,Salix::Color{});
+        f.pixel(f.cx-14,f.cy-4,255,0,0);
+        f.pixel(f.cx-6,f.cy-4,0,255,0);
+        f.pixel(f.cx-14,f.cy+4,0,0,255);
+        f.pixel(f.cx-6,f.cy+4,255,255,255);
+        f.pixel(f.cx-20,f.cy,0,0,0);
+    }
+
+    TEST_CASE("OpenGL transform sprite preserves planar parent translation") {
+        CRI072dGLSpriteFixture f;
+        Salix::Transform parent,child;
+        child.set_parent(&parent);
+        child.set_position(0.0f,0.0f,0.0f);
+        child.set_scale(2.0f,2.0f,1.0f);
+        parent.set_position(-1.0f,0.0f,0.0f);
+        f.draw(child);
+        f.pixel(f.cx-14,f.cy-4,255,0,0);
+        f.pixel(f.cx-6,f.cy-4,0,255,0);
+        f.pixel(f.cx-20,f.cy,0,0,0);
+    }
+}

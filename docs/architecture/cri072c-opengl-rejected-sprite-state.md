@@ -28,3 +28,13 @@ localized guard-order change. Keep ISDLRendererAccess provisional.
 Next reconcile common sprite placement and screen/world projection,
 then validate shared submission and Ghost Test. No audit closure,
 merge or tag changes.
+
+## Native acceptance
+
+ERIDU fast-forward to 57e52329 (HEAD test, origin/test), configure and
+Debug SalixEngine_tests build successful. CRI072c plus
+*OpenGLRendererBatch* and *OpenGLTextureBatch*: 115/115 cases,
+265/265 assertions, 8327 intentionally filtered, doctest SUCCESS.
+The two rejected sprite overloads preserve both tested initial depth
+masks and program zero. Deliberate shader/texture failure-path
+diagnostics do not constitute new failures. No coverage rerun.
