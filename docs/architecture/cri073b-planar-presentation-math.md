@@ -64,3 +64,12 @@ pivot/offset and stable ordering remain tracked. Keep Editor navigation
 and existing authored Realms safe. No new interfaces or project setting
 schema approved by this batch. ISDLRendererAccess remains provisional;
 SGS-ARCH-003 remains in remediation, all other audit findings queued.
+
+## Native acceptance
+
+ERIDU console and separate configure log, 3 December 2026:
+fast-forward to 4294ccf2 (HEAD test, origin/test), configure exit 0,
+Windows x64 Debug build successful, PlanarPresentation.test.cpp
+compiled. CRI073a and CRI073b: 16/16 cases, 345/345 assertions,
+zero failures, 8445 intentionally filtered, doctest SUCCESS.
+MSB8028 persists. No fresh pixel test or coverage measurement.

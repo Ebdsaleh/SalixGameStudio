@@ -1,6 +1,9 @@
 // Salix/management/RealmManager.cpp
 #include <Salix/management/RealmManager.h>
 #include <Salix/ecs/Realm.h>
+#include <Salix/ecs/Entity.h>
+#include <Salix/ecs/Camera.h>
+#include <Salix/rendering/IRenderer3D.h>
 #include <Salix/core/InitContext.h>
 #include <filesystem>
 #include <iostream>
@@ -33,9 +36,39 @@ namespace Salix {
     }
 
     void RealmManager::render(IRenderer* renderer) {
-        if (pimpl->active_realm) {
-            pimpl->active_realm->render(renderer);
+        Realm* realm = pimpl->active_realm;
+        if (!realm) return;
+
+        auto* spatial = dynamic_cast<IRenderer3D*>(renderer);
+        const auto selected_id = realm->get_main_camera_entity_id();
+        if (!spatial || !selected_id.is_valid()) {
+            // Preserve the existing common-renderer and camera-free paths
+            // until the shared planar/fallback view policy is integrated.
+            realm->render(renderer);
+            return;
         }
+
+        // Resolve the selected entity for this pass, not a cached raw
+        // camera pointer that could outlive an entity or a Realm.
+        auto* entity = realm->get_entity_by_id(selected_id);
+        auto* camera = entity && !entity->is_purged()
+            ? entity->get_element<Camera>() : nullptr;
+        if (!camera) {
+            // An explicit but unresolved camera must not render through
+            // an unrelated camera. Readiness diagnostics follow separately.
+            return;
+        }
+
+        // Borrow the selected live camera for this synchronous pass only.
+        // Restore the caller's camera before returning or unwinding.
+        // Render callbacks must not destroy the participating Realm/cameras.
+        struct CameraScope {
+            IRenderer3D& renderer;
+            ICamera* previous;
+            ~CameraScope() { renderer.set_active_camera(previous); }
+        } scope{*spatial, spatial->get_active_camera()};
+        spatial->set_active_camera(camera);
+        realm->render(renderer);
     }
 
     bool RealmManager::load_realm(const std::string& path) {
