@@ -6,6 +6,8 @@
 #include <imgui/imgui.h>
 #include <iostream>
 #include <SDL.h>
+#include <algorithm>
+#include <cmath>
 
 
 namespace Salix {
@@ -21,6 +23,9 @@ namespace Salix {
         SDL_Window* sdl_window = nullptr;
         SDL_GLContext sdl_gl_context = nullptr;
         Color clear_color = Color::from_rgba_int(15, 20, 40, 255);
+        float pixels_per_unit = 100.0f;
+        bool reported_nonplanar_sprite = false;
+        bool reported_geometry_failure = false;
     };
 
     SDLRenderer::SDLRenderer() : pimpl(std::make_unique<Pimpl>()) {}
@@ -140,13 +145,85 @@ namespace Salix {
         SDL_Rect destination = { dest_rect.x, dest_rect.y, dest_rect.w, dest_rect.h };
         SDL_RenderCopy(pimpl->sdl_renderer, raw_texture, nullptr, &destination);
     }
-    // NULLIFIED NOW USING OpenGL and others.
+    void SDLRenderer::set_pixels_per_unit(float ppu) {
+        // Invalid density cannot define a meaningful world-to-pixel conversion.
+        if (std::isfinite(ppu) && ppu > 0.0f) {
+            pimpl->pixels_per_unit = ppu;
+        }
+    }
+
+    float SDLRenderer::get_pixels_per_unit() const {
+        return pimpl->pixels_per_unit;
+    }
+
     void SDLRenderer::draw_sprite(ITexture* texture, const Transform* transform, const Color& color, SpriteFlip flip) {
-        (void)texture;
-        (void)transform;
-        (void)color; 
-        (void)(flip);
-        return;
+        if (!pimpl->sdl_renderer || !texture || !transform) return;
+        auto* sdl_texture = dynamic_cast<SDLTexture*>(texture);
+        if (!sdl_texture) return;
+        SDL_Texture* raw = sdl_texture->get_raw_texture();
+        if (!raw || texture->get_width() <= 0 || texture->get_height() <= 0) return;
+        if (!std::isfinite(color.r) || !std::isfinite(color.g) ||
+            !std::isfinite(color.b) || !std::isfinite(color.a)) return;
+
+        // Initial planar view: centered origin, +Y up, one logical pixel per
+        // asset pixel at unit scale. A game camera/presentation policy follows
+        // separately; this is not a perspective projection.
+        SDL_Rect viewport{};
+        SDL_RenderGetViewport(pimpl->sdl_renderer, &viewport);
+        if (viewport.w <= 0 || viewport.h <= 0) return;
+        const float ppu = pimpl->pixels_per_unit;
+        const glm::mat4 model = transform->get_model_matrix();
+        for (int column = 0; column < 4; ++column) {
+            for (int row = 0; row < 4; ++row) {
+                if (!std::isfinite(model[column][row])) return;
+            }
+        }
+        // Only XY-plane affine sprites are supported by this backend.
+        // Constant Z translation does not affect their 2D placement.
+        if (std::abs(model[0].z) > 1.0e-5f || std::abs(model[1].z) > 1.0e-5f) {
+            if (!pimpl->reported_nonplanar_sprite) {
+                std::cerr << "SDLRenderer: nonplanar sprite requires spatial rendering.\n";
+                pimpl->reported_nonplanar_sprite = true;
+            }
+            return;
+        }
+        const float half_w = 0.5f * static_cast<float>(texture->get_width()) / ppu;
+        const float half_h = 0.5f * static_cast<float>(texture->get_height()) / ppu;
+        const glm::vec2 corners[4] = {
+            {-half_w, half_h}, {half_w, half_h},
+            {half_w, -half_h}, {-half_w, -half_h}
+        };
+        const SDL_FPoint uv[4] = {{0,0}, {1,0}, {1,1}, {0,1}};
+        const auto channel = [](float v) {
+            return static_cast<Uint8>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f));
+        };
+        const SDL_Color tint{channel(color.r), channel(color.g), channel(color.b), channel(color.a)};
+        SDL_Vertex vertices[4]{};
+        for (int i = 0; i < 4; ++i) {
+            const glm::vec4 world = model * glm::vec4(corners[i], 0.0f, 1.0f);
+            const float x = 0.5f * viewport.w + world.x * ppu;
+            const float y = 0.5f * viewport.h - world.y * ppu;
+            if (!std::isfinite(x) || !std::isfinite(y)) return;
+            vertices[i].position = {x, y};
+            vertices[i].color = tint;
+            vertices[i].tex_coord = uv[i];
+            if (flip == SpriteFlip::Horizontal || flip == SpriteFlip::Both)
+                vertices[i].tex_coord.x = 1.0f - uv[i].x;
+            if (flip == SpriteFlip::Vertical || flip == SpriteFlip::Both)
+                vertices[i].tex_coord.y = 1.0f - uv[i].y;
+        }
+        // SDL geometry uses per-vertex modulation. Preserve the texture's
+        // blend mode so a sprite draw does not alter later texture draws.
+        SDL_BlendMode previous_blend;
+        if (SDL_GetTextureBlendMode(raw, &previous_blend) != 0) return;
+        if (SDL_SetTextureBlendMode(raw, SDL_BLENDMODE_BLEND) != 0) return;
+        const int indices[6] = {0, 1, 2, 0, 2, 3};
+        const int result = SDL_RenderGeometry(pimpl->sdl_renderer, raw, vertices, 4, indices, 6);
+        SDL_SetTextureBlendMode(raw, previous_blend);
+        if (result != 0 && !pimpl->reported_geometry_failure) {
+            std::cerr << "SDLRenderer: sprite geometry draw failed: " << SDL_GetError() << '\n';
+            pimpl->reported_geometry_failure = true;
+        }
     }
           
 

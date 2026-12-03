@@ -15,6 +15,7 @@
 #include <string>
 #include <filesystem>
 #include <atomic>
+#include <limits>
 
 TEST_SUITE("Salix::rendering::IRendererBatch1347") {
     TEST_CASE("renderer interface initialization captures requested window configuration") {
@@ -283,9 +284,9 @@ TEST_SUITE("Salix::rendering::IRendererBatch7578") {
         MockTargetRenderer r; Salix::IRenderTargetProvider* targets = &r;
         targets->end_render_pass(); CHECK(r.end_render_pass_calls == 1);
     }
-    TEST_CASE("batch7578 SDL concrete pixels per unit remains fixed one") {
+    TEST_CASE("batch7578 SDL pixels per unit is configurable before backend initialization") {
         Batch7578SDLRendererProbe run; REQUIRE(run.renderer() != nullptr);
-        run.renderer()->set_pixels_per_unit(75.78f); CHECK(run.renderer()->get_pixels_per_unit() == doctest::Approx(1.0f));
+        run.renderer()->set_pixels_per_unit(75.78f); CHECK(run.renderer()->get_pixels_per_unit() == doctest::Approx(75.78f));
     }
     TEST_CASE("batch7578 offscreen capability does not require spatial renderer") {
         MockTargetRenderer r; Salix::IRenderer* common = &r;
@@ -360,7 +361,7 @@ TEST_SUITE("Salix::rendering::IRendererBatch7678") {
         Batch7678NativeSDLRenderer run; REQUIRE(run.initialized);
         CHECK_NOTHROW(run.renderer()->draw_texture(nullptr, Salix::Rect{0,0,32,32}));
     }
-    TEST_CASE("batch7678 native SDL renderer sprite stub remains safe") {
+    TEST_CASE("batch7678 native SDL renderer null sprite remains safe") {
         Batch7678NativeSDLRenderer run; REQUIRE(run.initialized);
         Salix::Transform transform;
         CHECK_NOTHROW(run.renderer()->draw_sprite(nullptr, &transform, Salix::Color{}, Salix::SpriteFlip::Both));
@@ -378,10 +379,10 @@ TEST_SUITE("Salix::rendering::IRendererBatch7678") {
         CHECK(dynamic_cast<Salix::IRenderTargetProvider*>(run.renderer()) == nullptr);
         CHECK(dynamic_cast<Salix::IRenderer3D*>(run.renderer()) == nullptr);
     }
-    TEST_CASE("batch7678 native SDL renderer fixed pixels per unit survives setter") {
+    TEST_CASE("batch7678 native SDL renderer pixel density roundtrips") {
         Batch7678NativeSDLRenderer run; REQUIRE(run.initialized);
         run.renderer()->set_pixels_per_unit(76.78f);
-        CHECK(run.renderer()->get_pixels_per_unit() == doctest::Approx(1.0f));
+        CHECK(run.renderer()->get_pixels_per_unit() == doctest::Approx(76.78f));
     }
 }
 
@@ -510,5 +511,134 @@ TEST_SUITE("CRI072a") {
         CHECK(outside[0] == 0);
         CHECK(outside[1] == 0);
         CHECK(outside[2] == 0);
+    }
+}
+
+namespace {
+    std::filesystem::path cri072b_quadrant_bmp() {
+        auto path = batch7778_make_sdl_bmp(8,8);
+        if (path.empty()) return {};
+        SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0,8,8,32,SDL_PIXELFORMAT_RGBA32);
+        if (!surface) { std::filesystem::remove(path); return {}; }
+        const SDL_Rect rects[4] = {{0,0,4,4},{4,0,4,4},{0,4,4,4},{4,4,4,4}};
+        const SDL_Color colors[4] = {{255,0,0,255},{0,255,0,255},{0,0,255,255},{255,255,255,255}};
+        bool ok = true;
+        for (int i=0; i<4; ++i)
+            ok = SDL_FillRect(surface, &rects[i],
+                SDL_MapRGBA(surface->format, colors[i].r, colors[i].g, colors[i].b, 255)) == 0 && ok;
+        ok = ok && SDL_SaveBMP(surface,path.string().c_str()) == 0;
+        SDL_FreeSurface(surface);
+        if (!ok) { std::filesystem::remove(path); return {}; }
+        return path;
+    }
+
+    struct CRI072bSpriteFixture {
+        Batch7678NativeSDLRenderer run;
+        Batch7778TempFile file{};
+        std::unique_ptr<Salix::ITexture> texture;
+        SDL_Renderer* native = nullptr;
+        int cx = 0, cy = 0;
+        CRI072bSpriteFixture() {
+            REQUIRE(run.initialized);
+            auto* access = dynamic_cast<Salix::ISDLRendererAccess*>(run.renderer());
+            REQUIRE(access);
+            native = access->get_sdl_renderer();
+            REQUIRE(native);
+            REQUIRE(SDL_RenderSetLogicalSize(native,0,0) == 0);
+            REQUIRE(SDL_RenderSetViewport(native,nullptr) == 0);
+            REQUIRE(SDL_RenderSetScale(native,1.0f,1.0f) == 0);
+            int w=0,h=0;
+            REQUIRE(SDL_GetRendererOutputSize(native,&w,&h) == 0);
+            REQUIRE(w>=64); REQUIRE(h>=48);
+            cx=w/2; cy=h/2;
+            file.path=cri072b_quadrant_bmp();
+            REQUIRE(!file.path.empty());
+            texture.reset(run.renderer()->load_texture(file.path.string().c_str()));
+            REQUIRE(texture);
+            run.renderer()->set_pixels_per_unit(10.0f);
+            run.renderer()->clear();
+        }
+        void pixel(int x,int y,int r,int g,int b,int tolerance=0) {
+            Uint8 rgba[4]{};
+            SDL_Rect sample{x,y,1,1};
+            REQUIRE(SDL_RenderReadPixels(native,&sample,SDL_PIXELFORMAT_RGBA32,rgba,4)==0);
+            CHECK(std::abs(static_cast<int>(rgba[0])-r)<=tolerance);
+            CHECK(std::abs(static_cast<int>(rgba[1])-g)<=tolerance);
+            CHECK(std::abs(static_cast<int>(rgba[2])-b)<=tolerance);
+        }
+        void draw(const Salix::Transform& tr, Salix::SpriteFlip flip=Salix::SpriteFlip::None,
+                  const Salix::Color& tint=Salix::Color{}) {
+            run.renderer()->draw_sprite(texture.get(),&tr,tint,flip);
+        }
+    };
+}
+
+TEST_SUITE("CRI072b") {
+    TEST_CASE("SDL sprite pixel density defaults to 100 and rejects invalid values") {
+        Salix::SDLRenderer renderer;
+        CHECK(renderer.get_pixels_per_unit()==doctest::Approx(100.0f));
+        renderer.set_pixels_per_unit(10.0f);
+        CHECK(renderer.get_pixels_per_unit()==doctest::Approx(10.0f));
+        for (float value : {0.0f,-1.0f,std::numeric_limits<float>::infinity(),
+                             std::numeric_limits<float>::quiet_NaN()}) {
+            renderer.set_pixels_per_unit(value);
+            CHECK(renderer.get_pixels_per_unit()==doctest::Approx(10.0f));
+        }
+    }
+
+    TEST_CASE("SDL planar sprite draws scaled and translated pixels with correct orientation") {
+        CRI072bSpriteFixture f;
+        Salix::Transform tr;
+        tr.set_position(1.0f,1.0f,0.0f);
+        tr.set_scale(2.0f,2.0f,1.0f);
+        const int x=f.cx+10, y=f.cy-10;
+        SUBCASE("normal") {
+            f.draw(tr);
+            f.pixel(x-4,y-4,255,0,0); f.pixel(x+4,y-4,0,255,0);
+            f.pixel(x-4,y+4,0,0,255); f.pixel(x+4,y+4,255,255,255);
+        }
+        SUBCASE("horizontal flip") {
+            f.draw(tr,Salix::SpriteFlip::Horizontal);
+            f.pixel(x-4,y-4,0,255,0); f.pixel(x+4,y-4,255,0,0);
+        }
+        SUBCASE("vertical flip") {
+            f.draw(tr,Salix::SpriteFlip::Vertical);
+            f.pixel(x-4,y-4,0,0,255); f.pixel(x+4,y-4,255,255,255);
+        }
+        SUBCASE("both flips") {
+            f.draw(tr,Salix::SpriteFlip::Both);
+            f.pixel(x-4,y-4,255,255,255); f.pixel(x+4,y+4,255,0,0);
+        }
+        SUBCASE("positive Z rotation is counterclockwise") {
+            tr.set_rotation(0.0f,0.0f,90.0f);
+            f.draw(tr);
+            f.pixel(x-4,y+4,255,0,0); f.pixel(x-4,y-4,0,255,0);
+        }
+        SUBCASE("vertex tint and alpha blend") {
+            f.draw(tr,Salix::SpriteFlip::None,Salix::Color{1.0f,0.0f,1.0f,0.5f});
+            f.pixel(x+4,y+4,128,0,128,2);
+        }
+        f.pixel(x-10,y,0,0,0);
+    }
+
+    TEST_CASE("SDL sprite applies a planar parent transform and rejects invalid input") {
+        CRI072bSpriteFixture f;
+        Salix::Transform parent, child;
+        child.set_parent(&parent);
+        child.set_position(0.0f,0.0f,0.0f);
+        child.set_scale(2.0f,2.0f,1.0f);
+        parent.set_position(-1.0f,0.0f,0.0f);
+        MockITexture foreign;
+        f.run.renderer()->draw_sprite(&foreign,&child,Salix::Color{},Salix::SpriteFlip::None);
+        f.run.renderer()->draw_sprite(f.texture.get(),nullptr,Salix::Color{},Salix::SpriteFlip::None);
+        f.pixel(f.cx-14,f.cy-4,0,0,0);
+        f.draw(child);
+        f.pixel(f.cx-14,f.cy-4,255,0,0);
+        f.pixel(f.cx-6,f.cy-4,0,255,0);
+        f.run.renderer()->clear();
+        child.set_rotation(90.0f,0.0f,0.0f);
+        f.draw(child);
+        f.pixel(f.cx-14,f.cy-4,0,0,0);
+        f.pixel(f.cx-6,f.cy+4,0,0,0);
     }
 }

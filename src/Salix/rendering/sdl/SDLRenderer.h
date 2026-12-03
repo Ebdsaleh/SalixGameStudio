@@ -40,8 +40,8 @@ namespace Salix{
 
 
             void set_viewport(int x, int y, int width, int height) override { x, y, width, height = 0; return;}
-            void set_pixels_per_unit(float ppu) override {(void) ppu;}
-            float get_pixels_per_unit() const override { return 1.0f;}
+            void set_pixels_per_unit(float ppu) override;
+            float get_pixels_per_unit() const override;
             // Delcare Texture loading.
             ITexture* load_texture(const char* file_path) override;
 

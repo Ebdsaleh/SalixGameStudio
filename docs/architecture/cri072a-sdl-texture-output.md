@@ -38,3 +38,13 @@ git pull --ff-only && git log -1 --oneline && salix set-test Engine && salix con
 ```
 Native validation pending. No full baseline, Editor or Game regression
 required for this localized SDL draw_texture change. No merge or tag.
+
+## Native acceptance
+
+ERIDU console at fdd8fdb8 (HEAD test, origin/test), fast-forward,
+configure and Debug SalixEngine_tests build successful. CRI072a plus
+*IRendererBatch*: 64/64 cases, 209/209 assertions, 8374 intentionally
+filtered out, doctest SUCCESS. The foreign-texture rejection,
+inside RGB (40,80,120) and outside/background black pixel checks
+passed. This is actual SDL backbuffer evidence for draw_texture,
+not yet sprite or cross-backend parity.
