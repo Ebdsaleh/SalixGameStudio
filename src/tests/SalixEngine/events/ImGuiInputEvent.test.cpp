@@ -264,7 +264,7 @@ struct Batch7678ImGuiEventBackend {
     SDL_Window* raw_window = nullptr;
     SDL_Renderer* raw_renderer = nullptr;
     MockIWindow window;
-    MockIRenderer renderer;
+    MockSDLRenderer renderer;
     MockIEventPoller poller;
     Salix::ApplicationConfig config;
     Salix::SDLImGui gui;
@@ -281,7 +281,7 @@ struct Batch7678ImGuiEventBackend {
         raw_renderer = SDL_CreateRenderer(raw_window, -1, SDL_RENDERER_SOFTWARE);
         if (!raw_renderer) return;
         window.native_handle = raw_window;
-        renderer.native_handle = raw_renderer;
+        renderer.native_renderer = raw_renderer;
         config.renderer_type = Salix::RendererType::SDL;
         gui.set_app_config(&config);
         ready = gui.initialize(&window, &renderer, nullptr, nullptr, nullptr);

@@ -52,3 +52,39 @@ and native access consumers changed. No full baseline rerun. Native
 pending. Next restore actual SDL sprite behavior and shared semantics;
 remaining GUI texture/resource representation and render-target lifetime
 work tracked; do not close audit finding until verified independently.
+
+## CRI071h repair checkpoint (3 December 2026)
+
+ERIDU fast-forwarded to f64abbbc; configuration and SalixEngine.dll
+link succeeded, but SalixEngine_tests failed to compile:
+ImGuiInputEvent.test.cpp:284 C2039, native_handle is not a member of
+MockIRenderer. The Batch7678ImGuiEventBackend fixture was missed during
+native access migration. Use the already-existing MockSDLRenderer
+and its typed native_renderer field, preserving the real SDL software
+renderer, event polling, test assertions and resource lifetime.
+
+The screenshot shows a Windows entry-point error for the old virtual
+SDLRenderer::get_sdl_window symbol. The failed build left an older
+test executable alongside a newly linked Engine DLL; an ABI mismatch
+is the likely explanation, not a proven separate runtime defect.
+Do not execute the old binary. Rebuild successfully before running
+the selected suites; if a symbol failure persists after rebuild,
+investigate intermediate/build output consistency (MSB8028).
+
+Owner reaffirmed IRenderer (common 2D) and IRenderer3D (generic spatial
+extension) as the intended renderer hierarchy. ISDLRendererAccess was
+introduced without explicit design approval; it remains provisional.
+It is an SDL integration-only borrowed-handle interface, not another
+renderer tier. Its benefit is typed access for SDL GUI/font code and
+software-renderer fixtures without unsafe common void* casts or test
+hooks in production SDLRenderer. A direct concrete SDLRenderer route
+with native fixtures is an alternative. Retain current implementation
+only for this build repair; no further interface expansion or decision
+to make the interface permanent is implied. Discuss with owner before
+further architecture changes.
+
+This repair changes only the missed fixture and this record. No new
+production change, test assertions removed, new audit finding closed,
+main change, or coverage run. Native acceptance remains pending.
+Include *ImGuiInputEventBatch* in the focused Engine selection; only
+run the additional SDL native handle tests after a successful build.
