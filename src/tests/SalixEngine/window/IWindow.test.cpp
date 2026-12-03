@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <SDL.h>
 #include <Salix/rendering/opengl/OpenGLRenderer.h>
+#include <Salix/rendering/sdl/SDLRenderer.h>
 #include <Salix/window/IWindow.h>
 #include <Tests/SalixEngine/mocking/window/MockIWindow.h>
 #include <memory>
@@ -354,7 +355,8 @@ TEST_SUITE("Salix::window::IWindowBatch7678") {
         Batch7678NativeWindow run; REQUIRE(run.initialized); REQUIRE(run.window() != nullptr);
         auto* native_window = static_cast<SDL_Window*>(run.window()->get_native_handle());
         REQUIRE(native_window != nullptr);
-        CHECK(run.engine.get_renderer()->get_sdl_window() == native_window);
+        auto* sdl = dynamic_cast<Salix::SDLRenderer*>(run.engine.get_renderer()); REQUIRE(sdl);
+        CHECK(sdl->get_sdl_window() == native_window);
     }
     TEST_CASE("batch7678 native SDL window survives small positive resize") {
         Batch7678NativeWindow run; REQUIRE(run.initialized); REQUIRE(run.window() != nullptr);

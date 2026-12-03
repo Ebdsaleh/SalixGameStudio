@@ -38,7 +38,7 @@ namespace Salix {
         void clear_depth_buffer() override;
         void clear() override;
         IWindow* get_window() override;
-        void* get_native_handle() override;
+        void* get_native_handle(); // Legacy concrete accessor.
 
         // --- Frame Buffering ---
         uint32_t create_framebuffer(int width, int height) override;
@@ -53,10 +53,11 @@ namespace Salix {
         void end_render_pass() override;
 
         // --- Native Renderer Specific handles ---
-        SDL_GLContext get_sdl_gl_context() const override;
-        SDL_Window* get_sdl_window() const override;
+        SDL_GLContext get_sdl_gl_context() const;
+        SDL_Window* get_sdl_window() const;
 
-        virtual OpenGLRenderer* as_opengl_renderer() override { return this; }
+        // Temporary concrete diagnostic route, no longer part of IRenderer.
+        virtual OpenGLRenderer* as_opengl_renderer() { return this; }
 
         void purge_texture(ITexture* texture);
         ITexture* load_texture(const char* file_path) override;

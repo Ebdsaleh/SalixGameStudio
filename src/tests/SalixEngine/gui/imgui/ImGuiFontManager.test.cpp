@@ -867,7 +867,7 @@ TEST_SUITE("Salix::gui::ImGuiFontManagerBatch6947") {
     TEST_CASE("batch6947 SDL initialization rejects null native renderer handle") {
         Salix::ApplicationConfig config;
         config.renderer_type = Salix::RendererType::SDL;
-        MockIRenderer renderer;
+        MockSDLRenderer renderer;
         MockIGui gui;
         gui.set_app_config(&config);
         gui.initialize(nullptr, &renderer, nullptr, nullptr, nullptr);
@@ -878,8 +878,8 @@ TEST_SUITE("Salix::gui::ImGuiFontManagerBatch6947") {
     TEST_CASE("batch6947 SDL initialization accepts opaque nonnull native handle without using backend") {
         Salix::ApplicationConfig config;
         config.renderer_type = Salix::RendererType::SDL;
-        MockIRenderer renderer;
-        renderer.native_handle = reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x6947));
+        MockSDLRenderer renderer;
+        renderer.native_renderer = reinterpret_cast<SDL_Renderer*>(static_cast<std::uintptr_t>(0x6947));
         MockIGui gui;
         gui.set_app_config(&config);
         gui.initialize(nullptr, &renderer, nullptr, nullptr, nullptr);
@@ -921,8 +921,8 @@ TEST_SUITE("Salix::gui::ImGuiFontManagerBatch6947") {
     TEST_CASE("batch6947 rebuild after SDL setup fails safely on non SDLImGui GUI object") {
         Salix::ApplicationConfig config;
         config.renderer_type = Salix::RendererType::SDL;
-        MockIRenderer renderer;
-        renderer.native_handle = reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x6947));
+        MockSDLRenderer renderer;
+        renderer.native_renderer = reinterpret_cast<SDL_Renderer*>(static_cast<std::uintptr_t>(0x6947));
         MockIGui gui;
         gui.set_app_config(&config);
         gui.initialize(nullptr, &renderer, nullptr, nullptr, nullptr);
@@ -1219,14 +1219,14 @@ TEST_SUITE("Salix::gui::ImGuiFontManagerBatch7578") {
     }
     TEST_CASE("batch7578 SDL concrete GUI accepts nonnull native renderer handle") {
         Salix::ApplicationConfig config; config.renderer_type = Salix::RendererType::SDL;
-        MockIRenderer renderer; renderer.native_handle = reinterpret_cast<void*>(static_cast<uintptr_t>(0x7578));
+        MockSDLRenderer renderer; renderer.native_renderer = reinterpret_cast<SDL_Renderer*>(static_cast<uintptr_t>(0x7578));
         Batch7578SDLGui gui(&config, &renderer);
         Salix::ImGuiFontManager manager;
         CHECK(manager.initialize(&gui));
     }
     TEST_CASE("batch7578 SDL concrete GUI rebuild reports success after backend early return") {
         Salix::ApplicationConfig config; config.renderer_type = Salix::RendererType::SDL;
-        MockIRenderer renderer; renderer.native_handle = reinterpret_cast<void*>(static_cast<uintptr_t>(0x7578));
+        MockSDLRenderer renderer; renderer.native_renderer = reinterpret_cast<SDL_Renderer*>(static_cast<uintptr_t>(0x7578));
         Batch7578SDLGui gui(&config, &renderer);
         Salix::ImGuiFontManager manager;
         REQUIRE(manager.initialize(&gui));
@@ -1234,7 +1234,7 @@ TEST_SUITE("Salix::gui::ImGuiFontManagerBatch7578") {
     }
     TEST_CASE("batch7578 SDL manager shutdown disables later rebuild") {
         Salix::ApplicationConfig config; config.renderer_type = Salix::RendererType::SDL;
-        MockIRenderer renderer; renderer.native_handle = reinterpret_cast<void*>(static_cast<uintptr_t>(0x7578));
+        MockSDLRenderer renderer; renderer.native_renderer = reinterpret_cast<SDL_Renderer*>(static_cast<uintptr_t>(0x7578));
         Batch7578SDLGui gui(&config, &renderer);
         Salix::ImGuiFontManager manager;
         REQUIRE(manager.initialize(&gui));
@@ -1279,7 +1279,7 @@ struct Batch7678FontSDLBackend {
     SDL_Window* raw_window = nullptr;
     SDL_Renderer* raw_renderer = nullptr;
     MockIWindow window;
-    MockIRenderer renderer;
+    MockSDLRenderer renderer;
     Salix::ApplicationConfig config;
     Salix::SDLImGui gui;
     Salix::ImGuiFontManager manager;
@@ -1295,7 +1295,7 @@ struct Batch7678FontSDLBackend {
         raw_renderer = SDL_CreateRenderer(raw_window, -1, SDL_RENDERER_SOFTWARE);
         if (!raw_renderer) return;
         window.native_handle = raw_window;
-        renderer.native_handle = raw_renderer;
+        renderer.native_renderer = raw_renderer;
         config.renderer_type = Salix::RendererType::SDL;
         gui.set_app_config(&config);
         if (!gui.initialize(&window, &renderer, nullptr, &manager, nullptr)) return;

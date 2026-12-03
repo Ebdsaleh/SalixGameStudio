@@ -56,3 +56,13 @@ No full coverage baseline rerun or main/tag changes. Next: native
 handle boundary and functional common 2D sprite behavior. Runtime
 readiness, script trust and ownership remain separate approved-future
 work, not part of this batch.
+
+## Native acceptance
+
+ERIDU at 86d18e21 (HEAD test, origin/test), 3 December 2026:
+fast-forward and all four Debug builds successful. Focused Engine
+182/182 cases, 489/489 assertions, 8251 filtered; focused Editor
+261/261 cases, 1451/1451 assertions, 892 filtered; Game CTest 14/14,
+zero failures, 0.34 s, exit 0. Game configure exit 0. MSB8028 persists.
+No new coverage or rendered-pixel measurement. SGS-ARCH-003 remains
+in remediation; no other audit finding implemented.

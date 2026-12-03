@@ -1,4 +1,5 @@
 #include <Salix/rendering/IRenderer3D.h>
+#include <Salix/rendering/sdl/SDLRenderer.h>
 #include <Salix/rendering/IRenderTargetProvider.h>
 #include <doctest.h>
 #include <Salix/core/ApplicationConfig.h>
@@ -1039,17 +1040,19 @@ TEST_SUITE("Salix::core::EngineBatch7578") {
     TEST_CASE("batch7578 failed SDL renderer exposes null native handle") {
         Batch7578EngineDummyRun run(Salix::RendererType::SDL);
         REQUIRE(run.engine.get_renderer() != nullptr);
-        CHECK(run.engine.get_renderer()->get_native_handle() == nullptr);
+        auto* sdl = dynamic_cast<Salix::ISDLRendererAccess*>(run.engine.get_renderer()); REQUIRE(sdl);
+        CHECK(sdl->get_sdl_renderer() == nullptr);
     }
-    TEST_CASE("batch7578 failed SDL renderer exposes null SDL GL context") {
+    TEST_CASE("batch7578 failed SDL renderer is not an OpenGL renderer") {
         Batch7578EngineDummyRun run(Salix::RendererType::SDL);
         REQUIRE(run.engine.get_renderer() != nullptr);
-        CHECK(run.engine.get_renderer()->get_sdl_gl_context() == nullptr);
+        CHECK(dynamic_cast<Salix::OpenGLRenderer*>(run.engine.get_renderer()) == nullptr);
     }
     TEST_CASE("batch7578 failed SDL renderer exposes null SDL window") {
         Batch7578EngineDummyRun run(Salix::RendererType::SDL);
         REQUIRE(run.engine.get_renderer() != nullptr);
-        CHECK(run.engine.get_renderer()->get_sdl_window() == nullptr);
+        auto* sdl = dynamic_cast<Salix::SDLRenderer*>(run.engine.get_renderer()); REQUIRE(sdl);
+        CHECK(sdl->get_sdl_window() == nullptr);
     }
     TEST_CASE("batch7578 failed SDL renderer clear color remains readable") {
         Batch7578EngineDummyRun run(Salix::RendererType::SDL);
@@ -1273,11 +1276,12 @@ TEST_SUITE("Salix::core::EngineBatch7778") {
     }
     TEST_CASE("batch7778 native OpenGL engine exposes real OpenGL renderer") {
         Batch7778OpenGLEngine run; REQUIRE(run.initialized); REQUIRE(run.engine.get_renderer()!=nullptr);
-        CHECK(run.engine.get_renderer()->as_opengl_renderer()!=nullptr); CHECK(run.engine.get_renderer()->get_native_handle()!=nullptr);
+        auto* gl = dynamic_cast<Salix::OpenGLRenderer*>(run.engine.get_renderer()); REQUIRE(gl); CHECK(gl->get_sdl_gl_context()!=nullptr);
     }
     TEST_CASE("batch7778 native OpenGL engine exposes window and GL context") {
         Batch7778OpenGLEngine run; REQUIRE(run.initialized); auto* r=run.engine.get_renderer(); REQUIRE(r!=nullptr);
-        CHECK(r->get_window()!=nullptr); CHECK(r->get_sdl_window()!=nullptr); CHECK(r->get_sdl_gl_context()!=nullptr);
+        auto* gl = dynamic_cast<Salix::OpenGLRenderer*>(r); REQUIRE(gl);
+        CHECK(r->get_window()!=nullptr); CHECK(gl->get_sdl_window()!=nullptr); CHECK(gl->get_sdl_gl_context()!=nullptr);
     }
     TEST_CASE("batch7778 native OpenGL chrono engine initializes") {
         Batch7778OpenGLEngine run(Salix::AppStateType::Launch,Salix::TimerType::Chrono); REQUIRE(run.initialized); CHECK(run.engine.is_running());
@@ -1605,10 +1609,10 @@ TEST_SUITE("Salix::core::EngineBatch8378") {
     TEST_CASE("batch8378 editor fixture without context export retains asset manager") { Batch8278EngineDllFailure f("SalixEditor.dll","Batch8378EditorNoContextPlugin.dll"); REQUIRE(f.dll.ready); CHECK_FALSE(f.initialized); CHECK(f.engine.get_asset_manager()!=nullptr); }
     TEST_CASE("batch8378 missing editor DLL allows controlled editor switch with unavailable factory") { Batch8278EngineDllFailure f("SalixEditor.dll"); REQUIRE(f.dll.ready); REQUIRE_FALSE(f.initialized); CHECK_NOTHROW(f.engine.switch_state(Salix::AppStateType::Editor)); CHECK(f.engine.get_mode()==Salix::EngineMode::Editor); }
     TEST_CASE("batch8378 editor DLL without factory allows controlled editor switch with unavailable factory") { Batch8278EngineDllFailure f("SalixEditor.dll","Batch7376ScriptPlugin.dll"); REQUIRE(f.dll.ready); REQUIRE_FALSE(f.initialized); CHECK_NOTHROW(f.engine.switch_state(Salix::AppStateType::Editor)); CHECK(f.engine.get_mode()==Salix::EngineMode::Editor); }
-    TEST_CASE("batch8378 native SDL renderer exposes nonnull renderer handle") { Batch7678NativeEngineRun f; REQUIRE(f.initialized); REQUIRE(f.engine.get_renderer()!=nullptr); CHECK(f.engine.get_renderer()->get_native_handle()!=nullptr); }
-    TEST_CASE("batch8378 native SDL renderer shutdown clears owned window and native handles") { Batch7678NativeEngineRun f; REQUIRE(f.initialized); auto* r=f.engine.get_renderer(); REQUIRE(r); REQUIRE(r->get_sdl_window()!=nullptr); r->shutdown(); CHECK(r->get_window()==nullptr); CHECK(r->get_sdl_window()==nullptr); CHECK(r->get_native_handle()==nullptr); }
-    TEST_CASE("batch8378 native SDL renderer exposes concrete SDL window through interface") { Batch7678NativeEngineRun f; REQUIRE(f.initialized); REQUIRE(f.engine.get_renderer()!=nullptr); CHECK(f.engine.get_renderer()->get_sdl_window()!=nullptr); }
-    TEST_CASE("batch8378 native SDL renderer window handle matches owned window native handle") { Batch7678NativeEngineRun f; REQUIRE(f.initialized); auto* r=f.engine.get_renderer(); REQUIRE(r); REQUIRE(r->get_window()); CHECK(r->get_sdl_window()==static_cast<SDL_Window*>(r->get_window()->get_native_handle())); }
+    TEST_CASE("batch8378 native SDL renderer exposes nonnull renderer handle") { Batch7678NativeEngineRun f; REQUIRE(f.initialized); REQUIRE(f.engine.get_renderer()!=nullptr); auto* sdl=dynamic_cast<Salix::ISDLRendererAccess*>(f.engine.get_renderer()); REQUIRE(sdl); CHECK(sdl->get_sdl_renderer()!=nullptr); }
+    TEST_CASE("batch8378 native SDL renderer shutdown clears owned window and native handles") { Batch7678NativeEngineRun f; REQUIRE(f.initialized); auto* r=dynamic_cast<Salix::SDLRenderer*>(f.engine.get_renderer()); REQUIRE(r); REQUIRE(r->get_sdl_window()!=nullptr); r->shutdown(); CHECK(r->get_window()==nullptr); CHECK(r->get_sdl_window()==nullptr); CHECK(r->get_sdl_renderer()==nullptr); }
+    TEST_CASE("batch8378 native SDL renderer exposes concrete SDL window through interface") { Batch7678NativeEngineRun f; REQUIRE(f.initialized); REQUIRE(f.engine.get_renderer()!=nullptr); auto* sdl=dynamic_cast<Salix::SDLRenderer*>(f.engine.get_renderer()); REQUIRE(sdl); CHECK(sdl->get_sdl_window()!=nullptr); }
+    TEST_CASE("batch8378 native SDL renderer window handle matches owned window native handle") { Batch7678NativeEngineRun f; REQUIRE(f.initialized); auto* r=dynamic_cast<Salix::SDLRenderer*>(f.engine.get_renderer()); REQUIRE(r); REQUIRE(r->get_window()); CHECK(r->get_sdl_window()==static_cast<SDL_Window*>(r->get_window()->get_native_handle())); }
 }
 
 

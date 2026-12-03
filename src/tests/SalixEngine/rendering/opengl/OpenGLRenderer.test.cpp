@@ -72,7 +72,7 @@ TEST_SUITE("Salix::rendering::OpenGLRendererBatch1647") {
     TEST_CASE("OpenGL renderer self cast and repeated preinit shutdown remain safe") {
         Salix::OpenGLRenderer renderer;
         Salix::IRenderer* interface_ptr = &renderer;
-        CHECK(interface_ptr->as_opengl_renderer() == &renderer);
+        CHECK(dynamic_cast<Salix::OpenGLRenderer*>(interface_ptr) == &renderer);
         renderer.shutdown();
         renderer.shutdown();
         CHECK(renderer.get_window() == nullptr);

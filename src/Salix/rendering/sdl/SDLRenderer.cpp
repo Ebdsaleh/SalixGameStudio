@@ -169,10 +169,6 @@ namespace Salix {
     }
 
 
-    // This will just return nullptr.
-    SDL_GLContext SDLRenderer::get_sdl_gl_context() const {
-        return nullptr;
-    } 
 
     SDL_Window* SDLRenderer::get_sdl_window() const {
         return pimpl->sdl_window;

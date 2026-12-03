@@ -44,17 +44,11 @@ namespace Salix {
         virtual void end_frame() = 0;
         virtual void set_pixels_per_unit(float ppu) = 0;
         virtual float get_pixels_per_unit() const = 0;
-        // New: Get the underlying SDL_Window handle
-        virtual SDL_Window* get_sdl_window() const = 0;
-        virtual SDL_GLContext get_sdl_gl_context() const = 0;
-
-        virtual OpenGLRenderer* as_opengl_renderer() { return nullptr;}
         virtual void set_viewport(int x, int y, int width, int height) = 0;
 
         virtual void on_window_resize(int width, int height) = 0;
         // Provide access to the window it owns, without giving up ownership.
         virtual IWindow* get_window() = 0;
-        virtual void* get_native_handle() = 0;
         // A contract that all renderers must know how to load a texture.
         virtual ITexture* load_texture(const char* file_path) = 0;
 

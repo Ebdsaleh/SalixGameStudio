@@ -8,7 +8,8 @@
 #include <Salix/rendering/opengl/OpenGLRenderer.h>
 #include <Salix/gui/IFont.h> // For IFont interface (if you have one)
 #include <Salix/gui/IGui.h> // For IGui interface (to get renderer)
-#include <Salix/rendering/IRenderer.h> // For IRenderer::get_native_handle()
+#include <Salix/rendering/IRenderer.h>
+#include <Salix/rendering/sdl/ISDLRendererAccess.h>
 #include <filesystem>
 #include <iostream>
 #include <Salix/core/ApplicationConfig.h>
@@ -33,7 +34,7 @@ namespace Salix {
         std::unordered_map<std::string, std::unique_ptr<IFont>> font_registry; // Registry for loaded fonts
         // ImFont* active_imgui_font = nullptr; // Optional: to track currently active ImGui font
         IFont* active_font = nullptr;
-        SDL_GLContext* gl_context = nullptr;
+        SDL_GLContext gl_context = nullptr;
     };
 
     // Constructor
@@ -60,7 +61,8 @@ namespace Salix {
                 std::cerr << "ImGuiFontManager::initialize - IRenderer interface is null from IGui." << std::endl;
                 return false;
             }
-            pimpl->sdl_renderer = static_cast<SDL_Renderer*>(renderer_interface->get_native_handle()); // Cast to concrete renderer type
+            auto* native_renderer = dynamic_cast<ISDLRendererAccess*>(renderer_interface);
+            pimpl->sdl_renderer = native_renderer ? native_renderer->get_sdl_renderer() : nullptr;
 
             if (!pimpl->sdl_renderer) {
                 std::cerr << "ImGuiFontManager::initialize - Native SDL_Renderer handle is null." << std::endl;
@@ -83,7 +85,7 @@ namespace Salix {
                  std::cerr << "ImGuiFontManager::initialize - Could not cast IGui to OpenGLImGui for GL context." << std::endl;
                  return false;
             }
-            SDL_GLContext* gl_context = static_cast<SDL_GLContext*>(opengl_renderer->get_native_handle());
+            SDL_GLContext gl_context = opengl_renderer->get_sdl_gl_context();
             if (!gl_context) {
                 std::cerr << "ImGuiFontManager::initialize - Could not cast OpenGLRenderer for GL context." << std::endl;
             }

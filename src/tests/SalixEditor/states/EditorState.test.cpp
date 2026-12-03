@@ -1,6 +1,7 @@
 // Tests for Editor/states/EditorState.
 #include "../fixtures/HeadlessGuiFixtures.h"
 #include <Editor/states/EditorState.h>
+#include <Salix/rendering/sdl/ISDLRendererAccess.h>
 #include <Salix/core/EngineInterface.h>
 #include <Salix/assets/AssetManager.h>
 #include <Salix/management/ProjectManager.h>
@@ -889,8 +890,8 @@ TEST_SUITE("CRI071c") {
         Salix::IRenderer* common = &renderer;
         auto* spatial = dynamic_cast<Salix::IRenderer3D*>(common);
         REQUIRE(spatial != nullptr);
-        CHECK(common->as_opengl_renderer() == nullptr);
-        CHECK(common->get_native_handle() == nullptr);
+        CHECK(dynamic_cast<Salix::OpenGLRenderer*>(common) == nullptr);
+        CHECK(dynamic_cast<Salix::ISDLRendererAccess*>(common) == nullptr);
         CHECK(common->get_window() == nullptr);
         EditorCri::FixtureTexture texture;
         const glm::mat4 matrix(1.0f);

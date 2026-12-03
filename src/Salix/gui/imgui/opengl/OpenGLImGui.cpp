@@ -72,6 +72,12 @@ namespace Salix {
             std::cerr << "OpgenGLImGui::initialize(IWindow*, IRenderer*) incorrect arguments types or null detected." << std::endl;
             return false;
         }
+        auto* native_renderer = dynamic_cast<OpenGLRenderer*>(renderer_interface);
+        if (!native_renderer || !native_renderer->get_sdl_gl_context() ||
+            !window_interface->get_native_handle()) {
+            std::cerr << "OpenGLImGui: OpenGL renderer, GL context and window are required.\n";
+            return false;
+        }
         pimpl->i_theme_manager = theme_manager_interface;
         pimpl->i_font_manager = font_manager_interface;
         pimpl->i_window = window_interface;
@@ -79,7 +85,7 @@ namespace Salix {
         pimpl->icon_manager = icon_manager_interface;
 
         pimpl->sdl_window = static_cast<SDL_Window*>(window_interface->get_native_handle());
-        pimpl->gl_context = static_cast<SDL_GLContext>(renderer_interface->get_native_handle());
+        pimpl->gl_context = native_renderer->get_sdl_gl_context();
 
         IMGUI_CHECKVERSION();
         ImGui::CreateContext();

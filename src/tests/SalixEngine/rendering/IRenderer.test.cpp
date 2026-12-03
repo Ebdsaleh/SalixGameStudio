@@ -5,6 +5,7 @@
 #include <Salix/core/Engine.h>
 #include <Salix/rendering/IRenderer.h>
 #include <Salix/rendering/sdl/SDLRenderer.h>
+#include <Salix/rendering/opengl/OpenGLRenderer.h>
 #include <Salix/window/WindowConfig.h>
 #include <Salix/ecs/Transform.h>
 #include <Tests/SalixEngine/mocking/rendering/MockIRenderer.h>
@@ -197,11 +198,12 @@ TEST_SUITE("Salix::rendering::IRendererBatch6647") {
         CHECK(renderer.viewport_height == 0);
     }
 
-    TEST_CASE("batch6647 native handle transports exact opaque pointer") {
-        MockIRenderer renderer;
-        int native = 6647;
-        renderer.native_handle = &native;
-        CHECK(renderer.get_native_handle() == &native);
+    TEST_CASE("batch6647 typed SDL access transports exact borrowed pointer") {
+        MockSDLRenderer renderer;
+        auto* native = reinterpret_cast<SDL_Renderer*>(static_cast<std::uintptr_t>(6647));
+        renderer.native_renderer = native;
+        Salix::ISDLRendererAccess* access = &renderer;
+        CHECK(access->get_sdl_renderer() == native);
     }
 
     TEST_CASE("batch6647 draw texture records exact texture pointer and destination rectangle") {
@@ -259,7 +261,7 @@ TEST_SUITE("Salix::rendering::IRendererBatch7578") {
     TEST_CASE("batch7578 SDL common renderer does not expose spatial camera operations") {
         Batch7578SDLRendererProbe run; REQUIRE(run.renderer() != nullptr);
         CHECK(dynamic_cast<Salix::IRenderer3D*>(run.renderer()) == nullptr);
-        CHECK(run.renderer()->as_opengl_renderer() == nullptr);
+        CHECK(dynamic_cast<Salix::OpenGLRenderer*>(run.renderer()) == nullptr);
     }
     TEST_CASE("batch7578 failed SDL renderer does not expose render targets") {
         Batch7578SDLRendererProbe run; REQUIRE(run.renderer() != nullptr);
@@ -334,11 +336,12 @@ struct Batch7678NativeSDLRenderer {
 TEST_SUITE("Salix::rendering::IRendererBatch7678") {
     TEST_CASE("batch7678 native SDL renderer exposes renderer and owned SDL window handles") {
         Batch7678NativeSDLRenderer run; REQUIRE(run.initialized); REQUIRE(run.renderer() != nullptr);
-        CHECK(run.renderer()->get_native_handle() != nullptr);
+        auto* native = dynamic_cast<Salix::SDLRenderer*>(run.renderer()); REQUIRE(native != nullptr);
+        CHECK(native->get_sdl_renderer() != nullptr);
         REQUIRE(run.renderer()->get_window() != nullptr);
         auto* native_window = static_cast<SDL_Window*>(run.renderer()->get_window()->get_native_handle());
         REQUIRE(native_window != nullptr);
-        CHECK(run.renderer()->get_sdl_window() == native_window);
+        CHECK(native->get_sdl_window() == native_window);
     }
     TEST_CASE("batch7678 native SDL renderer clear executes against live backend") {
         Batch7678NativeSDLRenderer run; REQUIRE(run.initialized);
@@ -405,7 +408,7 @@ TEST_SUITE("Salix::rendering::IRendererBatch7778") {
 }
 
 TEST_SUITE("Salix::rendering::IRendererBatch7878") {
-    TEST_CASE("batch7878 DLL SDL renderer base OpenGL cast default is null") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);CHECK(run.renderer()->as_opengl_renderer()==nullptr); }
+    TEST_CASE("batch7878 DLL SDL renderer base OpenGL cast default is null") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);CHECK(dynamic_cast<Salix::OpenGLRenderer*>(run.renderer())==nullptr); }
     TEST_CASE("batch7878 initialized SDL renderer does not expose spatial matrix submission") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);CHECK(dynamic_cast<Salix::IRenderer3D*>(run.renderer())==nullptr); }
     TEST_CASE("batch7878 spatial matrix submission preserves texture and identity matrix") { MockSpatialRenderer r; MockITexture t; Salix::IRenderer3D* spatial=&r; const glm::mat4 model(1.0f); spatial->draw_sprite(&t,model,Salix::Color{}); CHECK(r.matrix_sprite_calls==1); CHECK(r.last_texture==&t); CHECK(r.last_model_matrix==model); CHECK(r.draw_sprite_call_count==0); }
     TEST_CASE("batch7878 spatial line width default is one") { MockSpatialRenderer r; Salix::IRenderer3D* spatial=&r; CHECK(spatial->get_line_width()==doctest::Approx(1.0f)); }
@@ -424,7 +427,9 @@ TEST_SUITE("Salix::rendering::IRendererBatch8578") {
         REQUIRE(run.initialized);
         auto* concrete = dynamic_cast<Salix::SDLRenderer*>(run.renderer());
         REQUIRE(concrete != nullptr);
-        auto* native_renderer = static_cast<SDL_Renderer*>(run.renderer()->get_native_handle());
+        auto* access = dynamic_cast<Salix::ISDLRendererAccess*>(run.renderer());
+        REQUIRE(access != nullptr);
+        auto* native_renderer = access->get_sdl_renderer();
         REQUIRE(native_renderer != nullptr);
         CHECK(concrete->get_sdl_renderer() == native_renderer);
     }

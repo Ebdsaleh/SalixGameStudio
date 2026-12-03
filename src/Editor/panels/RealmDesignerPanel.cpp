@@ -1205,7 +1205,8 @@ namespace Salix {
     }
 
     void RealmDesignerPanel::Pimpl::draw_test_cube(IRenderer3D* renderer) {
-        OpenGLRenderer* cube_renderer = renderer->as_opengl_renderer();
+        auto* backend = dynamic_cast<OpenGLRenderer*>(renderer);
+        OpenGLRenderer* cube_renderer = backend ? backend->as_opengl_renderer() : nullptr;
         if (!cube_renderer) return;
 
         glm::mat4 model_matrix = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -5.0f));

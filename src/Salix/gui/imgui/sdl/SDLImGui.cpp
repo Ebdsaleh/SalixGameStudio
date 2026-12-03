@@ -75,10 +75,10 @@ namespace Salix {
         pimpl->icon_manager = icon_manager_interface;
 
 
-        // Cast IWindow* and IRenderer* to concrete SDL types to get raw pointers
-        // Assuming your SDLWindow and SDLRenderer implement get_native_handle()
+        // A typed SDL capability is required; a GL context is not an SDL_Renderer.
+        auto* native_renderer = dynamic_cast<ISDLRendererAccess*>(renderer_interface);
         pimpl->sdl_window = static_cast<SDL_Window*>(window_interface->get_native_handle());
-        pimpl->sdl_renderer = static_cast<SDL_Renderer*>(renderer_interface->get_native_handle());
+        pimpl->sdl_renderer = native_renderer ? native_renderer->get_sdl_renderer() : nullptr;
         
         if (!pimpl->sdl_window || !pimpl->sdl_renderer) {
             std::cerr << "SDLImGui Error: Raw SDL_Window or SDL_Renderer pointer is null after casting from interfaces." << std::endl;

@@ -40,7 +40,7 @@ TEST_SUITE("Salix::gui::SDLImGuiBatch1647") {
 
     TEST_CASE("SDL ImGui rejects missing window even when renderer interface exists") {
         Salix::SDLImGui gui;
-        MockIRenderer renderer;
+        MockSDLRenderer renderer;
         CHECK_FALSE(gui.initialize(nullptr, &renderer, nullptr, nullptr, nullptr));
         CHECK(gui.get_renderer() == nullptr);
     }
@@ -166,7 +166,7 @@ struct Batch7678SDLImGuiBackend {
     SDL_Window* raw_window = nullptr;
     SDL_Renderer* raw_renderer = nullptr;
     MockIWindow window;
-    MockIRenderer renderer;
+    MockSDLRenderer renderer;
     MockIEventPoller poller;
     Salix::ApplicationConfig config;
     Salix::SDLImGui gui;
@@ -186,7 +186,7 @@ struct Batch7678SDLImGuiBackend {
         window.native_handle = raw_window;
         window.width = 96;
         window.height = 64;
-        renderer.native_handle = raw_renderer;
+        renderer.native_renderer = raw_renderer;
         config.renderer_type = Salix::RendererType::SDL;
         config.window_config.width = 96;
         config.window_config.height = 64;
@@ -348,17 +348,17 @@ TEST_SUITE("Salix::gui::SDLImGuiBatch7878") {
 
 TEST_SUITE("Salix::gui::SDLImGuiBatch7978") {
     TEST_CASE("batch7978 SDL GUI rejects interfaces whose native handles are both null") {
-        Salix::SDLImGui gui; MockIWindow window; MockIRenderer renderer;
+        Salix::SDLImGui gui; MockIWindow window; MockSDLRenderer renderer;
         CHECK_FALSE(gui.initialize(&window,&renderer,nullptr,nullptr,nullptr));
     }
     TEST_CASE("batch7978 SDL GUI rejects null renderer native handle beside nonnull window handle") {
-        Salix::SDLImGui gui; MockIWindow window; MockIRenderer renderer;
+        Salix::SDLImGui gui; MockIWindow window; MockSDLRenderer renderer;
         window.native_handle=reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x7978));
         CHECK_FALSE(gui.initialize(&window,&renderer,nullptr,nullptr,nullptr));
     }
     TEST_CASE("batch7978 SDL GUI rejects null window native handle beside nonnull renderer handle") {
-        Salix::SDLImGui gui; MockIWindow window; MockIRenderer renderer;
-        renderer.native_handle=reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x7978));
+        Salix::SDLImGui gui; MockIWindow window; MockSDLRenderer renderer;
+        renderer.native_renderer=reinterpret_cast<SDL_Renderer*>(static_cast<std::uintptr_t>(0x7978));
         CHECK_FALSE(gui.initialize(&window,&renderer,nullptr,nullptr,nullptr));
     }
     TEST_CASE("batch7978 SDL GUI platform windows update remains safe after completed frame") {

@@ -167,7 +167,7 @@ struct Batch7678OpenGLCoreContext {
     SDL_Window* raw_window = nullptr;
     SDL_Renderer* raw_renderer = nullptr;
     MockIWindow window;
-    MockIRenderer renderer;
+    MockSDLRenderer renderer;
     Salix::ApplicationConfig config;
     Salix::SDLImGui context_owner;
     bool ready = false;
@@ -184,7 +184,7 @@ struct Batch7678OpenGLCoreContext {
         raw_renderer = SDL_CreateRenderer(raw_window, -1, SDL_RENDERER_SOFTWARE);
         if (!raw_renderer) return;
         window.native_handle = raw_window;
-        renderer.native_handle = raw_renderer;
+        renderer.native_renderer = raw_renderer;
         config.renderer_type = Salix::RendererType::SDL;
         context_owner.set_app_config(&config);
         ready = context_owner.initialize(&window, &renderer, nullptr, nullptr, nullptr);

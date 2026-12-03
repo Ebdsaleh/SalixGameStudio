@@ -103,10 +103,7 @@ namespace EditorCri {
         void end_frame() override {}
         void clear_depth_buffer() override {}
         void set_pixels_per_unit(float) override {}
-        SDL_Window* get_sdl_window() const override { return nullptr; }
-        SDL_GLContext get_sdl_gl_context() const override { return nullptr; }
         IWindow* get_window() override { return nullptr; }
-        void* get_native_handle() override { return nullptr; }
         void on_window_resize(int, int) override {}
         Color get_clear_color() const override { return Color::from_rgba_int(15, 20, 40, 255); }
         void bind_framebuffer(uint32_t) override {}

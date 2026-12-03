@@ -2,6 +2,7 @@
 #pragma once
 #include <Salix/rendering/IRenderer3D.h>
 #include <Salix/rendering/IRenderTargetProvider.h>
+#include <Salix/rendering/sdl/ISDLRendererAccess.h>
 #include <Salix/window/WindowConfig.h>
 #include <Tests/SalixEngine/mocking/rendering/MockITexture.h>
 #include <iostream>
@@ -38,9 +39,6 @@ public:
     void set_pixels_per_unit(float ppu) override { pixels_per_unit = ppu; }
     float get_pixels_per_unit() const override { return pixels_per_unit; }
 
-    SDL_Window* get_sdl_window() const override { return nullptr; }
-    SDL_GLContext get_sdl_gl_context() const override { return nullptr; }
-    Salix::OpenGLRenderer* as_opengl_renderer() override { return nullptr; }
 
     void set_viewport(int x, int y, int width, int height) override {
         viewport_x = x; viewport_y = y; viewport_width = width; viewport_height = height;
@@ -52,7 +50,6 @@ public:
 
 
     Salix::IWindow* get_window() override { return nullptr; }
-    void* get_native_handle() override { return native_handle; }
 
     void clear() override { ++clear_calls; }
     Salix::Color get_clear_color() const override { return clear_color; }
@@ -95,11 +92,17 @@ public:
     Salix::Color clear_color{};
     Salix::WindowConfig last_window_config{};
     std::string last_texture_path;
-    void* native_handle = nullptr;
 };
 
 // The ordinary mock deliberately does not advertise spatial capabilities.
 class MockIRenderer : public MockRendererBase<Salix::IRenderer> {};
+
+// Only GUI fixtures needing an SDL renderer handle advertise this access.
+class MockSDLRenderer : public MockIRenderer, public Salix::ISDLRendererAccess {
+public:
+    SDL_Renderer* native_renderer = nullptr;
+    SDL_Renderer* get_sdl_renderer() override { return native_renderer; }
+};
 
 // Offscreen capability need not imply spatial rendering.
 class MockTargetRenderer : public MockIRenderer, public Salix::IRenderTargetProvider {

@@ -2,6 +2,7 @@
 #include <Salix/core/Engine.h>
 #include <Salix/core/ApplicationConfig.h>
 #include <Salix/rendering/IRenderer.h>
+#include <Salix/rendering/opengl/OpenGLRenderer.h>
 #include <SDL.h>
 #include <filesystem>
 #include <cstdlib>
@@ -39,7 +40,7 @@ struct Batch7878GuiEngine {
 
 TEST_SUITE("Salix::core::EngineGuiBatch7878") {
     TEST_CASE("batch7878 SDL ImGui engine initializes launch") { Batch7878GuiEngine f(Salix::RendererType::SDL); REQUIRE(f.ready); CHECK(f.engine.get_mode()==Salix::EngineMode::Launch); CHECK(f.engine.get_renderer()!=nullptr); }
-    TEST_CASE("batch7878 OpenGL ImGui engine initializes launch") { Batch7878GuiEngine f(Salix::RendererType::OpenGL); REQUIRE(f.ready); CHECK(f.engine.get_mode()==Salix::EngineMode::Launch); CHECK(f.engine.get_renderer()->as_opengl_renderer()!=nullptr); }
+    TEST_CASE("batch7878 OpenGL ImGui engine initializes launch") { Batch7878GuiEngine f(Salix::RendererType::OpenGL); REQUIRE(f.ready); CHECK(f.engine.get_mode()==Salix::EngineMode::Launch); CHECK(dynamic_cast<Salix::OpenGLRenderer*>(f.engine.get_renderer())!=nullptr); }
     TEST_CASE("batch7878 SDL ImGui options state initializes") { Batch7878GuiEngine f(Salix::RendererType::SDL,Salix::AppStateType::Options); REQUIRE(f.ready); CHECK(f.engine.get_mode()==Salix::EngineMode::Options); }
     TEST_CASE("batch7878 OpenGL ImGui options state initializes") { Batch7878GuiEngine f(Salix::RendererType::OpenGL,Salix::AppStateType::Options); REQUIRE(f.ready); CHECK(f.engine.get_mode()==Salix::EngineMode::Options); }
     TEST_CASE("batch7878 SDL ImGui run processes quit through GUI event path") { Batch7878GuiEngine f(Salix::RendererType::SDL); REQUIRE(f.ready); f.quit_and_run(); CHECK_FALSE(f.engine.is_running()); }

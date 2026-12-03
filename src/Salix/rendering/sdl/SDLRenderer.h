@@ -1,6 +1,7 @@
 // Salix/rendering/sdl/SDLRenderer.h
 #pragma once
-#include <Salix/rendering/IRenderer.h> // We need to include the interface we are implementing.
+#include <Salix/rendering/IRenderer.h>
+#include <Salix/rendering/sdl/ISDLRendererAccess.h>
 #include <SDL.h>
 #include <Salix/math/Color.h>
 #include <memory>
@@ -10,9 +11,9 @@ typedef int GLint;
 namespace Salix{
     class Transform;
     #ifdef SALIX_TESTS_ENABLED
-    class SALIX_API SDLRenderer : public IRenderer {
+    class SALIX_API SDLRenderer : public IRenderer, public ISDLRendererAccess {
     #else
-    class SDLRenderer : public IRenderer {
+    class SDLRenderer : public IRenderer, public ISDLRendererAccess {
     #endif
         public:
             SDLRenderer();
@@ -35,8 +36,7 @@ namespace Salix{
 
 
             // --- Native Renderer Specific handles ---
-            SDL_GLContext get_sdl_gl_context() const override;  // This will just return nullptr.
-            SDL_Window* get_sdl_window() const override;
+            SDL_Window* get_sdl_window() const;
 
 
             void set_viewport(int x, int y, int width, int height) override { x, y, width, height = 0; return;}
@@ -52,9 +52,9 @@ namespace Salix{
             // A method to access the IWindow-inherited object.
             IWindow* get_window() override;
 
-            void* get_native_handle() override;
+            void* get_native_handle(); // Legacy concrete accessor.
 
-            SDL_Renderer* get_sdl_renderer();
+            SDL_Renderer* get_sdl_renderer() override;
             #ifdef SALIX_TESTS_ENABLED
             static void set_force_renderer_creation_failure_for_testing(bool enabled);
             #endif
