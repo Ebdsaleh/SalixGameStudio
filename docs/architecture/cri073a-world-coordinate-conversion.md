@@ -67,3 +67,15 @@ tracked, not implemented prematurely.
 SGS-ARCH-003 remains in remediation, all unrelated audit findings queued.
 ISDLRendererAccess remains provisional. No merge, tag, descriptor or
 production behavior change. Preserve existing authored projects.
+
+## Native acceptance
+
+ERIDU console confirms fast-forward from 53aa64ae to 7c65df90
+(HEAD test, origin/test), successful configure and Windows x64 Debug
+build, including compilation of WorldCoordinates.test.cpp.
+CRI073a and the previous CRI072a/b/c/d renderer selections:
+192/192 cases, 1047/1047 assertions, zero failures, 8260 filtered,
+doctest SUCCESS. The seven new coordinate tests add 233 passing
+assertions to the previously accepted renderer selection.
+MSB8028 remains present. No fresh line coverage measurement or
+runtime coordinate migration. Existing SDL/OpenGL pixel tests still pass.
