@@ -88,7 +88,8 @@ namespace Salix {
     }
 
     void Camera::set_viewport_size(int width, int height) {
-        if (height == 0) return;
+        // A minimized or invalid viewport must not poison the camera aspect.
+        if (width <= 0 || height <= 0) return;
         pimpl->aspect_ratio = static_cast<float>(width) / static_cast<float>(height);
         pimpl->projection_dirty = true;
     }

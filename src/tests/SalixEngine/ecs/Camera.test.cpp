@@ -267,9 +267,9 @@ TEST_SUITE("Salix::ecs::CameraBatch2547") {
         Salix::Camera camera; float* ref=&camera.get_orthographic_size(); camera.set_orthographic_size(33.f);
         CHECK(ref==&camera.get_orthographic_size()); CHECK(*ref==doctest::Approx(33.f));
     }
-    TEST_CASE("batch2547 zero viewport width with positive height rebuilds perspective projection") {
+    TEST_CASE("batch2547 zero viewport width preserves perspective projection") {
         Salix::Camera camera; const glm::mat4 before=camera.get_projection_matrix(); camera.set_viewport_size(0,480);
-        const glm::mat4 after=camera.get_projection_matrix(); CHECK(batch1947_camera_matrix_differs(before,after));
+        const glm::mat4 after=camera.get_projection_matrix(); CHECK(after==before);
     }
     TEST_CASE("batch2547 orthographic projection reacts independently to near clip mutation") {
         Salix::Camera camera; camera.set_projection_mode(Salix::ProjectionMode::Orthographic); const glm::mat4 before=camera.get_projection_matrix();
@@ -615,13 +615,13 @@ TEST_SUITE("Salix::ecs::CameraBatch4347") {
         CHECK(batch1247_matrix_differs(normal, narrow));
     }
 
-    TEST_CASE("batch4347 negative viewport width is stored through projection aspect calculation") {
+    TEST_CASE("batch4347 negative viewport width preserves valid projection") {
         Salix::Camera camera;
         camera.set_viewport_size(800, 600);
         const auto positive = camera.get_projection_matrix();
         camera.set_viewport_size(-800, 600);
-        const auto negative = camera.get_projection_matrix();
-        CHECK(batch1247_matrix_differs(positive, negative));
+        const auto after = camera.get_projection_matrix();
+        CHECK(after==positive);
     }
 
     TEST_CASE("batch4347 perspective field of view replacement rebuilds projection twice") {
@@ -944,11 +944,14 @@ TEST_SUITE("Salix::ecs::CameraBatch5547") {
         CHECK(&camera.get_far_clip() == far_clip);
     }
 
-    TEST_CASE("batch5547 zero width nonzero height is accepted as zero aspect projection") {
+    TEST_CASE("batch5547 zero width preserves a finite default projection") {
         Salix::Camera camera;
+        const auto before = camera.get_projection_matrix();
         camera.set_viewport_size(0, 600);
         const auto matrix = camera.get_projection_matrix();
-        CHECK(std::isfinite(matrix[1][1]));
+        CHECK(matrix==before);
+        for (int c=0;c<4;++c)
+            for (int r=0;r<4;++r) CHECK(std::isfinite(matrix[c][r]));
     }
 
     TEST_CASE("batch5547 repeated activate deactivate cycle retains final inactive state") {
@@ -1430,3 +1433,26 @@ TEST_SUITE("Salix::ecs::CameraBatch8178") {
     TEST_CASE("batch8178 deactivation remains independent of projection query") { Salix::Camera c; c.deactivate(); CHECK_NOTHROW(c.get_projection_matrix()); CHECK_FALSE(c.get_is_active()); }
 }
 
+TEST_SUITE("CRI073e") {
+    TEST_CASE("Camera rejects nonpositive viewport dimensions in both projections and recovers") {
+        for (auto mode : {Salix::ProjectionMode::Perspective, Salix::ProjectionMode::Orthographic}) {
+            Salix::Camera camera;
+            camera.set_projection_mode(mode);
+            camera.set_viewport_size(800,600);
+            const auto before = camera.get_projection_matrix();
+            for (const auto& dimensions : {glm::ivec2(0,600),glm::ivec2(800,0),
+                    glm::ivec2(-800,600),glm::ivec2(800,-600),glm::ivec2(0,0)}) {
+                camera.set_viewport_size(dimensions.x,dimensions.y);
+                const auto after = camera.get_projection_matrix();
+                CHECK(after==before);
+                for (int c=0;c<4;++c)
+                    for (int r=0;r<4;++r) CHECK(std::isfinite(after[c][r]));
+            }
+            camera.set_viewport_size(1600,900);
+            const auto recovered = camera.get_projection_matrix();
+            CHECK(batch1247_matrix_differs(before,recovered));
+            for (int c=0;c<4;++c)
+                for (int r=0;r<4;++r) CHECK(std::isfinite(recovered[c][r]));
+        }
+    }
+}

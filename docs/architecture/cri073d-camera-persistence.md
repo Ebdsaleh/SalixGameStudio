@@ -56,3 +56,14 @@ including invalid dimensions, world pose, SDL planar projection and
 Fit presentation. Preserve working shaders, internal -Z forward and
 Editor navigation. ISDLRendererAccess provisional. SGS-ARCH-003 in
 remediation; other audit findings queued. No merge or tag.
+
+## Native acceptance
+
+ERIDU console at 0ec3962c (HEAD test, origin/test), 4 December 2026.
+Engine tests, application/launcher, Editor tests and Game tests
+built successfully. Focused Engine 646/646 cases, 2453/2453
+assertions, 7825 filtered. Editor 261/261, 1451/1451 assertions,
+892 filtered. Game CTest 14/14, 0.34 seconds, exit 0. Combined
+921 passing cases; separate configure exit 0. Invalid saved camera
+mode rejection diagnostic expected. MSB8028 persists. JSON Camera
+persistence accepted; no fresh coverage or binary/YAML parity claim.

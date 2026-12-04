@@ -8,6 +8,9 @@
 #include <atomic>
 #include <Tests/SalixEngine/mocking/rendering/MockITexture.h>
 #include <Salix/ecs/Transform.h>
+#include <Salix/ecs/Camera.h>
+#include <Salix/ecs/Entity.h>
+#include <Salix/math/PlanarPresentation.h>
 #include <Salix/rendering/opengl/OpenGLRenderer.h>
 #include <Salix/rendering/IRenderer.h>
 #include <Salix/events/sdl/SDLEvent.h>
@@ -693,5 +696,74 @@ TEST_SUITE("CRI072d") {
         f.pixel(f.cx-14,f.cy-4,255,0,0);
         f.pixel(f.cx-6,f.cy-4,0,255,0);
         f.pixel(f.cx-20,f.cy,0,0,0);
+    }
+}
+
+TEST_SUITE("CRI073e") {
+    TEST_CASE("real orthographic Camera frames bottom-left world origin and pans without moving sprite") {
+        Salix::Entity camera_owner;
+        auto* camera = camera_owner.add_element<Salix::Camera>();
+        REQUIRE(camera);
+        CRI072dGLSpriteFixture f;
+        const auto view = Salix::make_initial_planar_view(
+            glm::dvec2(0,0),f.width,f.height,10.0);
+        REQUIRE(view.has_value());
+        camera->set_projection_mode(Salix::ProjectionMode::Orthographic);
+        camera->set_orthographic_size(static_cast<float>(view->world_extent.y));
+        camera->set_viewport_size(f.width,f.height);
+        camera_owner.get_transform()->set_position(
+            static_cast<float>(view->center.x),static_cast<float>(view->center.y),10.0f);
+        f.run.renderer.set_active_camera(camera);
+
+        Salix::Transform sprite;
+        sprite.set_position(2.0f,2.0f,0.0f);
+        sprite.set_scale(2.0f,2.0f,1.0f);
+        const auto expected = Salix::world_to_logical(*view,glm::dvec2(2,2));
+        CHECK(expected.x==doctest::Approx(20.0));
+        CHECK(expected.y==doctest::Approx(44.0));
+        f.draw(sprite);
+        f.pixel(16,40,255,0,0);
+        f.pixel(24,40,0,255,0);
+        f.pixel(16,48,0,0,255);
+        f.pixel(24,48,255,255,255);
+        f.pixel(30,44,0,0,0);
+
+        camera_owner.get_transform()->translate(1.0f,0.0f,0.0f);
+        f.clear_buffers(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        f.draw(sprite);
+        f.pixel(6,40,255,0,0);
+        f.pixel(14,40,0,255,0);
+        f.pixel(6,48,0,0,255);
+        f.pixel(14,48,255,255,255);
+        f.pixel(24,40,0,0,0);
+        CHECK(sprite.get_position().x==doctest::Approx(2.0f));
+        CHECK(sprite.get_position().y==doctest::Approx(2.0f));
+    }
+
+    TEST_CASE("real orthographic Camera roll changes only observed sprite orientation") {
+        Salix::Entity camera_owner;
+        auto* camera = camera_owner.add_element<Salix::Camera>();
+        REQUIRE(camera);
+        CRI072dGLSpriteFixture f;
+        camera->set_projection_mode(Salix::ProjectionMode::Orthographic);
+        camera->set_orthographic_size(6.4f);
+        camera->set_viewport_size(f.width,f.height);
+        camera_owner.get_transform()->set_position(0.0f,0.0f,10.0f);
+        f.run.renderer.set_active_camera(camera);
+        Salix::Transform sprite;
+        sprite.set_scale(2.0f,2.0f,1.0f);
+        f.draw(sprite);
+        f.pixel(f.cx-4,f.cy-4,255,0,0);
+        f.pixel(f.cx+4,f.cy+4,255,255,255);
+        const auto model = sprite.get_model_matrix();
+
+        camera_owner.get_transform()->set_rotation(0.0f,0.0f,180.0f);
+        f.clear_buffers(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        f.draw(sprite);
+        f.pixel(f.cx-4,f.cy-4,255,255,255);
+        f.pixel(f.cx+4,f.cy-4,0,0,255);
+        f.pixel(f.cx-4,f.cy+4,0,255,0);
+        f.pixel(f.cx+4,f.cy+4,255,0,0);
+        CHECK(sprite.get_model_matrix()==model);
     }
 }
