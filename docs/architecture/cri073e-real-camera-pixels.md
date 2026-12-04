@@ -40,3 +40,14 @@ integration suite in command. No full coverage baseline rerun.
 Editor/Game already accepted CRI073d; repeat at shared integration
 gate. SGS-ARCH-003 remains in remediation, other findings queued.
 ISDLRendererAccess remains provisional. No merge or tag.
+
+## Native acceptance
+
+ERIDU console confirms fast-forward to 1e7797e8 (HEAD test, origin/test)
+on 4 December 2026, Windows x64 Debug build successful including
+Camera.cpp, Camera.test.cpp and OpenGLRenderer.test.cpp. Combined
+focused regression: 834/834 cases, 3563/3563 assertions, zero failures,
+7640 intentionally filtered, doctest SUCCESS. Separate configure log
+exit 0. Real unparented Camera bottom-left framing, pan and 180-degree
+roll pixel cases accepted alongside previous SDL/GL pixel checks.
+MSB8028 remains outstanding. No new line coverage measurement.

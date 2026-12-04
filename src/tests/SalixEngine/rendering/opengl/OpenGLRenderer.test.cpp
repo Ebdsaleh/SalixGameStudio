@@ -767,3 +767,32 @@ TEST_SUITE("CRI073e") {
         CHECK(sprite.get_model_matrix()==model);
     }
 }
+
+TEST_SUITE("CRI073f") {
+    TEST_CASE("real attached orthographic Camera follows parent movement in native OpenGL") {
+        Salix::Entity rig, camera_owner;
+        camera_owner.set_parent(&rig);
+        auto* camera = camera_owner.add_element<Salix::Camera>();
+        REQUIRE(camera);
+        CRI072dGLSpriteFixture f;
+        camera->set_projection_mode(Salix::ProjectionMode::Orthographic);
+        camera->set_orthographic_size(6.4f);
+        camera->set_viewport_size(f.width,f.height);
+        camera_owner.get_transform()->set_position(0.0f,0.0f,10.0f);
+        f.run.renderer.set_active_camera(camera);
+        Salix::Transform sprite;
+        sprite.set_scale(2.0f,2.0f,1.0f);
+        const auto model = sprite.get_model_matrix();
+        f.draw(sprite);
+        f.pixel(f.cx-4,f.cy-4,255,0,0);
+        f.pixel(f.cx+4,f.cy+4,255,255,255);
+
+        rig.get_transform()->translate(1.0f,0.0f,0.0f);
+        f.clear_buffers(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        f.draw(sprite);
+        f.pixel(f.cx-14,f.cy-4,255,0,0);
+        f.pixel(f.cx-6,f.cy+4,255,255,255);
+        f.pixel(f.cx+4,f.cy,0,0,0);
+        CHECK(sprite.get_model_matrix()==model);
+    }
+}

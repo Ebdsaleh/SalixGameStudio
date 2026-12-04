@@ -1456,3 +1456,67 @@ TEST_SUITE("CRI073e") {
         }
     }
 }
+
+namespace {
+    void cri073f_check_point(const glm::mat4& view, const glm::vec3& world,
+                             const glm::vec3& expected) {
+        const glm::vec4 actual = view * glm::vec4(world,1.0f);
+        for (int i=0;i<3;++i)
+            CHECK(actual[i] == doctest::Approx(expected[i]).epsilon(1.0e-5));
+        CHECK(actual.w == doctest::Approx(1.0f));
+    }
+}
+
+TEST_SUITE("CRI073f") {
+    TEST_CASE("attached Camera follows parent translation and local offset") {
+        Salix::Entity parent, child;
+        child.set_parent(&parent);
+        auto* camera = child.add_element<Salix::Camera>();
+        REQUIRE(camera);
+        child.get_transform()->set_position(1.0f,2.0f,3.0f);
+        parent.get_transform()->set_position(4.0f,5.0f,6.0f);
+        cri073f_check_point(camera->get_view_matrix(),glm::vec3(5,7,9),glm::vec3(0));
+        cri073f_check_point(camera->get_view_matrix(),glm::vec3(5,7,7),glm::vec3(0,0,-2));
+        parent.get_transform()->translate(2.0f,-1.0f,3.0f);
+        cri073f_check_point(camera->get_view_matrix(),glm::vec3(7,6,12),glm::vec3(0));
+        CHECK(child.get_transform()->get_position().x==doctest::Approx(1.0f));
+    }
+
+    TEST_CASE("attached Camera inherits ordered rotations through multiple ancestors") {
+        Salix::Entity root, parent, child;
+        parent.set_parent(&root);
+        child.set_parent(&parent);
+        auto* camera = child.add_element<Salix::Camera>();
+        REQUIRE(camera);
+        // Local rotations are applied child, parent, root. Parent yaw
+        // maps forward -Z to -X; root roll maps -X to -Y.
+        root.get_transform()->set_rotation(0.0f,0.0f,90.0f);
+        parent.get_transform()->set_rotation(0.0f,90.0f,0.0f);
+        cri073f_check_point(camera->get_view_matrix(),glm::vec3(0,-2,0),glm::vec3(0,0,-2));
+        cri073f_check_point(camera->get_view_matrix(),glm::vec3(-2,0,0),glm::vec3(0,2,0));
+        // Child roll rotates its up vector toward -X locally,
+        // which parent yaw then maps to +Z.
+        child.get_transform()->set_rotation(0.0f,0.0f,90.0f);
+        cri073f_check_point(camera->get_view_matrix(),glm::vec3(0,0,2),glm::vec3(0,2,0));
+        cri073f_check_point(camera->get_view_matrix(),glm::vec3(0,-2,0),glm::vec3(0,0,-2));
+    }
+
+    TEST_CASE("hierarchy scale affects Camera offset but not view orientation or zoom") {
+        Salix::Entity parent, child;
+        child.set_parent(&parent);
+        auto* camera = child.add_element<Salix::Camera>();
+        REQUIRE(camera);
+        camera->set_projection_mode(Salix::ProjectionMode::Orthographic);
+        const auto projection = camera->get_projection_matrix();
+        child.get_transform()->set_position(1.0f,2.0f,3.0f);
+        child.get_transform()->set_rotation(0.0f,90.0f,0.0f);
+        child.get_transform()->set_scale(4.0f,5.0f,6.0f);
+        parent.get_transform()->set_scale(-2.0f,3.0f,4.0f);
+        const glm::vec3 origin(-2,6,12);
+        const auto view = camera->get_view_matrix();
+        cri073f_check_point(view,origin,glm::vec3(0));
+        cri073f_check_point(view,origin+glm::vec3(-2,0,0),glm::vec3(0,0,-2));
+        cri073f_check_point(view,origin+glm::vec3(0,2,0),glm::vec3(0,2,0));
+        CHECK(camera->get_projection_matrix()==projection);
+    }
+}

@@ -104,6 +104,21 @@ namespace Salix {
                 glm::vec3 front    = transform->get_forward();
                 glm::vec3 up       = transform->get_up();
 
+                if (transform->get_parent()) {
+                    // Position inherits the full affine hierarchy, including
+                    // scaled local offsets. Orientation inherits rotations only:
+                    // parent scale/shear must not stretch or mirror the view.
+                    position = transform->get_world_position().to_glm();
+                    for (const Transform* parent = transform->get_parent();
+                         parent; parent = parent->get_parent()) {
+                        const glm::mat3 rotation(parent->get_right(),
+                                                 parent->get_up(),
+                                                 -parent->get_forward());
+                        front = rotation * front;
+                        up = rotation * up;
+                    }
+                }
+
                 pimpl->view_matrix = glm::lookAt(position, position + front, up);
             }
         }
