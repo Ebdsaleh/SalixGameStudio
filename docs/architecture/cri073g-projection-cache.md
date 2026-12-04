@@ -50,3 +50,16 @@ new public interface or mutate existing virtual interfaces without
 owner discussion. Preserve existing GL/Editor behavior and the
 Ghost Test goal. SGS-ARCH-003 remains in remediation; all unrelated
 audit findings queued; ISDLRendererAccess provisional. No merge/tag.
+
+## Native acceptance
+
+ERIDU console and configure logs, 4 December 2026: fast-forward
+16cae8d2..6097c009 (HEAD test, origin/test), Camera.cpp and
+Camera.test.cpp compiled, Engine test executable linked. Combined
+focused selection 842/842 cases, 3665/3665 assertions, zero failures,
+7640 intentionally filtered, doctest SUCCESS. Separate CMake
+configure exit 0. Four new cases and 30 assertions over CRI073f.
+MSB8028 persists. No fresh line coverage measurement; no new
+Editor/Game native regression for this batch. Proceed to owner
+discussion of the planar submission contract, not implementation
+without agreement.
