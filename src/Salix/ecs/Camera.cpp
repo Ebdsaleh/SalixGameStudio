@@ -6,6 +6,7 @@
 #include <memory>
 #include <cassert>
 #include <cmath>
+#include <array>
 #include <cereal/archives/json.hpp>
 #include <cereal/archives/binary.hpp>
 #include <cereal/types/base_class.hpp>
@@ -37,6 +38,9 @@ namespace Salix {
         // Dirty flags to avoid recalculating matrices every frame
         bool view_dirty = true;
         bool projection_dirty = true;
+        // Existing property getters expose retained mutable references.
+        // Compare against the values actually used to build the cache.
+        std::array<float, 4> cached_projection_properties{};
         bool is_2D_project = false;
      };
 
@@ -126,8 +130,14 @@ namespace Salix {
     }
 
     const glm::mat4& Camera::get_projection_matrix() {
-        if (pimpl->projection_dirty) {
+        const std::array<float, 4> properties{
+            pimpl->field_of_view, pimpl->orthographic_size,
+            pimpl->near_clip, pimpl->far_clip
+        };
+        if (pimpl->projection_dirty ||
+            properties != pimpl->cached_projection_properties) {
             recalculate_projection_matrix();
+            pimpl->cached_projection_properties = properties;
             pimpl->projection_dirty = false;
         }
         return pimpl->projection_matrix;

@@ -42,3 +42,16 @@ projection range validation, mutable reference cache and Fit/DPI
 mapping remain open. Preserve actual Ghost Test as integration goal.
 SGS-ARCH-003 remains in remediation; other findings queued;
 ISDLRendererAccess provisional. No merge/tag or authored file change.
+
+## Native acceptance
+
+ERIDU uploaded console and configure logs: 4 December 2026.
+Fast-forward 1e7797e8..16cae8d2, HEAD test/origin/test, Windows
+Debug build compiled Camera.cpp, Camera.test.cpp and
+OpenGLRenderer.test.cpp; SalixEngine_tests executable linked.
+838/838 cases, 3635/3635 assertions, zero failures, 7640 intentionally
+filtered, doctest SUCCESS. Separate configure log exit 0.
+Four new cases and 72 additional assertions over CRI073e.
+MSB8028 remains present. Live hierarchy and native parent movement
+pixel evidence accepted; no new coverage or hierarchy serialization
+claim.

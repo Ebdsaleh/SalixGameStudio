@@ -1520,3 +1520,91 @@ TEST_SUITE("CRI073f") {
         CHECK(camera->get_projection_matrix()==projection);
     }
 }
+
+TEST_SUITE("CRI073g") {
+    TEST_CASE("retained field of view reference refreshes a clean perspective cache") {
+        Salix::Camera camera, expected;
+        float& fov = camera.get_field_of_view();
+        const auto before = camera.get_projection_matrix();
+        const auto* storage = &camera.get_projection_matrix();
+        fov = 70.0f;
+        expected.set_field_of_view(70.0f);
+        const auto after = camera.get_projection_matrix();
+        CHECK(batch1247_matrix_differs(before, after));
+        CHECK(after == expected.get_projection_matrix());
+        CHECK(&camera.get_projection_matrix() == storage);
+        // No new getter call or setter to invalidate the cache.
+        fov = 35.0f;
+        expected.set_field_of_view(35.0f);
+        CHECK(camera.get_projection_matrix() == expected.get_projection_matrix());
+        CHECK(batch1247_matrix_differs(after, camera.get_projection_matrix()));
+        CHECK(&camera.get_field_of_view() == &fov);
+    }
+
+    TEST_CASE("retained orthographic size reference refreshes camera zoom") {
+        Salix::Camera camera;
+        camera.set_projection_mode(Salix::ProjectionMode::Orthographic);
+        camera.set_viewport_size(1280,720);
+        float& height = camera.get_orthographic_size();
+        height = 8.0f;
+        const auto before = camera.get_projection_matrix();
+        height = 4.0f;
+        const auto zoomed = camera.get_projection_matrix();
+        CHECK(zoomed[0][0] == doctest::Approx(before[0][0] * 2.0f));
+        CHECK(zoomed[1][1] == doctest::Approx(before[1][1] * 2.0f));
+        height = 16.0f;
+        const auto wide = camera.get_projection_matrix();
+        CHECK(wide[0][0] == doctest::Approx(before[0][0] * 0.5f));
+        CHECK(wide[1][1] == doctest::Approx(before[1][1] * 0.5f));
+        CHECK(&camera.get_orthographic_size() == &height);
+    }
+
+    TEST_CASE("retained clip references refresh both projection modes independently") {
+        for (auto mode : {Salix::ProjectionMode::Perspective, Salix::ProjectionMode::Orthographic}) {
+            Salix::Camera camera, expected;
+            camera.set_projection_mode(mode);
+            expected.set_projection_mode(mode);
+            float& near_clip = camera.get_near_clip();
+            float& far_clip = camera.get_far_clip();
+            const auto before = camera.get_projection_matrix();
+            near_clip = 0.5f;
+            expected.set_near_clip(0.5f);
+            const auto near_changed = camera.get_projection_matrix();
+            CHECK(batch1247_matrix_differs(before, near_changed));
+            CHECK(near_changed == expected.get_projection_matrix());
+            far_clip = 50.0f;
+            expected.set_far_clip(50.0f);
+            const auto far_changed = camera.get_projection_matrix();
+            CHECK(batch1247_matrix_differs(near_changed, far_changed));
+            CHECK(far_changed == expected.get_projection_matrix());
+            near_clip = 1.0f;
+            expected.set_near_clip(1.0f);
+            CHECK(camera.get_projection_matrix() == expected.get_projection_matrix());
+            CHECK(&camera.get_near_clip() == &near_clip);
+            CHECK(&camera.get_far_clip() == &far_clip);
+        }
+    }
+
+    TEST_CASE("projection mode switch uses reference-edited settings without changing active state") {
+        Salix::Camera camera, expected;
+        camera.activate();
+        float& fov = camera.get_field_of_view();
+        float& height = camera.get_orthographic_size();
+        const auto before = camera.get_projection_matrix();
+        height = 20.0f;
+        // Orthographic size is irrelevant while perspective is selected.
+        CHECK(camera.get_projection_matrix() == before);
+        camera.set_projection_mode(Salix::ProjectionMode::Orthographic);
+        expected.set_projection_mode(Salix::ProjectionMode::Orthographic);
+        expected.set_orthographic_size(20.0f);
+        const auto ortho = camera.get_projection_matrix();
+        CHECK(ortho == expected.get_projection_matrix());
+        fov = 65.0f;
+        CHECK(camera.get_projection_matrix() == ortho);
+        camera.set_projection_mode(Salix::ProjectionMode::Perspective);
+        expected.set_projection_mode(Salix::ProjectionMode::Perspective);
+        expected.set_field_of_view(65.0f);
+        CHECK(camera.get_projection_matrix() == expected.get_projection_matrix());
+        CHECK(camera.get_is_active());
+    }
+}
