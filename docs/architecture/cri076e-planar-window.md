@@ -42,3 +42,18 @@ git pull --ff-only && git log -1 --oneline && salix set-test Engine && salix con
 ```
 
 Expected 1099 cases (1095 + four).
+
+## Native acceptance
+
+5 December 2026 ERIDU Windows x64 Debug, HEAD test/origin/test
+f6bdcb93. Engine configure exit 0; SDLRenderer.cpp,
+PlanarPresentationPass.cpp and affected Engine/test translation
+units rebuilt; DLL and test executable linked successfully.
+1099/1099 selected cases, 6541/6541 assertions, zero failures,
+7461 intentionally filtered, doctest SUCCESS. Four new cases and
+101 additional assertions. MSB8028 persists. Accept explicit native
+window setup, synthetic resize callback behavior and measured
+window/drawable input mapping in tested configurations. No actual
+OS-driven resize or high-DPI event delivery acceptance. No new
+coverage measurement. Proceed to CRI077 integration decision gate;
+do not silently migrate existing callers.
