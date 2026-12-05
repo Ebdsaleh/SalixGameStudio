@@ -885,3 +885,100 @@ TEST_SUITE("CRI074b") {
         blend_func(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
     }
 }
+
+#include <Tests/SalixEngine/rendering/PlanarParityFixtures.h>
+
+TEST_SUITE("CRI074c") {
+    using namespace Salix;
+    TEST_CASE("OpenGL planar overlap follows submission order with straight alpha") {
+        CRI072dGLSpriteFixture f;
+        Cri074c::overlap(f.run.renderer,f.texture.get(),f.width,f.height,
+            [&](int x,int y,int r,int g,int b,int t){f.pixel(x,y,r,g,b,t);},
+            [&]{f.clear_buffers(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);});
+    }
+
+    TEST_CASE("OpenGL planar texture alpha preserves transparent texels") {
+        CRI072dGLSpriteFixture f;
+        Batch7878ImageFile alpha{f.file.path.string()+".tga"};
+        Cri074c::write_alpha_image(alpha.path);
+        std::unique_ptr<ITexture> texture(f.run.renderer.load_texture(alpha.path.string().c_str()));
+        REQUIRE(texture); CHECK(texture->get_width()==8); CHECK(texture->get_height()==8);
+        f.clear_color(0,0,1,1);
+        f.clear_buffers(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+        Cri074c::texture_alpha(f.run.renderer,texture.get(),f.width,f.height,
+            [&](int x,int y,int r,int g,int b,int t){f.pixel(x,y,r,g,b,t);});
+    }
+
+    TEST_CASE("OpenGL opposite facing camera reflects geometry independently of UV flips") {
+        CRI072dGLSpriteFixture f;
+        Cri074c::reflection(f.run.renderer,f.texture.get(),f.width,f.height,
+            [&](int x,int y,int r,int g,int b,int t){f.pixel(x,y,r,g,b,t);},
+            [&]{f.clear_buffers(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);});
+    }
+
+    TEST_CASE("OpenGL planar sprites clip at the logical canvas edge") {
+        CRI072dGLSpriteFixture f;
+        Cri074c::canvas_edge(f.run.renderer,f.texture.get(),f.width,f.height,
+            [&](int x,int y,int r,int g,int b,int t){f.pixel(x,y,r,g,b,t);},
+            [&]{f.clear_buffers(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);});
+    }
+
+    TEST_CASE("OpenGL planar submission preserves active legacy shader uniforms and scissor") {
+        CRI072dGLSpriteFixture f;
+        const auto get=reinterpret_cast<PFNGLGETINTEGERVPROC>(SDL_GL_GetProcAddress("glGetIntegerv"));
+        const auto loc=reinterpret_cast<PFNGLGETUNIFORMLOCATIONPROC>(SDL_GL_GetProcAddress("glGetUniformLocation"));
+        const auto uniform=reinterpret_cast<PFNGLGETUNIFORMFVPROC>(SDL_GL_GetProcAddress("glGetUniformfv"));
+        const auto enabled=reinterpret_cast<PFNGLISENABLEDPROC>(SDL_GL_GetProcAddress("glIsEnabled"));
+        const auto enable=reinterpret_cast<PFNGLENABLEPROC>(SDL_GL_GetProcAddress("glEnable"));
+        const auto disable=reinterpret_cast<PFNGLDISABLEPROC>(SDL_GL_GetProcAddress("glDisable"));
+        const auto scissor=reinterpret_cast<PFNGLSCISSORPROC>(SDL_GL_GetProcAddress("glScissor"));
+        const auto equation=reinterpret_cast<PFNGLBLENDEQUATIONSEPARATEPROC>(SDL_GL_GetProcAddress("glBlendEquationSeparate"));
+        const auto polygon=reinterpret_cast<PFNGLPOLYGONMODEPROC>(SDL_GL_GetProcAddress("glPolygonMode"));
+        REQUIRE(get); REQUIRE(loc); REQUIRE(uniform); REQUIRE(enabled);
+        REQUIRE(enable); REQUIRE(disable); REQUIRE(scissor); REQUIRE(equation); REQUIRE(polygon);
+        // Legacy transform path leaves the texture program active. Give
+        // its uniforms distinct values before testing restoration.
+        Transform tr;
+        tr.set_position(1,2,0);
+        tr.set_scale(2,3,1);
+        f.draw(tr,SpriteFlip::Horizontal,Color{.2f,.4f,.6f,.8f});
+        GLint program=0; get(GL_CURRENT_PROGRAM,&program);
+        REQUIRE(program!=0);
+        const char* names[]={"model","view","projection","tint_color"};
+        GLint locations[4]{};
+        GLfloat before[4][16]{};
+        for(int i=0;i<4;++i) {
+            locations[i]=loc(program,names[i]);
+            REQUIRE(locations[i]>=0);
+            uniform(program,locations[i],before[i]);
+        }
+        f.clear_buffers(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+        // Keep only bottom-right logical quadrant of the sprite.
+        enable(GL_SCISSOR_TEST);
+        scissor(f.cx, f.height-f.cy-12,12,12);
+        equation(GL_FUNC_REVERSE_SUBTRACT,GL_FUNC_SUBTRACT);
+        polygon(GL_FRONT_AND_BACK,GL_LINE);
+        f.run.renderer.draw_planar_sprite(f.texture.get(),Cri074c::square(),
+                                         Cri074c::centered(f.width,f.height));
+        f.pixel(f.cx+6,f.cy+6,255,255,255);
+        f.pixel(f.cx-6,f.cy-6,0,0,0);
+        GLint after_program=0; get(GL_CURRENT_PROGRAM,&after_program);
+        CHECK(after_program==program);
+        for(int i=0;i<4;++i) {
+            GLfloat after[16]{};
+            uniform(program,locations[i],after);
+            for(int j=0;j<(i==3?4:16);++j) CHECK(after[j]==before[i][j]);
+        }
+        CHECK(enabled(GL_SCISSOR_TEST)==GL_TRUE);
+        GLint box[4]{}; get(GL_SCISSOR_BOX,box);
+        CHECK(box[0]==f.cx); CHECK(box[1]==f.height-f.cy-12);
+        CHECK(box[2]==12); CHECK(box[3]==12);
+        GLint value=0; get(GL_BLEND_EQUATION_RGB,&value);
+        CHECK(value==GL_FUNC_REVERSE_SUBTRACT);
+        get(GL_BLEND_EQUATION_ALPHA,&value); CHECK(value==GL_FUNC_SUBTRACT);
+        GLint modes[2]{};get(GL_POLYGON_MODE,modes);
+        CHECK(modes[0]==GL_LINE);CHECK(modes[1]==GL_LINE);
+        disable(GL_SCISSOR_TEST); equation(GL_FUNC_ADD,GL_FUNC_ADD);
+        polygon(GL_FRONT_AND_BACK,GL_FILL);
+    }
+}

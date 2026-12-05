@@ -768,3 +768,72 @@ TEST_SUITE("CRI074b") {
         CHECK_FALSE(planar_detail::prepare(sprite,view).has_value());
     }
 }
+
+#include <Tests/SalixEngine/rendering/PlanarParityFixtures.h>
+
+TEST_SUITE("CRI074c") {
+    using namespace Salix;
+    TEST_CASE("SDL planar overlap follows submission order with straight alpha") {
+        CRI072bSpriteFixture f;
+        SDL_Rect region{}; SDL_RenderGetViewport(f.native,&region);
+        Cri074c::overlap(*f.run.renderer(),f.texture.get(),region.w,region.h,
+            [&](int x,int y,int r,int g,int b,int t){f.pixel(x,y,r,g,b,t);},
+            [&]{f.run.renderer()->clear();});
+    }
+
+    TEST_CASE("SDL planar texture alpha preserves transparent texels") {
+        CRI072bSpriteFixture f;
+        Batch7778TempFile alpha{f.file.path.string()+".tga"};
+        Cri074c::write_alpha_image(alpha.path);
+        std::unique_ptr<ITexture> texture(f.run.renderer()->load_texture(alpha.path.string().c_str()));
+        REQUIRE(texture); CHECK(texture->get_width()==8); CHECK(texture->get_height()==8);
+        REQUIRE(SDL_SetRenderDrawColor(f.native,0,0,255,255)==0);
+        REQUIRE(SDL_RenderClear(f.native)==0);
+        SDL_Rect region{}; SDL_RenderGetViewport(f.native,&region);
+        Cri074c::texture_alpha(*f.run.renderer(),texture.get(),region.w,region.h,
+            [&](int x,int y,int r,int g,int b,int t){f.pixel(x,y,r,g,b,t);});
+    }
+
+    TEST_CASE("SDL opposite facing camera reflects geometry independently of UV flips") {
+        CRI072bSpriteFixture f;
+        SDL_Rect region{}; SDL_RenderGetViewport(f.native,&region);
+        Cri074c::reflection(*f.run.renderer(),f.texture.get(),region.w,region.h,
+            [&](int x,int y,int r,int g,int b,int t){f.pixel(x,y,r,g,b,t);},
+            [&]{f.run.renderer()->clear();});
+    }
+
+    TEST_CASE("SDL planar sprites clip at the logical canvas edge") {
+        CRI072bSpriteFixture f;
+        SDL_Rect region{}; SDL_RenderGetViewport(f.native,&region);
+        Cri074c::canvas_edge(*f.run.renderer(),f.texture.get(),region.w,region.h,
+            [&](int x,int y,int r,int g,int b,int t){f.pixel(x,y,r,g,b,t);},
+            [&]{f.run.renderer()->clear();});
+    }
+
+    TEST_CASE("SDL rejects scaled regions without altering native scale or texture modulation") {
+        CRI072bSpriteFixture f;
+        SDL_Rect region{}; SDL_RenderGetViewport(f.native,&region);
+        const auto view=Cri074c::centered(region.w,region.h);
+        auto* raw=reinterpret_cast<SDL_Texture*>(f.texture->get_imgui_texture_id());
+        REQUIRE(raw);
+        REQUIRE(SDL_SetTextureColorMod(raw,31,63,127)==0);
+        REQUIRE(SDL_SetTextureAlphaMod(raw,91)==0);
+        REQUIRE(SDL_SetTextureBlendMode(raw,SDL_BLENDMODE_ADD)==0);
+        REQUIRE(SDL_RenderSetScale(f.native,2,2)==0);
+        f.run.renderer()->draw_planar_sprite(f.texture.get(),Cri074c::square(),view);
+        float sx=0,sy=0; SDL_RenderGetScale(f.native,&sx,&sy);
+        CHECK(sx==2); CHECK(sy==2);
+        REQUIRE(SDL_RenderSetScale(f.native,1,1)==0);
+        REQUIRE(SDL_RenderSetViewport(f.native,nullptr)==0);
+        f.pixel(f.cx+6,f.cy+6,0,0,0);
+        f.run.renderer()->draw_planar_sprite(f.texture.get(),Cri074c::square(),view);
+        f.pixel(f.cx+6,f.cy+6,255,255,255);
+        Uint8 r=0,g=0,b=0,a=0;
+        SDL_BlendMode blend{};
+        REQUIRE(SDL_GetTextureColorMod(raw,&r,&g,&b)==0);
+        REQUIRE(SDL_GetTextureAlphaMod(raw,&a)==0);
+        REQUIRE(SDL_GetTextureBlendMode(raw,&blend)==0);
+        CHECK(r==31); CHECK(g==63); CHECK(b==127); CHECK(a==91);
+        CHECK(blend==SDL_BLENDMODE_ADD);
+    }
+}

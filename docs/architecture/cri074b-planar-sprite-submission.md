@@ -75,3 +75,17 @@ No additional build or scope switch necessary for direct execution
 of these already rebuilt test binaries. Editor selected count to be
 confirmed from output; Game currently has fourteen cases. No new
 production changes or coverage run. Full ABI gate remains pending.
+
+## ABI consumer regression acceptance
+
+5 December 2026, ERIDU: documentation-only fast-forward
+6026f1c9..24493b8e (HEAD test/origin/test); executed the previously
+rebuilt binaries directly. Editor selected 554/554 cases and
+3391/3391 assertions, zero failures, 605 intentionally filtered.
+Game full suite 14/14 cases and 247/247 assertions, zero failures,
+zero skipped. Both doctest SUCCESS. Together with the accepted
+Engine regression at 6026f1c9, 1436 selected cases and 7757 assertions
+passed across the three modules. Required selected ABI consumer
+gate accepted. No fresh coverage measurement or post-change launcher
+visual smoke established. Existing MSB8028 and unrelated audit
+findings remain open. Proceed to CRI074c.
