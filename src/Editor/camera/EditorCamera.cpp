@@ -34,7 +34,10 @@ namespace Salix {
         bool projection_dirty = true;
 
         float fov = 60.0f;
-        float aspect_ratio = 16.0f / 9.0f; // This should be updated when the viewport resizes
+        float aspect_ratio = 16.0f / 9.0f;
+        // Remember the last valid offscreen viewport separately from window
+        // events, even while the camera is in spatial authoring mode.
+        float designer_aspect_ratio = 16.0f / 9.0f;
         float near_clip = 0.1f;
         float far_clip = 1000.0f;
         float orthographic_size = 10.0f; // Controls the "zoom" in ortho mode
@@ -461,15 +464,23 @@ namespace Salix {
     void EditorCamera::set_viewport_size(int width, int height) {
         if (height == 0 || (pimpl->planar_authoring && (width <= 0 || height < 0))) return; // Preserve valid planar aspect
     
-        // In your Pimpl struct, or as a direct member:
         pimpl->aspect_ratio = static_cast<float>(width) / static_cast<float>(height);
+        if (width > 0 && height > 0)
+            pimpl->designer_aspect_ratio = pimpl->aspect_ratio;
         pimpl->projection_dirty = true;
     }
 
     void EditorCamera::on_event(IEvent& event) {
         if (event.get_event_type() == EventType::WindowResize) {
+            // The application window is not the Designer render target.
+            if (pimpl->planar_authoring) return;
             auto& resize_event = static_cast<WindowResizeEvent&>(event);
-            set_viewport_size(resize_event.get_width(), resize_event.get_height());
+            // Preserve the legacy spatial response, without replacing the
+            // independently remembered offscreen viewport aspect.
+            if (resize_event.get_height() == 0) return;
+            pimpl->aspect_ratio = static_cast<float>(resize_event.get_width()) /
+                                  static_cast<float>(resize_event.get_height());
+            pimpl->projection_dirty = true;
         }
     }
 
@@ -506,6 +517,7 @@ namespace Salix {
             pimpl->transform.set_position(width * .5f,height * .5f,10.0f);
             pimpl->transform.set_rotation(0,0,0);
             pimpl->orthographic_size = height;
+            pimpl->aspect_ratio = pimpl->designer_aspect_ratio;
             pimpl->projection_mode = ProjectionMode::Orthographic;
         } else {
             pimpl->transform.set_position(pimpl->spatial_position);

@@ -1903,3 +1903,43 @@ TEST_SUITE("CRI077d4c") {
         CHECK(t->get_position()==Vector3(0,0,2));
     }
 }
+
+
+TEST_SUITE("CRI077d5b") {
+    TEST_CASE("Planar Designer panel retains actual viewport aspect on unrelated window resize") {
+        using namespace EditorCri;
+        DesignerViewportFixture v;
+        v.f.c.ctx.project_config.rendering_settings.intent=ProjectRenderingIntent::Planar2D;
+        // First resize the actual panel in spatial mode.
+        v.frame(600,400);
+        const auto first=v.f.panel.get_viewport_size();
+        REQUIRE(first.x>0);REQUIRE(first.y>0);
+        const auto creates=v.f.c.renderer.creates;
+        WindowResizeEvent wide(1600,400);
+        v.camera.on_event(wide);
+        v.camera.set_planar_authoring_mode(true);
+        REQUIRE(v.camera.is_planar_authoring_mode());
+        const auto before=v.camera.get_projection_matrix();
+        CHECK(before[1][1]/before[0][0]==doctest::Approx(
+            float(int(first.x))/float(int(first.y))));
+        WindowResizeEvent tall(400,1600);
+        v.camera.on_event(tall);
+        CHECK(v.camera.get_projection_matrix()==before);
+        v.frame(600,400);
+        CHECK(v.f.c.renderer.creates==creates);
+        CHECK(v.camera.get_projection_matrix()==before);
+        v.frame(800,300);
+        const auto second=v.f.panel.get_viewport_size();
+        REQUIRE(second.x>0);REQUIRE(second.y>0);
+        CHECK(v.f.c.renderer.creates>creates);
+        CHECK(v.f.c.renderer.width==int(second.x));
+        CHECK(v.f.c.renderer.height==int(second.y));
+        const auto after=v.camera.get_projection_matrix();
+        CHECK(after[1][1]/after[0][0]==doctest::Approx(
+            float(int(second.x))/float(int(second.y))));
+        CHECK(after[1][1]==before[1][1]);
+        CHECK(after[0][0]!=before[0][0]);
+        v.camera.on_event(wide);
+        CHECK(v.camera.get_projection_matrix()==after);
+    }
+}

@@ -25,3 +25,12 @@ is not implied. Native texture-alpha and viewport/aspect/lifetime
 edge cases remain separate. Expected full Editor 1191 cases, focused
 20 with previous five suites. Native validation pending. No new
 coverage or audit closure.
+
+## Native acceptance — CRI077d5a
+
+5 December 2026 ERIDU Windows x64 Debug, a7d86781. Pull, configure
+and SalixEditor_tests build succeeded. Focused: 20/20 cases, 777/777
+assertions, 1171 intentionally filtered. Full Editor: 1191/1191 cases,
+7310/7310 assertions, zero failed/skipped. +1 case and +198 assertions
+relative to d4c1. Accept seven native overlap/tint-alpha scenarios
+and geometric picking contract within tested conditions. No new coverage.

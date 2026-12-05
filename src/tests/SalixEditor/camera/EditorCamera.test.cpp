@@ -273,3 +273,44 @@ TEST_SUITE("CRI077d3") {
         CHECK(f.cam.get_projection_matrix()[0][0]==doctest::Approx(projection[1][1]/2));
     }
 }
+
+
+TEST_SUITE("CRI077d5b") {
+    TEST_CASE("Planar camera keeps offscreen aspect across window resize and mode transitions") {
+        using namespace Salix;
+        InitContext init{};
+        EditorContext ctx;ctx.init_context=&init;
+        ctx.project_config.rendering_settings.intent=ProjectRenderingIntent::Planar2D;
+        EditorCamera cam;cam.initialize(&ctx);
+        cam.set_viewport_size(800,400);
+        const auto spatial=cam.get_projection_matrix();
+        WindowResizeEvent wide(1200,300);
+        cam.on_event(wide);
+        CHECK(cam.get_projection_matrix()[0][0]==doctest::Approx(spatial[0][0]/2));
+        cam.set_planar_authoring_mode(true);
+        REQUIRE(cam.is_planar_authoring_mode());
+        const auto planar=cam.get_projection_matrix();
+        CHECK(planar[1][1]/planar[0][0]==doctest::Approx(2));
+        const auto position=cam.get_transform()->get_position();
+        WindowResizeEvent tall(300,1200);
+        cam.on_event(tall);
+        CHECK(cam.get_projection_matrix()==planar);
+        CHECK(cam.get_transform()->get_position()==position);
+        cam.set_viewport_size(300,600);
+        const auto resized=cam.get_projection_matrix();
+        CHECK(resized[1][1]/resized[0][0]==doctest::Approx(.5));
+        CHECK(resized[1][1]==planar[1][1]);
+        cam.set_viewport_size(-100,600);
+        cam.set_viewport_size(300,0);
+        cam.on_event(wide);
+        CHECK(cam.get_projection_matrix()==resized);
+        cam.set_projection_mode(ProjectionMode::Perspective);
+        CHECK_FALSE(cam.is_planar_authoring_mode());
+        cam.on_event(wide);
+        const auto perspective=cam.get_projection_matrix();
+        CHECK(perspective[1][1]/perspective[0][0]==doctest::Approx(4));
+        cam.set_planar_authoring_mode(true);
+        REQUIRE(cam.is_planar_authoring_mode());
+        CHECK(cam.get_projection_matrix()==resized);
+    }
+}
