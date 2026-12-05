@@ -4,6 +4,7 @@
 #include <Salix/math/PlanarDrawablePresentation.h>
 #include <Salix/rendering/PlanarSpritePass.h>
 #include <Salix/rendering/RealmPlanarView.h>
+#include <memory>
 
 namespace Salix {
     // Explicit, synchronous Engine operation on the caller-selected target.
@@ -37,11 +38,31 @@ namespace Salix {
         return {camera,present_planar_sprites(realm,renderer,fit,*camera.view)};
     }
 
-    // Engine startup/resize integration. Opt in only before polling
-    // gameplay input. SDL mode lasts until renderer shutdown; false means
-    // setup failed and the caller must not start the planar session.
-    // GL requires a current owned context and default draw framebuffer.
+    // Low-level Engine session setup, not a per-frame operation.
+    // SDL acquisition rejects a second acquire or incompatible state.
+    // GL validates the current owned context and default draw target.
     SALIX_API bool prepare_planar_window(IRenderer& renderer);
+
+    // Exclusive session ownership on the render thread. Acquire before
+    // polling gameplay input, close before changing state or destroying
+    // the renderer. No overlapping leases (including direct prepare calls).
+    // Restores PPU and ordinary SDL legacy window policy; no target switch.
+    class SALIX_API PlanarWindowSession {
+    public:
+        static std::unique_ptr<PlanarWindowSession> begin(IRenderer& renderer,float ppu);
+        ~PlanarWindowSession();
+        PlanarWindowSession(const PlanarWindowSession&)=delete;
+        PlanarWindowSession& operator=(const PlanarWindowSession&)=delete;
+        // Failure leaves the lease available for a retry; caller must
+        // not resume legacy rendering until restoration succeeds.
+        bool close();
+    private:
+        explicit PlanarWindowSession(IRenderer& renderer,float previous)
+            :renderer_(&renderer),previous_ppu_(previous) {}
+        IRenderer* renderer_;
+        float previous_ppu_;
+        bool acquired_=false;
+    };
 
     struct PlanarWindowSnapshot {
         glm::ivec2 window_extent;

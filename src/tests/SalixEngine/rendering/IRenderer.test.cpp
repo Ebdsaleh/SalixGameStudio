@@ -1099,3 +1099,83 @@ TEST_SUITE("CRI077b") {
             [&]{f.run.renderer()->clear();});
     }
 }
+
+TEST_SUITE("CRI077c1") {
+    using namespace Salix;
+    TEST_CASE("SDL planar session restores native logical policy and project density") {
+        CRI072bSpriteFixture f;
+        auto& renderer=*f.run.renderer();
+        renderer.on_window_resize(48,32);
+        float old_x=0,old_y=0;
+        SDL_RenderGetScale(f.native,&old_x,&old_y);
+        SDL_Rect old_vp{};
+        SDL_RenderGetViewport(f.native,&old_vp);
+        const float previous=renderer.get_pixels_per_unit();
+        auto lease=PlanarWindowSession::begin(renderer,80);
+        REQUIRE(lease);
+        CHECK(renderer.get_pixels_per_unit()==80);
+        REQUIRE(measure_planar_window(renderer,32,64).has_value());
+        CHECK_FALSE(PlanarWindowSession::begin(renderer,40));
+        CHECK(renderer.get_pixels_per_unit()==80);
+        REQUIRE(lease->close());
+        REQUIRE(lease->close());
+        CHECK(renderer.get_pixels_per_unit()==previous);
+        int lw=0,lh=0;
+        SDL_RenderGetLogicalSize(f.native,&lw,&lh);
+        CHECK(lw==48); CHECK(lh==32);
+        float sx=0,sy=0;
+        SDL_RenderGetScale(f.native,&sx,&sy);
+        CHECK(sx==old_x); CHECK(sy==old_y);
+        SDL_Rect vp{};
+        SDL_RenderGetViewport(f.native,&vp);
+        CHECK(vp.x==old_vp.x); CHECK(vp.y==old_vp.y);
+        CHECK(vp.w==old_vp.w); CHECK(vp.h==old_vp.h);
+        lease=PlanarWindowSession::begin(renderer,50);
+        REQUIRE(lease);
+        renderer.on_window_resize(60,40);
+        SDL_RenderGetLogicalSize(f.native,&lw,&lh);
+        CHECK(lw==0); CHECK(lh==0);
+        lease.reset();
+        SDL_RenderGetLogicalSize(f.native,&lw,&lh);
+        CHECK(lw==60); CHECK(lh==40);
+        CHECK(renderer.get_pixels_per_unit()==previous);
+        renderer.on_window_resize(32,24);
+        SDL_RenderGetLogicalSize(f.native,&lw,&lh);
+        CHECK(lw==32); CHECK(lh==24);
+    }
+
+    TEST_CASE("SDL planar session preserves raw viewport and rejects incompatible entry without mutation") {
+        CRI072bSpriteFixture f;
+        auto& renderer=*f.run.renderer();
+        const float previous=renderer.get_pixels_per_unit();
+        const SDL_Rect custom{2,3,24,20};
+        REQUIRE(SDL_RenderSetViewport(f.native,&custom)==0);
+        {
+            auto lease=PlanarWindowSession::begin(renderer,25);
+            REQUIRE(lease);
+            CHECK(renderer.get_pixels_per_unit()==25);
+        }
+        SDL_Rect actual{};
+        SDL_RenderGetViewport(f.native,&actual);
+        CHECK(actual.x==custom.x); CHECK(actual.y==custom.y);
+        CHECK(actual.w==custom.w); CHECK(actual.h==custom.h);
+        CHECK(renderer.get_pixels_per_unit()==previous);
+        int lw=0,lh=0;
+        SDL_RenderGetLogicalSize(f.native,&lw,&lh);
+        CHECK(lw==0); CHECK(lh==0);
+        CHECK_FALSE(PlanarWindowSession::begin(renderer,0));
+        REQUIRE(SDL_RenderSetScale(f.native,2,2)==0);
+        CHECK_FALSE(PlanarWindowSession::begin(renderer,25));
+        float sx=0,sy=0;
+        SDL_RenderGetScale(f.native,&sx,&sy);
+        CHECK(sx==2); CHECK(sy==2);
+        REQUIRE(SDL_RenderSetScale(f.native,1,1)==0);
+        const SDL_Rect clip{1,1,4,4};
+        REQUIRE(SDL_RenderSetClipRect(f.native,&clip)==0);
+        CHECK_FALSE(PlanarWindowSession::begin(renderer,25));
+        CHECK(SDL_RenderIsClipEnabled(f.native)==SDL_TRUE);
+        CHECK(renderer.get_pixels_per_unit()==previous);
+        MockIRenderer mock;
+        CHECK_FALSE(PlanarWindowSession::begin(mock,25));
+    }
+}

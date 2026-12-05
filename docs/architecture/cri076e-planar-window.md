@@ -57,3 +57,11 @@ window/drawable input mapping in tested configurations. No actual
 OS-driven resize or high-DPI event delivery acceptance. No new
 coverage measurement. Proceed to CRI077 integration decision gate;
 do not silently migrate existing callers.
+
+## Session policy supersession — CRI077c1
+
+Raw window setup now has an explicit release operation and a scoped
+PlanarWindowSession for ordinary window state and density restoration.
+A resize notification while active records the logical size the legacy
+callback would have set. See cri077c1-planar-session.md. No automatic
+caller activation yet.

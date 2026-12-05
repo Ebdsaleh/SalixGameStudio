@@ -33,9 +33,10 @@ namespace Salix{
             void clear() override;
             Color get_clear_color() const override;
             void on_window_resize(int width, int height) override;
-            // Engine-only session setup before input polling. Remains in raw
-            // drawable mode until shutdown; no change to legacy default.
+            // Engine-only session boundary. Restore ordinary legacy window
+            // logical-size policy on release (not arbitrary render-pass state).
             bool enable_planar_window_coordinates();
+            bool disable_planar_window_coordinates();
 
 
             // --- Native Renderer Specific handles ---

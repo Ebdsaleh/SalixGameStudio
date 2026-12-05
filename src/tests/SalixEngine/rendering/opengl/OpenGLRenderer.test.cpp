@@ -1187,3 +1187,34 @@ TEST_SUITE("CRI077b") {
             [&]{f.clear_buffers(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);});
     }
 }
+
+TEST_SUITE("CRI077c1") {
+    using namespace Salix;
+    TEST_CASE("OpenGL planar session restores density and leaves native viewport unchanged") {
+        Batch7778NativeGLRenderer f;
+        REQUIRE(f.ready);
+        f.renderer.begin_frame();
+        f.renderer.set_pixels_per_unit(12);
+        const auto get=reinterpret_cast<PFNGLGETINTEGERVPROC>(SDL_GL_GetProcAddress("glGetIntegerv"));
+        REQUIRE(get);
+        GLint before[4]{},after[4]{};
+        get(GL_VIEWPORT,before);
+        {
+            auto lease=PlanarWindowSession::begin(f.renderer,80);
+            REQUIRE(lease);
+            CHECK(f.renderer.get_pixels_per_unit()==80);
+            REQUIRE(measure_planar_window(f.renderer,32,64).has_value());
+        }
+        CHECK(f.renderer.get_pixels_per_unit()==12);
+        get(GL_VIEWPORT,after);
+        for(int i=0;i<4;++i) CHECK(after[i]==before[i]);
+        CHECK_FALSE(PlanarWindowSession::begin(f.renderer,-1));
+        const auto handle=f.renderer.create_framebuffer(32,32);
+        REQUIRE(handle!=0);
+        f.renderer.begin_render_pass(handle);
+        CHECK_FALSE(PlanarWindowSession::begin(f.renderer,80));
+        CHECK(f.renderer.get_pixels_per_unit()==12);
+        f.renderer.end_render_pass();
+        f.renderer.delete_framebuffer(handle);
+    }
+}

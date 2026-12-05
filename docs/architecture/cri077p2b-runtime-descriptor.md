@@ -39,3 +39,15 @@ Expected Game full suite 17 cases (14 + 3), native validation pending.
 No fresh coverage measurement. Next: runtime planar session integration
 and authored Realm conversion gate. Save Realm as Draft recorded
 separately as future feature; no authoring or persistence writes added.
+
+## Native acceptance
+
+5 December 2026 ERIDU, HEAD test/origin/test 15bfe7b7.
+Configure 17:26:36.53–17:26:37.74 exit 0. Engine, Game, Editor,
+launcher and affected test targets rebuilt. Selected Engine
+1556/1556 cases, 8234/8234 assertions, 7027 filtered; full Game
+17/17 cases, 330/330 assertions, no filtered cases. Both SUCCESS.
+Combined 1573 cases / 8564 assertions, zero failures. Game increases
+by three cases and 83 assertions from CRI065 acceptance. Expected
+absent-plugin diagnostics do not establish runtime readiness.
+MSB8028 persists. No new coverage measurement. Proceed to CRI077c1.

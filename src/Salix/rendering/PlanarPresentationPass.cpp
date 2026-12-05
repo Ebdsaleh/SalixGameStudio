@@ -181,6 +181,34 @@ namespace Salix {
         return false;
     }
 
+    std::unique_ptr<PlanarWindowSession> PlanarWindowSession::begin(IRenderer& renderer,float ppu) {
+        const float previous=renderer.get_pixels_per_unit();
+        if (!std::isfinite(ppu) || ppu<=0 ||
+            !std::isfinite(previous) || previous<=0) return nullptr;
+        auto session=std::unique_ptr<PlanarWindowSession>(new PlanarWindowSession(renderer,previous));
+        if (!prepare_planar_window(renderer)) return nullptr;
+        session->acquired_=true;
+        renderer.set_pixels_per_unit(ppu);
+        if (renderer.get_pixels_per_unit()!=ppu) return nullptr;
+        return session;
+    }
+
+    bool PlanarWindowSession::close() {
+        if (!acquired_) return true;
+        if (auto* sdl=dynamic_cast<SDLRenderer*>(renderer_)) {
+            if (!sdl->disable_planar_window_coordinates()) return false;
+        }
+        renderer_->set_pixels_per_unit(previous_ppu_);
+        if (renderer_->get_pixels_per_unit()!=previous_ppu_) return false;
+        acquired_=false;
+        return true;
+    }
+
+    PlanarWindowSession::~PlanarWindowSession() {
+        if (!close())
+            std::cerr<<"Planar window session: legacy renderer restoration failed\n";
+    }
+
     std::optional<PlanarWindowSnapshot> measure_planar_window(
         IRenderer& renderer,int logical_width,int logical_height) {
         SDL_Window* window=nullptr;

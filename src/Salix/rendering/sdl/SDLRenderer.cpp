@@ -27,6 +27,9 @@ namespace Salix {
         bool reported_nonplanar_sprite = false;
         bool reported_geometry_failure = false;
         bool planar_window_coordinates = false;
+        int legacy_logical_width=0, legacy_logical_height=0;
+        SDL_Rect legacy_raw_viewport{};
+        bool planar_resize_received=false;
     };
 
     SDLRenderer::SDLRenderer() : pimpl(std::make_unique<Pimpl>()) {}
@@ -308,17 +311,48 @@ namespace Salix {
 
     bool SDLRenderer::enable_planar_window_coordinates() {
         auto* native=pimpl->sdl_renderer;
-        if (!native || !pimpl->sdl_window || SDL_GetRenderTarget(native)) return false;
-        int w=0,h=0;
-        if (SDL_GetRendererOutputSize(native,&w,&h)!=0 || w<=0 || h<=0)
-            return false;
-        // This is session setup, not a scoped pass. If a native call
-        // fails the caller must abort setup (not assume rollback).
+        if (!native || !pimpl->sdl_window || SDL_GetRenderTarget(native) ||
+            pimpl->planar_window_coordinates || SDL_RenderIsClipEnabled(native)) return false;
+        int w=0,h=0,lw=0,lh=0;
+        float sx=0,sy=0;
+        SDL_RenderGetLogicalSize(native,&lw,&lh);
+        SDL_RenderGetScale(native,&sx,&sy);
+        if (SDL_GetRendererOutputSize(native,&w,&h)!=0 || w<=0 || h<=0 ||
+            (lw==0 && lh==0 && (sx!=1 || sy!=1)) ||
+            (lw==0)!=(lh==0)) return false;
+        // Logical mode is the normal SDL-managed Fit state. For an
+        // unscaled raw window preserve its viewport if no resize occurs.
+        SDL_RenderGetViewport(native,&pimpl->legacy_raw_viewport);
+        pimpl->legacy_logical_width=lw;
+        pimpl->legacy_logical_height=lh;
+        pimpl->planar_resize_received=false;
+        pimpl->planar_window_coordinates=true;
         if (SDL_RenderSetLogicalSize(native,0,0)!=0 ||
             SDL_RenderSetScale(native,1,1)!=0 ||
             SDL_RenderSetViewport(native,nullptr)!=0 ||
-            SDL_RenderSetClipRect(native,nullptr)!=0) return false;
-        pimpl->planar_window_coordinates=true;
+            SDL_RenderSetClipRect(native,nullptr)!=0) {
+            if (!disable_planar_window_coordinates())
+                std::cerr<<"SDL planar window: setup rollback failed\n";
+            return false;
+        }
+        return true;
+    }
+
+    bool SDLRenderer::disable_planar_window_coordinates() {
+        auto* native=pimpl->sdl_renderer;
+        if (!pimpl->planar_window_coordinates) return true;
+        if (!native || SDL_GetRenderTarget(native)) return false;
+        const int w=pimpl->legacy_logical_width,h=pimpl->legacy_logical_height;
+        // SDL recomputes its logical viewport/scale for current output.
+        // Do not reconstruct a scaled viewport from rounded SDL getters.
+        if (SDL_RenderSetLogicalSize(native,w,h)!=0) return false;
+        if (w==0 && h==0) {
+            if (SDL_RenderSetScale(native,1,1)!=0 ||
+                SDL_RenderSetViewport(native,pimpl->planar_resize_received?
+                    nullptr:&pimpl->legacy_raw_viewport)!=0) return false;
+        }
+        if (SDL_RenderSetClipRect(native,nullptr)!=0) return false;
+        pimpl->planar_window_coordinates=false;
         return true;
     }
 
@@ -326,6 +360,10 @@ namespace Salix {
     
         if (pimpl->sdl_renderer && width > 0 && height > 0) {
             if (pimpl->planar_window_coordinates) {
+                // Record the policy legacy on_window_resize would apply.
+                pimpl->legacy_logical_width=width;
+                pimpl->legacy_logical_height=height;
+                pimpl->planar_resize_received=true;
                 // Resize notification dimensions are window coordinates,
                 // not drawable pixels. Let SDL resolve the full native
                 // window viewport, never reinstate logical scaling.
