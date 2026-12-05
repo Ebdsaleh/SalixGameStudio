@@ -1398,3 +1398,69 @@ TEST_SUITE("CRI077e5b") {
         CHECK(read_text(path)==source);
     }
 }
+
+
+#include <iterator>
+TEST_SUITE("CRI077e5c") {
+    TEST_CASE("Native publication verifies real texture, preserves existing runtime and rejects corrupt input") {
+        using namespace Salix;
+        using namespace EditorCri;
+        namespace fs=std::filesystem;
+        const auto shaders=cri077d_shaders();
+        TempRealm temp;
+        ScopedWorkingDir working(temp);
+        fs::create_directories("Assets/Shaders");
+        fs::copy(shaders,"Assets/Shaders",fs::copy_options::recursive);
+        fs::create_directories("Assets/Images");
+        const auto root=fs::current_path();
+        const auto image=root/"Assets"/"Images"/"Ghost.bmp";
+        Cri077dSDL sdl;
+        REQUIRE(sdl.ready);
+        OpenGLRenderer renderer;
+        WindowConfig config;
+        config.title="CRI077e5c Native publication";config.width=128;config.height=96;
+        REQUIRE(renderer.initialize(config));
+        std::unique_ptr<SDL_Surface,decltype(&SDL_FreeSurface)> surface(
+            SDL_CreateRGBSurfaceWithFormat(0,8,4,32,SDL_PIXELFORMAT_RGBA32),SDL_FreeSurface);
+        REQUIRE(surface);
+        REQUIRE(SDL_FillRect(surface.get(),nullptr,SDL_MapRGBA(surface->format,255,255,255,255))==0);
+        REQUIRE(SDL_SaveBMP(surface.get(),image.string().c_str())==0);
+        const auto source=R"yaml(Entities:
+  - {id: 11, name: Camera, elements: {Transform: {id: 21, position: {x: 0, y: 0, z: 10}}, BoxCollider: {id: 22}, Camera: {id: 23, active: true, projection_mode: Orthographic, orthographic_size: 7.2}}}
+  - {id: 12, name: Ghost, elements: {Transform: {id: 24, scale: {x: -2, y: 3, z: 1}}, BoxCollider: {id: 25}, Sprite2D: {id: 26, texture_path: Assets/Images/Ghost.bmp, width: 8, height: 4, flip_v: true}}}
+)yaml";
+        const auto path=temp.write(source);
+        ProjectRenderingSettings settings;
+        settings.intent=ProjectRenderingIntent::Planar2D;
+        settings.logical_width=128;settings.logical_height=72;settings.pixels_per_unit=10;
+        renderer.set_pixels_per_unit(23);
+        const auto parent=root/"Assets"/"Realms"/"Runtime output";
+        REQUIRE(fs::create_directories(parent));
+        const auto destination=parent/"Ghost runtime.json", other=parent/"Ghost recovered.json";
+        auto published=publish_planar_realm_for_conversion(path,root.string(),settings,renderer,destination.string());
+        INFO(published.error);REQUIRE(published.published);CHECK(published.error.empty());
+        CHECK(published.cleanup_warning.empty());CHECK(published.bytes_written>0);
+        REQUIRE(fs::is_regular_file(destination));
+        const auto original=read_text(destination.string());
+        CHECK(fs::file_size(destination)==published.bytes_written);
+        CHECK(renderer.get_pixels_per_unit()==23);
+        CHECK(renderer.get_current_framebuffer_binding()==0);
+        CHECK(read_text(path)==source);
+        {std::ofstream out(image,std::ios::binary|std::ios::trunc);out<<"not a bitmap";}
+        published=publish_planar_realm_for_conversion(path,root.string(),settings,renderer,other.string());
+        CHECK_FALSE(published.published);CHECK(published.error.find("texture load failed")!=std::string::npos);
+        CHECK(published.bytes_written==0);CHECK_FALSE(fs::exists(other));
+        CHECK(read_text(destination.string())==original);
+        CHECK(std::distance(fs::directory_iterator(parent),fs::directory_iterator{})==1);
+        REQUIRE(SDL_SaveBMP(surface.get(),image.string().c_str())==0);
+        published=publish_planar_realm_for_conversion(path,root.string(),settings,renderer,other.string());
+        INFO(published.error);REQUIRE(published.published);CHECK(published.error.empty());
+        CHECK(published.cleanup_warning.empty());CHECK(published.bytes_written>0);
+        CHECK(read_text(destination.string())==original);
+        CHECK(fs::is_regular_file(other));
+        CHECK(std::distance(fs::directory_iterator(parent),fs::directory_iterator{})==2);
+        CHECK(renderer.get_pixels_per_unit()==23);
+        CHECK(renderer.get_current_framebuffer_binding()==0);
+        CHECK(read_text(path)==source);
+    }
+}

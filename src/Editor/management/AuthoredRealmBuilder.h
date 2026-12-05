@@ -57,4 +57,25 @@ namespace Salix {
         const std::string& filepath, const std::string& absolute_project_root,
         const ProjectRenderingSettings& settings, IRenderer& renderer,
         const std::string& absolute_staging_parent);
+
+    struct AuthoredRealmPublicationResult {
+        bool published = false;
+        std::uintmax_t bytes_written = 0;
+        std::string error;
+        // A successful move is irreversible here. Cleanup failure after it
+        // is a warning, not a false report that nothing was published.
+        std::string cleanup_warning;
+    };
+
+    // Create-only publication of the exact verified staged JSON. Destination
+    // must be absolute, with an existing canonical parent below (or equal to)
+    // project Assets/Realms, and an unused ordinary filename. Never replace.
+    // No descriptor changes, launch, authored saves or live Realm activation.
+    // Same synchronous renderer/context requirements as roundtrip validation.
+    // On failure published=false and bytes_written=0. On success published=true,
+    // bytes_written>0 and error.empty(); cleanup_warning may be nonempty.
+    EDITOR_API AuthoredRealmPublicationResult publish_planar_realm_for_conversion(
+        const std::string& filepath, const std::string& absolute_project_root,
+        const ProjectRenderingSettings& settings, IRenderer& renderer,
+        const std::string& absolute_destination);
 }

@@ -11,6 +11,8 @@
 #include <Salix/ecs/Camera.h>
 #include <Salix/ecs/Sprite2D.h>
 #include <iterator>
+#include <Salix/assets/AssetManager.h>
+#include <Salix/core/InitContext.h>
 
 namespace {
 using namespace EditorCri;
@@ -957,5 +959,182 @@ Entities:
         INFO(result.error);CHECK(result.error.empty());CHECK(result.bytes_written>0);
         CHECK(fs::is_empty(parent));CHECK(renderer.paths.size()==6);CHECK(renderer.destroyed==5);
         CHECK(renderer.planar_sprite_calls==0);CHECK(read_text(path)==source);
+    }
+}
+
+
+namespace {
+    struct PublicationTextureProbe : RoundtripTextureProbe {
+        std::filesystem::path destination;
+        bool compete=false, leave_stage_file=false;
+        std::string verified_bytes;
+        Salix::ITexture* load_texture(const char* path) override {
+            // Second decode occurs during actual runtime reload, after save
+            // and before publication. Observe the staged bytes and exercise
+            // a competing destination or unrelated staging-directory debris.
+            CHECK_FALSE(std::filesystem::exists(destination));
+            if(paths.size()==1) {
+                for(const auto& entry:std::filesystem::directory_iterator(destination.parent_path())) {
+                    if(!entry.is_directory() ||
+                        entry.path().filename().string().find("salix-realm-stage-")!=0)continue;
+                    const auto archive=entry.path()/"candidate.json";
+                    if(!std::filesystem::is_regular_file(archive))continue;
+                    verified_bytes=EditorCri::read_text(archive.string());
+                    if(leave_stage_file) {
+                        std::ofstream out(entry.path()/"unrelated.txt",std::ios::binary);
+                        out<<"do not delete";
+                    }
+                }
+                if(compete) {
+                    std::ofstream out(destination,std::ios::binary);
+                    out<<"competing artifact";
+                }
+            }
+            return RoundtripTextureProbe::load_texture(path);
+        }
+    };
+}
+TEST_SUITE("CRI077e5c") {
+    using namespace EditorCri;
+    TEST_CASE("Create-only publication moves exact verified bytes and supports independent runtime reload") {
+        namespace fs=std::filesystem;
+        PlanarConversionInput f;
+        const auto parent=f.root/"Assets"/"Realms"/"Runtime output";
+        REQUIRE(fs::create_directories(parent));
+        const auto destination=parent/"Ghost runtime.json";
+        const auto descriptor=f.root/"project.salixproj";
+        {std::ofstream out(descriptor,std::ios::binary);out<<"descriptor sentinel";}
+        const auto source=f.source("texture_path: Assets/Images/ghost.png, flip_h: true, sorting_layer: -3");
+        const auto path=f.file.write(source);
+        const auto cwd=fs::current_path(), global=Salix::g_project_root_path;
+        PublicationTextureProbe renderer;renderer.destination=destination;renderer.ppu=23;
+        const auto result=publish_planar_realm_for_conversion(
+            path,f.root.string(),conversion_settings(),renderer,destination.string());
+        INFO(result.error);REQUIRE(result.published);CHECK(result.error.empty());
+        CHECK(result.cleanup_warning.empty());CHECK(result.bytes_written>0);
+        REQUIRE(fs::is_regular_file(destination));
+        CHECK(fs::file_size(destination)==result.bytes_written);
+        REQUIRE_FALSE(renderer.verified_bytes.empty());
+        CHECK(read_text(destination.string())==renderer.verified_bytes);
+        CHECK(renderer.paths.size()==2);CHECK(renderer.destroyed==2);
+        CHECK(std::distance(fs::directory_iterator(parent),fs::directory_iterator{})==1);
+        CHECK(read_text(path)==source);CHECK(read_text(descriptor.string())=="descriptor sentinel");
+        CHECK(fs::current_path()==cwd);CHECK(Salix::g_project_root_path==global);
+        CHECK(renderer.ppu==23);CHECK(renderer.planar_sprite_calls==0);
+        const auto again=publish_planar_realm_for_conversion(
+            path,f.root.string(),conversion_settings(),renderer,destination.string());
+        CHECK_FALSE(again.published);CHECK(again.bytes_written==0);CHECK_FALSE(again.error.empty());
+        CHECK(renderer.paths.size()==2);CHECK(read_text(destination.string())==renderer.verified_bytes);
+        // Relocation of a verified archive does not embed a staging path.
+        RoundtripTextureProbe independent;
+        {
+            AssetManager assets(f.root);assets.initialize(&independent);
+            InitContext context{};context.renderer=&independent;context.asset_manager=&assets;
+            auto realm=Realm::load_from_file(destination.string(),context);
+            REQUIRE(realm);CHECK(realm->get_main_camera_entity_id()==id(11));
+            auto* entity=realm->get_entity_by_id(id(12));REQUIRE(entity);
+            auto* sprite=entity->get_element<Sprite2D>();REQUIRE(sprite);
+            CHECK(sprite->get_texture_path()=="Assets/Images/ghost.png");
+            CHECK(sprite->get_flip_h());CHECK(sprite->get_sorting_layer()==-3);
+            CHECK(sprite->get_texture_width()==80);CHECK(sprite->get_texture()!=nullptr);
+        }
+        CHECK(independent.destroyed==1);
+    }
+
+    TEST_CASE("Publication rejects occupied, invalid and out-of-tree destinations before texture acquisition") {
+        namespace fs=std::filesystem;
+        PlanarConversionInput f;
+        const auto parent=f.root/"Assets"/"Realms";
+        REQUIRE(fs::create_directories(parent/"directory"));
+        const auto existing=parent/"Existing.json";
+        const auto descriptor=f.root/"project.salixproj";
+        {std::ofstream out(existing,std::ios::binary);out<<"prior";}
+        {std::ofstream out(descriptor,std::ios::binary);out<<"descriptor";}
+        const auto source=f.source("texture_path: Assets/Images/ghost.png");
+        const auto path=f.file.write(source);
+        RoundtripTextureProbe renderer;
+        for(const auto& destination : {std::string("relative.json"),path,descriptor.string(),
+                existing.string(),(parent/"directory").string(),
+                (parent/"missing"/"New.json").string(),(f.root/"outside.json").string(),
+                (parent/"../Images/New.json").string(),(parent/"NUL.json").string(),
+                (parent/"COM1.json").string(),(parent/"bad.json:stream").string(),
+                (parent/"bad.json.").string(),(parent/"bad.json ").string()}) {
+            const auto result=publish_planar_realm_for_conversion(
+                path,f.root.string(),conversion_settings(),renderer,destination);
+            INFO(destination);INFO(result.error);
+            CHECK_FALSE(result.published);CHECK(result.bytes_written==0);CHECK_FALSE(result.error.empty());
+        }
+        CHECK(renderer.paths.empty());CHECK(renderer.destroyed==0);
+        CHECK(read_text(path)==source);CHECK(read_text(existing.string())=="prior");
+        CHECK(read_text(descriptor.string())=="descriptor");CHECK_FALSE(fs::exists(f.root/"outside.json"));
+        CHECK(std::distance(fs::directory_iterator(parent),fs::directory_iterator{})==2);
+    }
+
+    TEST_CASE("Publication fails closed on reload-only failure and semantic mismatch, then recovers") {
+        namespace fs=std::filesystem;
+        PlanarConversionInput f;
+        const auto parent=f.root/"Assets"/"Realms";
+        REQUIRE(fs::create_directories(parent));
+        const auto destination=parent/"New.json";
+        const auto source=f.source("texture_path: Assets/Images/ghost.png");
+        const auto path=f.file.write(source);
+        RoundtripTextureProbe renderer;
+        renderer.fail_on=2;renderer.resize_on=4;
+        for(const auto* diagnostic:{"texture load","decoded dimensions"}) {
+            const auto result=publish_planar_realm_for_conversion(
+                path,f.root.string(),conversion_settings(),renderer,destination.string());
+            INFO(result.error);CHECK_FALSE(result.published);CHECK(result.bytes_written==0);
+            CHECK(result.error.find(diagnostic)!=std::string::npos);
+            CHECK_FALSE(fs::exists(destination));CHECK(fs::is_empty(parent));CHECK(read_text(path)==source);
+        }
+        const auto result=publish_planar_realm_for_conversion(
+            path,f.root.string(),conversion_settings(),renderer,destination.string());
+        INFO(result.error);REQUIRE(result.published);CHECK(result.error.empty());
+        CHECK(result.cleanup_warning.empty());CHECK(renderer.paths.size()==6);
+        CHECK(renderer.destroyed==5);CHECK(fs::is_regular_file(destination));
+        CHECK(std::distance(fs::directory_iterator(parent),fs::directory_iterator{})==1);
+    }
+
+    TEST_CASE("Competing destination created during reload is never overwritten") {
+        namespace fs=std::filesystem;
+        PlanarConversionInput f;
+        const auto parent=f.root/"Assets"/"Realms";
+        REQUIRE(fs::create_directories(parent));
+        const auto destination=parent/"Race.json";
+        const auto source=f.source("texture_path: Assets/Images/ghost.png");
+        const auto path=f.file.write(source);
+        PublicationTextureProbe renderer;renderer.destination=destination;renderer.compete=true;
+        const auto result=publish_planar_realm_for_conversion(
+            path,f.root.string(),conversion_settings(),renderer,destination.string());
+        INFO(result.error);CHECK_FALSE(result.published);CHECK(result.bytes_written==0);
+        CHECK(result.error.find("publication failed")!=std::string::npos);
+        REQUIRE_FALSE(renderer.verified_bytes.empty());
+        CHECK(read_text(destination.string())=="competing artifact");
+        CHECK(renderer.paths.size()==2);CHECK(renderer.destroyed==2);
+        CHECK(read_text(path)==source);
+        CHECK(std::distance(fs::directory_iterator(parent),fs::directory_iterator{})==1);
+    }
+
+    TEST_CASE("Post-publication nonempty stage cleanup reports warning without deleting unrelated file") {
+        namespace fs=std::filesystem;
+        PlanarConversionInput f;
+        const auto parent=f.root/"Assets"/"Realms";
+        REQUIRE(fs::create_directories(parent));
+        const auto destination=parent/"New.json";
+        const auto path=f.file.write(f.source("texture_path: Assets/Images/ghost.png"));
+        PublicationTextureProbe renderer;renderer.destination=destination;renderer.leave_stage_file=true;
+        const auto result=publish_planar_realm_for_conversion(
+            path,f.root.string(),conversion_settings(),renderer,destination.string());
+        INFO(result.error);REQUIRE(result.published);CHECK(result.error.empty());
+        CHECK_FALSE(result.cleanup_warning.empty());CHECK(result.bytes_written>0);
+        CHECK(read_text(destination.string())==renderer.verified_bytes);
+        int directories=0;
+        for(const auto& entry:fs::directory_iterator(parent)) {
+            if(!entry.is_directory())continue;
+            ++directories;
+            CHECK(read_text((entry.path()/"unrelated.txt").string())=="do not delete");
+            CHECK_FALSE(fs::exists(entry.path()/"candidate.json"));
+        }
+        CHECK(directories==1);CHECK(renderer.destroyed==2);
     }
 }

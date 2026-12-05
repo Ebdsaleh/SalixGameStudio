@@ -19,6 +19,13 @@
 #include <system_error>
 #include <algorithm>
 #include <Salix/core/InitContext.h>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <Windows.h>
 
 namespace Salix {
     namespace {
@@ -370,6 +377,62 @@ namespace Salix {
         }
     }
 
+    // Conservative portable filename subset; no ADS, device names, trailing
+    // dot/space or special Win32 namespace syntax in the leaf. Extension is
+    // deliberately not prescribed (the payload is runtime JSON).
+    bool ordinary_output_filename(const std::filesystem::path& filename) {
+        const auto name = filename.wstring();
+        if (name.empty() || name.back()==L'.' || name.back()==L' ') return false;
+        const auto alnum=[](wchar_t ch) {
+            return (ch>=L'A' && ch<=L'Z') || (ch>=L'a' && ch<=L'z') ||
+                (ch>=L'0' && ch<=L'9');
+        };
+        if (!alnum(name.front())) return false;
+        for (const auto ch:name)
+            if (!alnum(ch) && ch!=L'_' && ch!=L'-' && ch!=L'.' && ch!=L' ')
+                return false;
+        auto stem=name.substr(0,name.find(L'.'));
+        while (!stem.empty() && stem.back()==L' ') stem.pop_back();
+        for (auto& ch:stem) if (ch>=L'a' && ch<=L'z') ch-=L'a'-L'A';
+        if (stem==L"CON" || stem==L"PRN" || stem==L"AUX" || stem==L"NUL")
+            return false;
+        if (stem.size()==4 && (stem.substr(0,3)==L"COM" || stem.substr(0,3)==L"LPT") &&
+            stem[3]>=L'0' && stem[3]<=L'9') return false;
+        return true;
+    }
+
+    std::filesystem::path checked_publication_destination(
+        const std::string& absolute_project_root, const std::string& absolute_destination) {
+        namespace fs=std::filesystem;
+        const fs::path requested(absolute_destination), requested_root(absolute_project_root);
+        if (!requested.is_absolute() || !requested_root.is_absolute())
+            throw std::runtime_error("absolute project root and destination required");
+        if (!ordinary_output_filename(requested.filename()))
+            throw std::runtime_error("invalid runtime artifact filename");
+        for (const auto& part:requested.relative_path())
+            if (part==L"." || part==L"..")
+                throw std::runtime_error("destination dot segments are not supported");
+        const auto root=fs::canonical(requested_root);
+        const auto parent=fs::canonical(requested.parent_path());
+        if (!fs::is_directory(root) || !fs::is_directory(parent))
+            throw std::runtime_error("project root and destination parent must be existing directories");
+        const auto required=root/"Assets"/"Realms";
+        auto actual=parent.begin();
+        for (auto expected=required.begin(); expected!=required.end(); ++expected,++actual)
+            if (actual==parent.end() || *actual!=*expected)
+                throw std::runtime_error("destination must be below project Assets/Realms");
+        const auto destination=parent/requested.filename();
+        std::error_code ec;
+        const auto status=fs::symlink_status(destination,ec);
+        // Fail closed on access errors and on any occupied name, including
+        // directories and dangling links. The move repeats the no-replace
+        // guarantee at commit time; this early check is not the guard.
+        if ((ec && ec!=std::errc::no_such_file_or_directory) ||
+            status.type()!=fs::file_type::not_found)
+            throw std::runtime_error("destination already exists or cannot be inspected");
+        return destination;
+    }
+
     // No recursive deletion and no reuse of an existing directory. This is
     // ordinary cooperative filesystem staging, not an adversarial sandbox.
     class PrivateRealmStage {
@@ -426,12 +489,13 @@ namespace Salix {
     }
 
     namespace {
-    AuthoredRealmStageResult validate_stage(
+    AuthoredRealmPublicationResult run_stage(
         const std::string& filepath, const std::string& absolute_project_root,
         const ProjectRenderingSettings& settings, IRenderer& renderer,
-        const std::string& absolute_staging_parent, bool verify_reload) {
+        const std::string& absolute_staging_parent, bool verify_reload,
+        const std::filesystem::path& destination = {}) {
         PrivateRealmStage stage;
-        AuthoredRealmStageResult result;
+        AuthoredRealmPublicationResult result;
         try {
             const std::filesystem::path requested(absolute_staging_parent);
             if (!requested.is_absolute())
@@ -442,9 +506,9 @@ namespace Salix {
 
             AssetManager assets;
             auto candidate = build_planar_realm_for_conversion(filepath, absolute_project_root, settings);
-            if (!candidate.realm) return {0, std::move(candidate.error)};
+            if (!candidate.realm) return {false,0,std::move(candidate.error),{}};
             auto error = verify_candidate_assets(candidate, absolute_project_root, settings, renderer, assets);
-            if (!error.empty()) return {0, std::move(error)};
+            if (!error.empty()) return {false,0,std::move(error),{}};
 
             // Never pass the authored source, descriptor, or final output to
             // the destructive Realm writer. Only our newly reserved child.
@@ -467,15 +531,39 @@ namespace Salix {
                 if (!reloaded) throw std::runtime_error("runtime reload failed");
                 verify_reloaded_realm(*candidate.realm,*reloaded,settings);
             }
+            if (!destination.empty()) {
+                // The archive reader and its isolated cache have finished.
+                // Publish exactly those bytes, not a second serialization.
+                // Same-parent staging, no MOVEFILE_REPLACE_EXISTING and no
+                // MOVEFILE_COPY_ALLOWED: fail rather than overwrite or copy.
+                // This is the sole publication/commit point on Windows.
+                if (!verify_reload)
+                    throw std::logic_error("publication requires semantic reload");
+                if (!MoveFileExW(stage.file().c_str(),destination.c_str(),0)) {
+                    const auto code=GetLastError();
+                    throw std::system_error(static_cast<int>(code),std::system_category(),
+                        "runtime artifact publication failed");
+                }
+                result.published=true;
+            }
         } catch (const std::exception& error) {
-            result = {0, std::string("Realm staging: ") + error.what()};
+            result = {false,0,std::string("Realm staging: ") + error.what(),{}};
         }
         if (!stage.cleanup()) {
-            result.bytes_written = 0;
-            if (!result.error.empty()) result.error += "; ";
-            result.error += "Realm staging: temporary archive cleanup failed";
+            const std::string diagnostic="Realm staging: temporary archive cleanup failed";
+            if (result.published) {
+                result.cleanup_warning=diagnostic;
+            } else {
+                result.bytes_written=0;
+                if (!result.error.empty()) result.error += "; ";
+                result.error += diagnostic;
+            }
         }
         return result;
+    }
+
+    AuthoredRealmStageResult validation_result(AuthoredRealmPublicationResult result) {
+        return {result.bytes_written,std::move(result.error)};
     }
     } // namespace
 
@@ -483,13 +571,26 @@ namespace Salix {
         const std::string& filepath, const std::string& absolute_project_root,
         const ProjectRenderingSettings& settings, IRenderer& renderer,
         const std::string& absolute_staging_parent) {
-        return validate_stage(filepath,absolute_project_root,settings,renderer,absolute_staging_parent,false);
+        return validation_result(run_stage(filepath,absolute_project_root,settings,renderer,absolute_staging_parent,false));
     }
 
     AuthoredRealmStageResult validate_planar_realm_roundtrip_for_conversion(
         const std::string& filepath, const std::string& absolute_project_root,
         const ProjectRenderingSettings& settings, IRenderer& renderer,
         const std::string& absolute_staging_parent) {
-        return validate_stage(filepath,absolute_project_root,settings,renderer,absolute_staging_parent,true);
+        return validation_result(run_stage(filepath,absolute_project_root,settings,renderer,absolute_staging_parent,true));
+    }
+
+    AuthoredRealmPublicationResult publish_planar_realm_for_conversion(
+        const std::string& filepath, const std::string& absolute_project_root,
+        const ProjectRenderingSettings& settings, IRenderer& renderer,
+        const std::string& absolute_destination) {
+        try {
+            const auto destination=checked_publication_destination(absolute_project_root,absolute_destination);
+            return run_stage(filepath,absolute_project_root,settings,renderer,
+                destination.parent_path().string(),true,destination);
+        } catch (const std::exception& error) {
+            return {false,0,std::string("Realm publication: ")+error.what(),{}};
+        }
     }
 }

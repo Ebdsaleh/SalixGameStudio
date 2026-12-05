@@ -37,3 +37,15 @@ and recovery), one native OpenGL decode/corrupt/recover case. Expected
 Engine 8598, Editor 1228, Game 20. Native tests pending. No direct
 malformed staged archive injection or exhaustive comparator mutation
 tests yet. Next e5c publication requires explicit destination policy.
+
+## Native acceptance — CRI077e5b
+
+Two owner-native Windows Debug full regression captures give identical
+Engine 8598/29247, Editor 1228/8833, Game 20/549, total 9846/38629;
+zero failed/skipped. +5 cases and +101 assertions over e5a. Native
+Ghost.bmp dual decode/corrupt/recover observed. Latest capture 8766
+lines; no build or exact local revision header. Accepted for continuation
+with provenance limitation. Owner reports an earlier intermittent Engine
+failure no longer reproducible; ChronoTimer/SDLTimer tolerance is a
+hypothesis only, no failed assertion captured. Defer timer reliability
+review; no tolerance changes or fresh coverage claim.
