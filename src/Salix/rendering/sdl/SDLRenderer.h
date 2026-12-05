@@ -39,7 +39,7 @@ namespace Salix{
             SDL_Window* get_sdl_window() const;
 
 
-            void set_viewport(int x, int y, int width, int height) override { x, y, width, height = 0; return;}
+            void set_viewport(int x, int y, int width, int height) override;
             void set_pixels_per_unit(float ppu) override;
             float get_pixels_per_unit() const override;
             // Delcare Texture loading.

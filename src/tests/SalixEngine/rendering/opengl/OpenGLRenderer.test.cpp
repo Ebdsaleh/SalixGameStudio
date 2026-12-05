@@ -1006,3 +1006,29 @@ TEST_SUITE("CRI075b") {
             [&]{f.clear_buffers(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);});
     }
 }
+
+#include <Tests/SalixEngine/rendering/DrawableFitFixtures.h>
+TEST_SUITE("CRI076b") {
+    using namespace Salix;
+    TEST_CASE("OpenGL common viewport supports offset Fit and clips bars") {
+        CRI072dGLSpriteFixture f;
+        IRenderer& renderer=f.run.renderer;
+        const auto get=reinterpret_cast<PFNGLGETINTEGERVPROC>(SDL_GL_GetProcAddress("glGetIntegerv"));
+        REQUIRE(get);
+        Cri076b::fit_pixels(renderer,f.texture.get(),f.width,f.height,
+            [&](const DrawableFitViewport& fit) {
+                const auto origin=drawable_fit_gl_origin(fit);
+                renderer.set_viewport(origin.x,origin.y,fit.extent.x,fit.extent.y);
+            },
+            [&](const DrawableFitViewport& fit) {
+                GLint actual[4]{}; get(GL_VIEWPORT,actual);
+                const auto origin=drawable_fit_gl_origin(fit);
+                CHECK(actual[0]==origin.x); CHECK(actual[1]==origin.y);
+                CHECK(actual[2]==fit.extent.x); CHECK(actual[3]==fit.extent.y);
+                GLint target=0; get(GL_DRAW_FRAMEBUFFER_BINDING,&target);
+                CHECK(target==static_cast<GLint>(f.target));
+            },
+            [&](int x,int y,int r,int g,int b,int t){f.pixel(x,y,r,g,b,t);},
+            [&]{f.clear_buffers(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);});
+    }
+}

@@ -52,3 +52,15 @@ git pull --ff-only && git log -1 --oneline && salix set-test Engine && salix con
 ```
 
 Expected 1079 cases. No full coverage run, no main/tag changes.
+
+## Native acceptance
+
+5 December 2026 ERIDU, HEAD test/origin/test 5269fd81, Engine scope.
+Configure successful and incremental build successful; this log
+does not show a fresh compile of the math translation unit.
+1079/1079 selected tests, 5722/5722 assertions, zero failures,
+7461 intentionally filtered, doctest SUCCESS. Eight new cases and
+96 additional assertions. MSB8028 persists. Accept mathematical
+Fit foundation, not native viewport or actual DPI integration.
+No fresh coverage measurement. Proceed to isolated native viewport
+validation without changing the project/pass or inheritance policy.

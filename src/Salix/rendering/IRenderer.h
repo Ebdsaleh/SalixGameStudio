@@ -37,6 +37,9 @@ namespace Salix {
         virtual void end_frame() = 0;
         virtual void set_pixels_per_unit(float ppu) = 0;
         virtual float get_pixels_per_unit() const = 0;
+        // Native viewport origin: SDL top-left, OpenGL bottom-left.
+        // For planar Fit, use a positive contained drawable rectangle;
+        // SDL requires unit native scale. Caller owns pass setup/restore.
         virtual void set_viewport(int x, int y, int width, int height) = 0;
 
         virtual void on_window_resize(int width, int height) = 0;

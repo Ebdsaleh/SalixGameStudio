@@ -268,7 +268,7 @@ TEST_SUITE("Salix::rendering::IRendererBatch7578") {
         Batch7578SDLRendererProbe run; REQUIRE(run.renderer() != nullptr);
         CHECK(dynamic_cast<Salix::IRenderTargetProvider*>(run.renderer()) == nullptr);
     }
-    TEST_CASE("batch7578 SDL concrete viewport stub accepts arbitrary rectangle") {
+    TEST_CASE("batch7578 SDL uninitialized viewport call remains safe") {
         Batch7578SDLRendererProbe run; REQUIRE(run.renderer() != nullptr);
         CHECK_NOTHROW(run.renderer()->set_viewport(-75, 78, 757, 578));
     }
@@ -863,5 +863,72 @@ TEST_SUITE("CRI075b") {
         Cri075b::authored_pass(*f.run.renderer(),f.file.path,region.w,region.h,
             [&](int x,int y,int r,int g,int b,int t){f.pixel(x,y,r,g,b,t);},
             [&]{f.run.renderer()->clear();});
+    }
+}
+
+#include <Tests/SalixEngine/rendering/DrawableFitFixtures.h>
+TEST_SUITE("CRI076b") {
+    using namespace Salix;
+    TEST_CASE("SDL common viewport supports offset Fit and clips bars") {
+        CRI072bSpriteFixture f;
+        int dw=0,dh=0;
+        REQUIRE(SDL_GetRendererOutputSize(f.native,&dw,&dh)==0);
+        IRenderer& renderer=*f.run.renderer();
+        Cri076b::fit_pixels(renderer,f.texture.get(),dw,dh,
+            [&](const DrawableFitViewport& fit) {
+                renderer.set_viewport(fit.origin.x,fit.origin.y,fit.extent.x,fit.extent.y);
+            },
+            [&](const DrawableFitViewport& fit) {
+                SDL_Rect actual{};
+                SDL_RenderGetViewport(f.native,&actual);
+                CHECK(actual.x==fit.origin.x); CHECK(actual.y==fit.origin.y);
+                CHECK(actual.w==fit.extent.x); CHECK(actual.h==fit.extent.y);
+                float sx=0,sy=0; SDL_RenderGetScale(f.native,&sx,&sy);
+                CHECK(sx==1); CHECK(sy==1);
+            },
+            [&](int x,int y,int r,int g,int b,int t){f.pixel(x,y,r,g,b,t);},
+            [&]{renderer.clear();});
+    }
+
+    TEST_CASE("SDL viewport rejects invalid and scaled rectangles without state mutation") {
+        CRI072bSpriteFixture f;
+        IRenderer& renderer=*f.run.renderer();
+        int dw=0,dh=0;
+        REQUIRE(SDL_GetRendererOutputSize(f.native,&dw,&dh)==0);
+        renderer.set_viewport(5,7,24,20);
+        const auto check_region=[&](const SDL_Rect& expected) {
+            SDL_Rect actual{};
+            SDL_RenderGetViewport(f.native,&actual);
+            CHECK(actual.x==expected.x); CHECK(actual.y==expected.y);
+            CHECK(actual.w==expected.w); CHECK(actual.h==expected.h);
+        };
+        const SDL_Rect valid{5,7,24,20};
+        check_region(valid);
+        const SDL_Rect clip{2,3,8,9};
+        REQUIRE(SDL_RenderSetClipRect(f.native,&clip)==0);
+        for (auto rect : {SDL_Rect{-1,0,24,20},SDL_Rect{0,0,0,20},
+                          SDL_Rect{0,0,24,-1},SDL_Rect{dw,dh,1,1},
+                          SDL_Rect{1,1,(std::numeric_limits<int>::max)(),20}}) {
+            renderer.set_viewport(rect.x,rect.y,rect.w,rect.h);
+            check_region(valid);
+        }
+        REQUIRE(SDL_RenderSetScale(f.native,2,2)==0);
+        SDL_Rect scaled{};
+        SDL_RenderGetViewport(f.native,&scaled);
+        SDL_Rect scaled_clip{};
+        SDL_RenderGetClipRect(f.native,&scaled_clip);
+        renderer.set_viewport(0,0,12,12);
+        check_region(scaled);
+        float sx=0,sy=0; SDL_RenderGetScale(f.native,&sx,&sy);
+        CHECK(sx==2); CHECK(sy==2);
+        SDL_Rect after_clip{};
+        SDL_RenderGetClipRect(f.native,&after_clip);
+        CHECK(after_clip.x==scaled_clip.x); CHECK(after_clip.y==scaled_clip.y);
+        CHECK(after_clip.w==scaled_clip.w); CHECK(after_clip.h==scaled_clip.h);
+        CHECK(SDL_RenderIsClipEnabled(f.native)==SDL_TRUE);
+        REQUIRE(SDL_RenderSetScale(f.native,1,1)==0);
+        REQUIRE(SDL_RenderSetClipRect(f.native,nullptr)==0);
+        renderer.set_viewport(0,0,dw,dh);
+        check_region(SDL_Rect{0,0,dw,dh});
     }
 }

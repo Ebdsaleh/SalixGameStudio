@@ -287,6 +287,23 @@ namespace Salix {
         }
     }
 
+    void SDLRenderer::set_viewport(int x, int y, int width, int height) {
+        auto* renderer=pimpl->sdl_renderer;
+        if (!renderer || x<0 || y<0 || width<=0 || height<=0) return;
+        // Native Fit callers establish unit scale before setting a
+        // drawable rectangle. Do not silently reset SDL logical size,
+        // scale, clip or render target (legacy resize behavior is separate).
+        float sx=0,sy=0;
+        SDL_RenderGetScale(renderer,&sx,&sy);
+        if (sx!=1.0f || sy!=1.0f) return;
+        int dw=0,dh=0;
+        if (SDL_GetRendererOutputSize(renderer,&dw,&dh)!=0 ||
+            x>dw || y>dh || width>dw-x || height>dh-y) return;
+        const SDL_Rect region{x,y,width,height};
+        if (SDL_RenderSetViewport(renderer,&region)!=0)
+            std::cerr << "SDLRenderer: viewport setup failed: " << SDL_GetError() << '\n';
+    }
+
     void SDLRenderer::on_window_resize(int width, int height) {
     
         if (pimpl->sdl_renderer && width > 0 && height > 0) {
