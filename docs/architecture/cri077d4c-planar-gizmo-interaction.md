@@ -48,3 +48,15 @@ Original failing assertion is retained; add world-distance expectations
 for both equal steps, reversal and stationary checks. No new test case.
 Expected focused 19 and full 1190; native rerun pending. No claim that
 other gesture/lifetime edge cases or coverage have been validated.
+
+## Native acceptance — CRI077d4c1
+
+5 December 2026 ERIDU Windows x64 Debug, 4fbbf050. Both build targets
+configured and built successfully. Focused: 19/19 cases, 579/579
+assertions, 1171 intentionally filtered. Full Editor: 1190/1190 cases,
+7112/7112 assertions, zero failed/skipped. +3 cases and +131 assertions
+relative to d4b. Accept d4c/c1 interaction gate within tested gestures:
+repeated equal steps, reversal, no stationary drift, rotation and scale,
+selection ownership and intended property writeback. No new coverage.
+Standalone configure transcript is the earlier 18:17 run; both current
+builds confirm configuration.

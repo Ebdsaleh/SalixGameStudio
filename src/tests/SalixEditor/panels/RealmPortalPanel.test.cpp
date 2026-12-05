@@ -629,3 +629,159 @@ TEST_SUITE("CRI077d2a") {
         renderer.delete_framebuffer(designer.get_framebuffer_id());
     }
 }
+
+
+TEST_SUITE("CRI077d5a") {
+    TEST_CASE("Native planar Designer and Portal agree on overlapping sprite layers, tint alpha and geometric picking") {
+        using namespace Salix;
+        using namespace EditorCri;
+        namespace fs=std::filesystem;
+        const auto shaders=cri077d_shaders();
+        TempRealm temp;
+        ScopedWorkingDir working(temp);
+        fs::create_directories("Assets/Shaders");
+        fs::copy(shaders,"Assets/Shaders",fs::copy_options::recursive);
+        Cri077dSDL sdl;
+        REQUIRE(sdl.ready);
+        OpenGLRenderer renderer;
+        WindowConfig config;
+        config.title="CRI077d5a Planar overlap";config.width=128;config.height=96;
+        REQUIRE(renderer.initialize(config));
+        const auto read=reinterpret_cast<PFNGLREADPIXELSPROC>(SDL_GL_GetProcAddress("glReadPixels"));
+        REQUIRE(read);
+
+        // Solid opaque white texels isolate layer and tint-alpha composition.
+        const auto image=fs::absolute("White.bmp");
+        std::unique_ptr<SDL_Surface,decltype(&SDL_FreeSurface)> surface(
+            SDL_CreateRGBSurfaceWithFormat(0,8,8,32,SDL_PIXELFORMAT_RGBA32),SDL_FreeSurface);
+        REQUIRE(surface);
+        REQUIRE(SDL_FillRect(surface.get(),nullptr,SDL_MapRGBA(surface->format,255,255,255,255))==0);
+        REQUIRE(SDL_SaveBMP(surface.get(),image.string().c_str())==0);
+
+        AssetManager assets;
+        assets.initialize(&renderer);
+        PanelContext c;
+        c.init.renderer=&renderer;
+        c.ctx.renderer=&renderer;
+        c.ctx.asset_manager=&assets;
+        c.ctx.grid_settings.snap_enabled=false;
+        auto& settings=c.ctx.project_config.rendering_settings;
+        settings.intent=ProjectRenderingIntent::Planar2D;
+        settings.logical_width=128;settings.logical_height=72;settings.pixels_per_unit=10;
+        EditorCamera editor_camera;
+        editor_camera.initialize(&c.ctx);
+        editor_camera.set_planar_authoring_mode(true);
+        REQUIRE(editor_camera.is_planar_authoring_mode());
+        editor_camera.focus_on(glm::vec3(20,20,0));
+        editor_camera.set_viewport_size(1280,720);
+        editor_camera.set_orthographic_size(7.2f);
+        c.ctx.editor_camera=&editor_camera;
+        RealmDesignerPanel designer;
+        RealmPortalPanel portal;
+        designer.initialize(&c.ctx);
+        REQUIRE(c.ctx.preview_realm);
+        c.ctx.active_realm=c.ctx.preview_realm.get();
+        auto& realm=*c.ctx.preview_realm;
+        portal.initialize(&c.ctx);
+        REQUIRE(designer.get_framebuffer_id()!=0);
+        REQUIRE(portal.get_framebuffer_id()!=0);
+        REQUIRE(designer.get_framebuffer_id()!=portal.get_framebuffer_id());
+
+        const auto add=[&](uint64_t n,float z,int layer,const Color& tint) {
+            // Author identity for picking, and explicitly create the live
+            // fixture as in the existing PlanarPickingFixture.
+            auto a=entity(n,"Layered sprite");
+            auto t=element("Transform",1000+n,"{position: {x: 20,y: 20,z: 0}, rotation: {x: 0,y: 0,z: 0}, scale: {x: 1,y: 1,z: 1}}");
+            t.owner_id=a.id;t.data["position"]["z"]=z;a.elements.push_back(t);
+            auto e=element("Sprite2D",2000+n,"{name: Sprite2D}");
+            e.owner_id=a.id;a.elements.push_back(e);
+            c.ctx.editor_realm_manager->add_entity(a);
+            auto* sprite=add_textured_sprite(realm,assets,n,image.string().c_str());
+            sprite->use_entity_rotation=false;
+            sprite->get_owner()->get_transform()->set_position(20,20,z);
+            sprite->set_sorting_layer(layer);
+            sprite->color=tint;
+            auto* box=sprite->get_owner()->get_element<BoxCollider>();
+            REQUIRE(box);box->set_visibility(false);
+            return sprite;
+        };
+        // Deliberately insert high layer first, then lower layer, then a
+        // tied high layer. Nearer Z must not win over painter order.
+        auto* green=add(21,-2,5,Color(0,1,0,1));
+        auto* red=add(22,2,0,Color(1,0,0,1));
+        auto* blue=add(23,-3,5,Color(0,0,1,1));
+        auto* camera=realm.create_entity(id(11),"Gameplay camera")->add_element<Camera>();
+        REQUIRE(camera);
+        camera->get_owner()->get_transform()->set_position(20,20,10);
+        camera->set_projection_mode(ProjectionMode::Orthographic);
+        camera->set_orthographic_size(7.2f);
+        camera->set_viewport_size(100,100);
+        realm.set_active_camera_entity(id(11));
+        auto* box=camera->get_owner()->get_element<BoxCollider>();
+        REQUIRE(box);box->set_visibility(false);
+        const auto gameplay_projection=camera->get_projection_matrix();
+        const auto editor_projection=editor_camera.get_projection_matrix();
+        renderer.set_pixels_per_unit(23);
+
+        using RGB=std::array<unsigned char,3>;
+        const auto sample=[&](uint32_t target,int x,int y) {
+            renderer.begin_render_pass(target);
+            std::array<unsigned char,4> pixel{};
+            read(x,y,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel.data());
+            renderer.end_render_pass();
+            return RGB{pixel[0],pixel[1],pixel[2]};
+        };
+        const auto check_rgb=[](const char* label,const RGB& actual,const RGB& expected) {
+            INFO(label);
+            INFO("actual RGB = (" << int(actual[0]) << "," << int(actual[1]) << "," << int(actual[2])
+                 << "), expected RGB = (" << int(expected[0]) << "," << int(expected[1]) << "," << int(expected[2]) << ")");
+            for(int channel=0;channel<3;++channel) {
+                CAPTURE(channel);
+                CHECK(std::abs(int(actual[channel])-int(expected[channel]))<=2);
+            }
+        };
+        const auto verify=[&](const char* stage,const RGB& expected,uint64_t picked) {
+            INFO(stage);
+            designer.on_render();
+            REQUIRE_FALSE(designer.has_incomplete_planar_content_for_testing());
+            portal.on_render();
+            REQUIRE(portal.has_planar_frame_for_testing());
+            const auto d=sample(designer.get_framebuffer_id(),640,360);
+            const auto p=sample(portal.get_framebuffer_id(),640,360);
+            check_rgb("Designer vs expected",d,expected);
+            check_rgb("Portal vs expected",p,expected);
+            check_rgb("Designer vs Portal",d,p);
+            check_rgb("Designer background",sample(designer.get_framebuffer_id(),590,360),RGB{26,26,51});
+            check_rgb("Portal background",sample(portal.get_framebuffer_id(),590,360),RGB{0,0,0});
+            // Same pixel center as GL readback, accounting for the image's
+            // top-left origin and an arbitrary offset in the GUI.
+            designer.pick_at_for_testing(ImVec2(660.5f,389.5f),ImVec2(20,30),ImVec2(1300,750),false);
+            CHECK(c.ctx.selected_entity_id==id(picked));
+            CHECK(c.ctx.selected_entity==realm.get_entity_by_id(id(picked)));
+            CHECK(renderer.get_pixels_per_unit()==23);
+            CHECK(renderer.get_current_framebuffer_binding()==0);
+            CHECK(renderer.get_active_camera()==&editor_camera);
+            CHECK(camera->get_projection_matrix()==gameplay_projection);
+            CHECK(editor_camera.get_projection_matrix()==editor_projection);
+            CHECK(realm.get_main_camera_entity_id()==id(11));
+        };
+        verify("Equal layer: later insertion wins despite farther Z",RGB{0,0,255},23);
+        blue->color=Color(0,0,1,.5f);
+        verify("Half-alpha blue over opaque green",RGB{0,128,128},23);
+        blue->color=Color(0,0,1,0);
+        verify("Zero tint alpha is invisible and not pickable",RGB{0,255,0},21);
+        blue->color=Color(0,0,1,1);
+        blue->set_visibility(false);
+        verify("Hidden sprite is not drawn or picked",RGB{0,255,0},21);
+        red->set_sorting_layer(6);
+        verify("Layer edit takes priority over earlier ordering",RGB{255,0,0},22);
+        red->get_owner()->set_visible(false);
+        blue->set_visibility(true);
+        verify("Hidden owner and recovered sprite",RGB{0,0,255},23);
+        green->set_sorting_layer(7);
+        verify("Live layer change restores green as topmost",RGB{0,255,0},21);
+        renderer.set_active_camera(nullptr);
+        renderer.delete_framebuffer(portal.get_framebuffer_id());
+        renderer.delete_framebuffer(designer.get_framebuffer_id());
+    }
+}
