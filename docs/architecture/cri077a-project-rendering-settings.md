@@ -46,3 +46,16 @@ git pull --ff-only && git log -1 --oneline && salix set-test Engine && salix con
 At least 1107 cases plus expanded existing project suites. Next
 CRI077b approved signed-scale behavior; selective parent inheritance
 remains deferred.
+
+## Native acceptance
+
+5 December 2026 ERIDU Windows x64 Debug, HEAD test/origin/test
+4955da1c. Configure exit 0, application/Engine/Editor/Game DLLs and
+Engine tests rebuilt successfully. 1481/1481 selected Engine cases,
+7746/7746 assertions, zero failures, 7087 intentionally filtered,
+doctest SUCCESS. Eight new cases, 374 existing project-related cases
+added to selection, 1205 additional passing assertions. Both actual
+external template creation scenarios and empty Realm deserialization
+passed. MSB8028 persists. Expected missing DLL diagnostics in
+metadata fixtures do not establish runtime readiness. No Editor
+project-opening test or fresh coverage measurement.

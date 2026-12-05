@@ -1178,3 +1178,12 @@ TEST_SUITE("CRI076e") {
         CHECK(f.run.renderer.get_current_framebuffer_binding()==target);
     }
 }
+
+TEST_SUITE("CRI077b") {
+    TEST_CASE("OpenGL authored Sprite2D inherits signed scale without Entity rotation") {
+        CRI072dGLSpriteFixture f;
+        Cri077b::signed_scale_pixels(f.run.renderer,f.file.path,f.width,f.height,
+            [&](int x,int y,int r,int g,int b,int t){f.pixel(x,y,r,g,b,t);},
+            [&]{f.clear_buffers(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);});
+    }
+}

@@ -55,3 +55,12 @@ Nine new tests and 177 additional existing Sprite2D tests selected
 relative to CRI074c; 905 additional passing assertions. MSB8028
 persists. Accept isolated resolver; no fresh coverage measurement.
 Inheritance choice remains provisional until dispatch migration.
+
+## Approved policy supersession (CRI077b)
+
+The historical position-only test/policy above was provisional.
+Owner approved independent signed XY scale inheritance at 2c91f71b.
+CRI077b retains full inheritance when true; when false, keep world
+anchor and multiply authored XY scales across the Transform hierarchy,
+ignoring rotation and shear in the sprite basis. Legacy Editor/runtime
+callers remain unchanged. See cri077b-signed-scale.md.

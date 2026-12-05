@@ -146,3 +146,38 @@ remediation on the existing course.
 
 CRI077a implements the approved descriptor-only foundation; see
 [CRI077a](cri077a-project-rendering-settings.md). Native acceptance pending.
+
+## Editor descriptor/persistence finding — CRI077a native acceptance
+
+Owner clarified that the actual Editor workflow relies on YAML/binary,
+with JSON project opening not established. Pinned 4955da1c review:
+LaunchState open callback records selected descriptor and directory,
+then switches state; EditorState::on_enter retrieves the selected
+path but loads fixed Assets/Scenes/default_realm.yaml from the project
+directory instead of parsing the descriptor. RealmLoader expects YAML
+Entities, not Cereal JSON entities. EditorDataMode is Live/Yaml, not
+a descriptor format enum. TestProjectYaml.salixproj uses historical
+scenes/starting_scene and lacks project_file. ProjectSettingsPanel
+edits in-memory grid settings; Save Changes is still a persistence TODO.
+The Engine's JSON path is accepted, but Editor open is not.
+Do not imply binary Editor loading from archive unit tests.
+
+Recommended for owner review: one typed project descriptor model,
+YAML as canonical editable authoring format (human-readable,
+diffable), retain Cereal JSON compatibility with actual tested
+Engine descriptors, preserve old binary data and use explicitly
+versioned compiled/runtime export if needed. Keep descriptor format
+separate from Realm content format and EditorDataMode. Normalize
+legacy scene/realm keys only in a deliberate compatibility loader,
+reject conflicting aliases, derive project root from selected file
+rather than stale absolute saved path. Share validated rendering
+settings between Editor and Game; do not duplicate settings per
+format. Keep application/window/backend preferences and editor-only
+grid/navigation state separate from authored game configuration.
+Metadata parsing must not load native game DLLs merely to open settings.
+Actual YAML authored Realm to runtime integration and save/reopen
+remain separate explicit gates; no implicit conversion or rewriting.
+Recommend a bounded shared descriptor loader/Editor selection gate
+before normal runtime/Editor dispatch. No format policy approved
+or implemented by this note. CRI077b can proceed independently
+under existing signed-scale approval.

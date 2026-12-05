@@ -1089,3 +1089,13 @@ TEST_SUITE("CRI076e") {
         CHECK_FALSE(measure_planar_window(mock,32,64).has_value());
     }
 }
+
+TEST_SUITE("CRI077b") {
+    TEST_CASE("SDL authored Sprite2D inherits signed scale without Entity rotation") {
+        CRI072bSpriteFixture f;
+        SDL_Rect region{}; SDL_RenderGetViewport(f.native,&region);
+        Cri077b::signed_scale_pixels(*f.run.renderer(),f.file.path,region.w,region.h,
+            [&](int x,int y,int r,int g,int b,int t){f.pixel(x,y,r,g,b,t);},
+            [&]{f.run.renderer()->clear();});
+    }
+}

@@ -136,7 +136,7 @@ TEST_SUITE("CRI075a") {
         CHECK(s->flip==SpriteFlip::None);
     }
 
-    TEST_CASE("position-only mode inherits anchor but ignores parent and entity basis") {
+    TEST_CASE("rotation-disabled mode inherits anchor and signed scale but ignores parent and entity rotation") {
         Entity parent;
         Cri075aFixture f;
         f.owner.set_parent(&parent);
@@ -149,9 +149,10 @@ TEST_SUITE("CRI075a") {
         f.sprite.set_offset({1,2});
         auto s=f.resolve();
         REQUIRE(s.has_value());
-        expect_xy075(s->world_center,6,11);
-        expect_xy075(s->unit_to_world[0],2,0);
-        expect_xy075(s->unit_to_world[1],0,1);
+        // World anchor (5,9), signed local XY products (-4,12).
+        expect_xy075(s->world_center,1,33);
+        expect_xy075(s->unit_to_world[0],-8,0);
+        expect_xy075(s->unit_to_world[1],0,12);
         f.sprite.set_use_entity_rotation(true);
         CHECK_FALSE(f.resolve().has_value());
     }
@@ -220,5 +221,79 @@ TEST_SUITE("CRI075a") {
         auto prepared=planar_detail::prepare(*b,view);
         REQUIRE(prepared.has_value());
         expect_xy075(prepared->center,90,-10);
+    }
+}
+
+TEST_SUITE("CRI077b") {
+    using namespace Salix;
+    TEST_CASE("independent scale applies before sprite-local rotation and preserves top-left pivot") {
+        Cri075aFixture f;
+        f.tr().set_position(3,4,0);
+        f.tr().set_rotation(20,30,45);
+        f.tr().set_scale(2,-3,1);
+        f.sprite.set_use_entity_rotation(false);
+        f.sprite.set_local_rotation(90);
+        f.sprite.set_offset({1,-2});
+        f.sprite.set_pivot({0,0});
+        auto s=f.resolve();
+        REQUIRE(s.has_value());
+        expect_xy075(s->unit_to_world[0],0,-6);
+        expect_xy075(s->unit_to_world[1],-2,0);
+        expect_xy075(s->world_center,6,7);
+        expect_xy075(point075(*s,0,0),5,10);
+        CHECK(glm::determinant(s->unit_to_world)<0);
+        f.sprite.set_flip_h(true);
+        f.sprite.set_flip_v(true);
+        auto flipped=f.resolve();
+        REQUIRE(flipped.has_value());
+        CHECK(flipped->unit_to_world==s->unit_to_world);
+        CHECK(flipped->world_center==s->world_center);
+        CHECK(flipped->flip==SpriteFlip::Both);
+    }
+
+    TEST_CASE("signed scale multiplies across all ancestors and refreshes without shear") {
+        Entity grandparent;
+        Entity parent;
+        Cri075aFixture f;
+        parent.set_parent(&grandparent);
+        f.owner.set_parent(&parent);
+        grandparent.get_transform()->set_scale(-2,3,1);
+        grandparent.get_transform()->set_rotation(0,0,90);
+        parent.get_transform()->set_scale(-3,2,1);
+        parent.get_transform()->set_rotation(0,0,35);
+        f.tr().set_scale(.5f,-2,1);
+        f.tr().set_rotation(0,0,25);
+        auto a=f.resolve();
+        REQUIRE(a.has_value());
+        expect_xy075(a->unit_to_world[0],6,0);
+        expect_xy075(a->unit_to_world[1],0,-12);
+        expect_xy075(a->world_center,0,0);
+        grandparent.get_transform()->set_scale(4,3,1);
+        auto b=f.resolve();
+        REQUIRE(b.has_value());
+        expect_xy075(b->unit_to_world[0],-12,0);
+        expect_xy075(b->unit_to_world[1],0,-12);
+        expect_xy075(a->unit_to_world[0],6,0);
+        CHECK(glm::determinant(a->unit_to_world)<0);
+        CHECK(glm::determinant(b->unit_to_world)>0);
+    }
+
+    TEST_CASE("rotation-disabled mode rejects degenerate and nonfinite XY scales") {
+        Entity parent;
+        Cri075aFixture f;
+        f.owner.set_parent(&parent);
+        f.sprite.set_use_entity_rotation(false);
+        f.tr().set_scale(0,1,1);
+        CHECK_FALSE(f.resolve().has_value());
+        f.tr().set_scale(1,1,1);
+        parent.get_transform()->set_scale(1,0,1);
+        CHECK_FALSE(f.resolve().has_value());
+        parent.get_transform()->set_scale(std::numeric_limits<float>::infinity(),1,1);
+        CHECK_FALSE(f.resolve().has_value());
+        parent.get_transform()->set_scale(1,1,1);
+        f.tr().set_scale(1,1,0);
+        REQUIRE(f.resolve().has_value()); // Z scale is not planar geometry.
+        f.tr().set_scale(-1,1,1);
+        REQUIRE(f.resolve().has_value());
     }
 }

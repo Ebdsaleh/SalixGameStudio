@@ -9,8 +9,9 @@ namespace Salix {
     // Geometry resolution for a deliberately selected planar pass only.
     // The caller supplies the Sprite2D's Transform and density. Visibility,
     // lifetime, texture provenance, sorting and pass selection are separate.
-    // Position-only mode deliberately mirrors the existing Editor policy:
-    // inherit the world anchor, not rotation or scale (not a 3D billboard).
+    // CRI077b: without Entity rotation, retain the world anchor and
+    // axis-wise signed authored XY scale products through the hierarchy.
+    // Do not inherit rotation or shear in this mode (not a 3D billboard).
     // Full inheritance retains the complete signed XY affine basis.
     // No mutation, no renderer calls, no persisted settings.
     inline std::optional<PlanarSprite> resolve_planar_sprite(
@@ -48,6 +49,20 @@ namespace Salix {
                     std::abs(axis.z)>length*1.0e-5) return std::nullopt;
                 basis[c]=glm::dvec2(axis.x,axis.y);
             }
+        } else {
+            // Do not decompose the rotated world matrix: reflection signs
+            // and shear can make that decomposition ambiguous. Compose the
+            // authored local axis scales, including the owner.
+            glm::dvec2 scale(1.0);
+            for (auto* node=&transform; node; node=node->get_parent()) {
+                const auto& local=node->get_scale();
+                if (!std::isfinite(local.x) || !std::isfinite(local.y) ||
+                    local.x==0 || local.y==0) return std::nullopt;
+                scale*=glm::dvec2(local.x,local.y);
+                if (!std::isfinite(scale.x) || !std::isfinite(scale.y) ||
+                    scale.x==0 || scale.y==0) return std::nullopt;
+            }
+            basis=glm::dmat2(glm::dvec2(scale.x,0),glm::dvec2(0,scale.y));
         }
 
         const double radians=glm::radians(std::remainder(angle,360.0));
