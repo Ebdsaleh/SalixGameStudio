@@ -13,6 +13,7 @@
 #include <Salix/ecs/Realm.h>
 #include <Editor/panels/WorldTreeNode.h>
 #include <Salix/reflection/EditorDataMode.h>
+#include <Salix/management/ProjectConfig.h>
 #include <vector>
 #include <unordered_map>
 #include <map>
@@ -68,6 +69,8 @@ namespace Salix {
         // Pointers to editor-specific manager classes
         PanelManager* panel_manager = nullptr;
         ProjectManager* project_manager = nullptr;
+        // Validated authoring metadata, independent of runtime Project activation.
+        ProjectConfig project_config;
         EditorCamera* editor_camera = nullptr;
         // Pointers to the active game world data
         Project* active_project = nullptr;

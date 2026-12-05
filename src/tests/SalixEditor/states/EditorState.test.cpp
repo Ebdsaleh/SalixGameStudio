@@ -158,20 +158,30 @@ struct StartupFixture {
     WindowProbe window; StartupRenderer renderer; ApplicationConfig app{};
     IconProbe icons;
     StateFixture f;
+    std::filesystem::path previous_root=Salix::g_project_root_path;
     StartupFixture() {
         f.gui.icons=&icons; f.init.icon_manager=&icons; f.init.window=&window;
         f.init.app_config=&app; f.init.renderer=&renderer;
         f.init.renderer_type=RendererType::OpenGL;
         app.window_config.width=640; app.window_config.height=480;
         auto root=std::filesystem::current_path();
-        f.projects.set_project_to_load((root/"fixture.salix").string());
+        f.projects.set_project_to_load((root/"fixture.salixproj").string());
         f.projects.set_loaded_project_directory(root.string());
-        std::filesystem::create_directories(root/"Assets"/"Scenes");
-        std::ofstream out(root/"Assets"/"Scenes"/"default_realm.yaml");
+        std::filesystem::create_directories(root/"Assets"/"Realms");
+        std::ofstream descriptor(root/"fixture.salixproj");
+        descriptor<<"project_data:\n"
+                    "  project_name: StartupFixture\n"
+                    "  realms: [{name: Start, path: Assets/Realms/start.yaml}]\n"
+                    "  starting_realm: Start\n"
+                    "build_settings: {engine_version: '0.1.0', game_dll_name: NeverLoad.dll}\n"
+                    "rendering_settings: {version: 1, intent: Planar2D, logical_width: 640, logical_height: 480, pixels_per_unit: 80, presentation: Fit}\n";
+        descriptor.close();
+        REQUIRE(descriptor.good());
+        std::ofstream out(root/"Assets"/"Realms"/"start.yaml");
         out<<"Entities: [{name: Startup, id: 11}]";
-        out.close(); register_types();
+        out.close(); REQUIRE(out.good()); register_types();
     }
-    ~StartupFixture(){f.state.on_exit();}
+    ~StartupFixture(){f.state.on_exit();Salix::g_project_root_path=previous_root;}
     void enter(){f.state.on_enter(f.init);}
     std::string log(){return read_text("editor_init.log");}
 };
@@ -899,5 +909,69 @@ TEST_SUITE("CRI071c") {
         REQUIRE(renderer.sprites.size() == 1);
         CHECK(renderer.sprites.front().texture == &texture);
         CHECK(renderer.sprites.front().matrix == matrix);
+    }
+}
+
+TEST_SUITE("CRI077p2a_Editor") {
+    using namespace EditorCri;
+    TEST_CASE("Editor opens declared Realm instead of old hardcoded path and retains settings") {
+        StartupFixture s;
+        const auto root=std::filesystem::current_path();
+        std::filesystem::create_directories(root/"Assets"/"Scenes");
+        {std::ofstream out(root/"Assets"/"Scenes"/"default_realm.yaml");out<<"Entities: [{name: WrongRealm, id: 99}]";}
+        s.f.projects.set_loaded_project_directory("StaleDirectory");
+        s.enter();
+        auto* context=s.f.state.get_context_for_testing();
+        REQUIRE(context);
+        CHECK(context->project_config.project_data.project_name=="StartupFixture");
+        CHECK(context->project_config.project_data.starting_realm=="Start");
+        CHECK(context->project_config.rendering_settings.intent==ProjectRenderingIntent::Planar2D);
+        CHECK(context->project_config.rendering_settings.pixels_per_unit==80);
+        CHECK(context->editor_realm_manager->get_archetype(id(11))!=nullptr);
+        CHECK(context->editor_realm_manager->get_archetype(id(99))==nullptr);
+        CHECK(s.f.projects.get_active_project()==nullptr);
+        CHECK(context->active_project==nullptr);
+    }
+
+    TEST_CASE("Editor accepts JSON descriptor pointing to an authored YAML Realm") {
+        StartupFixture s;
+        const auto root=std::filesystem::current_path();
+        {std::ofstream out(root/"fixture.salixproj");
+         out<<R"({"project_data":{"project_name":"JSON Editor","realms":[{"name":"Start","path":"Assets/Realms/start.yaml"}],"starting_realm":"Start"},"build_settings":{"engine_version":"0.1.0","game_dll_name":"NeverLoad.dll"}})";}
+        s.enter();
+        auto* context=s.f.state.get_context_for_testing();
+        REQUIRE(context);
+        CHECK(context->project_config.project_data.project_name=="JSON Editor");
+        CHECK(context->project_config.rendering_settings.is_legacy_default());
+        CHECK(context->editor_realm_manager->get_archetype(id(11))!=nullptr);
+        CHECK(s.f.projects.get_active_project()==nullptr);
+    }
+
+    TEST_CASE("Editor rejects malformed descriptor before panel creation or mode change") {
+        StartupFixture s;
+        const auto before=Salix::g_project_root_path;
+        {std::ofstream out("fixture.salixproj");out<<"invalid";}
+        s.enter();
+        CHECK(s.log().find("Editor project selection rejected")!=std::string::npos);
+        CHECK(s.f.state.get_context_for_testing()==nullptr);
+        CHECK(s.renderer.creates==0);
+        CHECK(s.f.engine.get_mode()==EngineMode::None);
+        CHECK(Salix::g_project_root_path==before);
+    }
+
+    TEST_CASE("Editor rejects missing or runtime Realm without falling back to old path") {
+        for(bool missing:{false,true}) {
+            StartupFixture s;
+            const auto before=Salix::g_project_root_path;
+            const auto path=std::filesystem::path("Assets/Realms/start.yaml");
+            if(missing) REQUIRE(std::filesystem::remove(path));
+            else {std::ofstream out(path);out<<R"({"value0":{"entities":[]}})";}
+            s.enter();
+            CHECK(s.log().find("Editor project selection rejected")!=std::string::npos);
+            CHECK(s.f.state.get_context_for_testing()==nullptr);
+            CHECK(s.renderer.creates==0);
+            CHECK(s.f.engine.get_mode()==EngineMode::None);
+            CHECK(Salix::g_project_root_path==before);
+        }
     }
 }

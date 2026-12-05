@@ -190,3 +190,9 @@ CRI077b accepted. Implement metadata-only shared reader in CRI077p1;
 then connect Editor selection and runtime loading with compatibility
 tests. Realm format conversion, save/reopen, binary deployment and
 project settings UI are not implemented by this decision.
+
+CRI077p1 accepted at 2b0ebf4c. Split caller integration into CRI077p2a
+Editor selection/declared authored Realm and a subsequent runtime
+descriptor integration gate. Legacy JSON pointing to an old scene is
+metadata-readable but cannot be edited as YAML; choose the historical
+YAML descriptor for that project. No hardcoded fallback or conversion.

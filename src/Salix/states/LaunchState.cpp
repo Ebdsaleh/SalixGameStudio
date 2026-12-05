@@ -7,6 +7,7 @@
 #include <Salix/rendering/IRenderer.h>
 #include <Salix/rendering/opengl/OpenGLRenderer.h>
 #include <Salix/management/ProjectManager.h>
+#include <Salix/management/ProjectDescriptor.h>
 #include <filesystem>
 #include <Salix/window/IWindow.h>
 #include <Salix/gui/ITheme.h>
@@ -232,20 +233,23 @@ namespace Salix {
         open_project_dialog->set_callback([this](const FileDialogResult& result) {
             
             if (result.is_ok) {
-                // will add new project creation method later
-                std::cout << "Action: New Project selected (via callback)." << std::endl; // Add a debug message
-                std::cout << "Selected Folder: " << result.folder_path << std::endl;
-                std::cout << "Selected File: " << result.file_name << std::endl;
-                std::cout << "File's Full Path Locaton: " << result.file_path_name << std::endl;
-                std::cout << "Assigning Project Root directory to: " << result.folder_path << std::endl;
-                Salix::g_project_root_path = result.folder_path;
-                std::cout << "Global Project Root Path Assigned to :" << Salix::g_project_root_path << std::endl;
-                
-                std::cout << "Setting Project To Load in Project Manager..." << std::endl;
-                context.project_manager->set_project_to_load(result.file_path_name);
-                context.project_manager->set_loaded_project_directory(result.folder_path);
-                std::cout << "[LaunchState] Project Directory: " << context.project_manager->get_loaded_project_directory() << std::endl;
-                std::cout << "[LaunchState] Get Project to Load result: " << context.project_manager->get_project_to_load() << std::endl;
+                if (!context.project_manager) {
+                    std::cerr << "[LaunchState] Open Project requires a project manager.\n";
+                    return;
+                }
+                ProjectConfig config;
+                std::filesystem::path authored_realm;
+                std::string error;
+                if (!read_editor_project_selection(result.file_path_name,config,authored_realm,error)) {
+                    std::cerr << "[LaunchState] Open Project rejected: " << error << '\n';
+                    return;
+                }
+                // Dialog folder metadata can be stale; use the validated file location.
+                const auto& data=config.project_data;
+                const auto selected=std::filesystem::path(data.project_path)/data.project_file_name;
+                context.project_manager->set_project_to_load(selected.string());
+                context.project_manager->set_loaded_project_directory(data.project_path);
+                g_project_root_path=std::filesystem::path(data.project_path);
                 this->should_switch_to_editor = true;
                 std::cout << "Action: Open Project selected (via callback)." << std::endl; // Add a debug message
             } else {

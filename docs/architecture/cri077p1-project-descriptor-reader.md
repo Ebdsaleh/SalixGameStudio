@@ -57,3 +57,14 @@ assertion sites. No production changes, no reduced validation,
 no changes to original descriptors. Same 1493 cases and 8074
 assertions expected on rerun; acceptance remains pending.
 MSB8028 persists. Do not proceed with caller integration until green.
+
+## Native acceptance after path correction
+
+5 December 2026 ERIDU Windows x64 Debug, HEAD 2b0ebf4c.
+build_debug.bat configured and rebuilt ProjectDescriptor.test.cpp,
+linked and ran successfully. 1493/1493 cases, 8074/8074 assertions,
+zero failures, 7087 intentionally filtered. Both failed comparisons
+resolved with no production changes. MSB8028 persists. The separately
+supplied previous configure log is historical (16:22), not a new
+salix configure invocation. Accept metadata reader, not Editor
+opening or runtime activation. No new coverage measurement.

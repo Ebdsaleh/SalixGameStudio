@@ -11,4 +11,13 @@ namespace Salix {
     SALIX_API bool read_project_descriptor(const std::filesystem::path& file,
                                            ProjectConfig& output,
                                            std::string& error);
+
+    // Preflight an Editor selection without activating a runtime Project.
+    // Require a declared starting Realm with the authored Entities sequence.
+    // This checks the document shape, not the validity of every Entity.
+    // On failure both outputs remain unchanged.
+    SALIX_API bool read_editor_project_selection(const std::filesystem::path& file,
+                                                 ProjectConfig& output,
+                                                 std::filesystem::path& realm_file,
+                                                 std::string& error);
 }

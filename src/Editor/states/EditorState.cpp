@@ -28,6 +28,7 @@
 #include <Salix/events/EventManager.h>
 #include <Salix/management/FileManager.h>
 #include <Salix/management/ProjectManager.h>
+#include <Salix/management/ProjectDescriptor.h>
 #include <Salix/management/Project.h>
 #include <Salix/management/RealmManager.h>
 #include <Editor/management/RealmLoader.h>
@@ -137,9 +138,24 @@ namespace Salix {
         }
         log_file << "[DEBUG] All pointers in engine_context are valid." << std::endl;
 
+        // Validate the selected file again at the Editor entry boundary.
+        // Do not initialize a runtime Project or load its native game DLL.
+        ProjectConfig project_config;
+        std::filesystem::path authored_realm;
+        std::string project_error;
+        if (!read_editor_project_selection(engine_context.project_manager->get_project_to_load(),
+                                           project_config,authored_realm,project_error)) {
+            log_file << "[FATAL] Editor project selection rejected: " << project_error << std::endl;
+            std::cerr << "[Editor] Project selection rejected: " << project_error << '\n';
+            return;
+        }
+        g_project_root_path=std::filesystem::path(project_config.project_data.project_path);
+        log_file << "[DEBUG] Declared starting Realm: " << authored_realm << std::endl;
+
         // 1. Create the editor's systems
         log_file << "[DEBUG] Creating EditorContext..." << std::endl;
         pimpl->editor_context = std::make_unique<EditorContext>();
+        pimpl->editor_context->project_config=std::move(project_config);
         log_file << "[DEBUG] Creating PanelManager..." << std::endl;
         pimpl->panel_manager = std::make_unique<PanelManager>();
         log_file << "[DEBUG] Editor systems created." << std::endl;
@@ -277,13 +293,8 @@ namespace Salix {
             if (pimpl->editor_context->data_mode == EditorDataMode::Yaml) {
                 std::cout << "DEBUG: Starting YAML load..." << std::endl;
                 std::cout << "[Editor] Setting path to the realm from Project Manager..." << std::endl;
-                std::filesystem::path full_project_file_path = std::filesystem::absolute(pimpl->editor_context->project_manager->get_project_to_load());
-                std::filesystem::path project_directory_path = std::filesystem::absolute(pimpl->editor_context->project_manager->get_loaded_project_directory());
-                std::filesystem::path relative_path_to_realm =  "Assets/Scenes/default_realm.yaml";
-                std::filesystem::path path_to_realm = std::filesystem::absolute(project_directory_path / relative_path_to_realm);
-                
-                std::cout << "REALM TO LOAD: " << path_to_realm<< std::endl;
-                pimpl->editor_context->editor_realm_manager->load_realm_from_file(path_to_realm.string());
+                std::cout << "REALM TO LOAD: " << authored_realm << std::endl;
+                pimpl->editor_context->editor_realm_manager->load_realm_from_file(authored_realm.string());
 
                 std::cout << "DEBUG: Load completed. Vector size: " 
                         << pimpl->editor_context->editor_realm_manager->get_realm_size() << std::endl;

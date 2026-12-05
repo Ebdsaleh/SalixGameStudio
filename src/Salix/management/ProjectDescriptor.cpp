@@ -194,4 +194,35 @@ namespace Salix {
             return false;
         }
     }
+
+    bool read_editor_project_selection(const fs::path& file,ProjectConfig& output,
+                                       fs::path& realm_file,std::string& error) {
+        ProjectConfig next;
+        if (!read_project_descriptor(file,next,error)) return false;
+        try {
+            const auto& data=next.project_data;
+            require(!data.starting_realm.empty(),"Editor requires a declared starting Realm");
+            fs::path candidate;
+            for (const auto& realm:data.realms) {
+                if (realm.name==data.starting_realm) {
+                    candidate=(fs::path(data.project_path)/realm.path).lexically_normal();
+                    break;
+                }
+            }
+            require(!candidate.empty() && fs::is_regular_file(candidate),
+                    "Declared starting Realm is missing or is not a regular file");
+            const auto authored=YAML::LoadFile(candidate.string());
+            check_map(authored);
+            const auto entities=authored["Entities"];
+            require(entities.IsDefined() && entities.IsSequence(),
+                    "Editor requires an authored Realm with an Entities sequence; runtime Realm conversion is not supported");
+            output=std::move(next);
+            realm_file=std::move(candidate);
+            error.clear();
+            return true;
+        } catch (const std::exception& e) {
+            error=e.what();
+            return false;
+        }
+    }
 }

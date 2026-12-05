@@ -16,6 +16,8 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <filesystem>
+#include <fstream>
+#include <atomic>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -25,6 +27,32 @@ namespace {
 struct Batch7247ProjectRootGuard {
     std::filesystem::path previous = Salix::g_project_root_path;
     ~Batch7247ProjectRootGuard() { Salix::g_project_root_path = previous; }
+};
+
+struct Cri077p2OpenProject {
+    std::filesystem::path root;
+    Cri077p2OpenProject() {
+        static std::atomic<unsigned> seq{0};
+        do {root=std::filesystem::temp_directory_path()/("Salix Open 077p2 "+std::to_string(++seq));}
+        while (!std::filesystem::create_directory(root));
+        std::ofstream realm(root/"start.yaml");
+        realm<<"Entities: []";
+        realm.close();
+        REQUIRE(realm.good());
+    }
+    ~Cri077p2OpenProject(){std::error_code ec;std::filesystem::remove_all(root,ec);}
+    std::string descriptor(const std::string& name) {
+        auto path=root/name;
+        std::ofstream out(path);
+        out<<"project_data:\n"
+             "  project_name: Fixture\n"
+             "  realms: [{name: Start, path: start.yaml}]\n"
+             "  starting_realm: Start\n"
+             "build_settings: {engine_version: '0.1.0', game_dll_name: NeverLoad.dll}\n";
+        out.close();
+        REQUIRE(out.good());
+        return path.string();
+    }
 };
 
 struct Batch7247ImGuiFrame {
@@ -322,9 +350,10 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247") {
         state.on_enter(batch7247_launch_context(engine, &gui, &projects));
         Salix::FileDialogResult result{};
         result.is_ok = true;
-        result.file_path_name = "C:/Batch7247/Game.salixproj";
+        Cri077p2OpenProject project;
+        result.file_path_name = project.descriptor("Game.salixproj");
         result.file_name = "Game.salixproj";
-        result.folder_path = "C:/Batch7247";
+        result.folder_path = project.root.string();
         gui.queue_result("ChooseExistingProject", result);
         frame.run([&] { state.update(0.0f); });
         CHECK(projects.get_project_to_load() == result.file_path_name);
@@ -632,8 +661,9 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         state.on_enter(batch7247_launch_context(engine, &gui, &projects));
         Salix::FileDialogResult result{};
         result.is_ok = true;
-        result.file_path_name = "C:/Batch7247/Open.salixproj";
-        result.folder_path = "C:/Batch7247";
+        Cri077p2OpenProject project;
+        result.file_path_name = project.descriptor("Open.salixproj");
+        result.folder_path = project.root.string();
         gui.queue_result("ChooseExistingProject", result);
         frame.run([&] { state.update(0.0f); });
         CHECK(engine.running);
@@ -666,8 +696,9 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         state.on_enter(batch7247_launch_context(engine, &gui, &projects));
         Salix::FileDialogResult result{};
         result.is_ok = true;
-        result.file_path_name = "C:/Batch 7247/My Game.salixproj";
-        result.folder_path = "C:/Batch 7247";
+        Cri077p2OpenProject project;
+        result.file_path_name = project.descriptor("My Game.salixproj");
+        result.folder_path = project.root.string();
         gui.queue_result("ChooseExistingProject", result);
         frame.run([&] { state.update(0.0f); });
         CHECK(projects.get_project_to_load() == result.file_path_name);
@@ -686,12 +717,13 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         state.on_enter(batch7247_launch_context(engine, &gui, &projects));
         Salix::FileDialogResult result{};
         result.is_ok = true;
-        result.file_path_name = "New7247.salixproj";
-        result.folder_path = "NewRoot7247";
+        Cri077p2OpenProject project;
+        result.file_path_name = project.descriptor("New7247.salixproj");
+        result.folder_path = project.root.string();
         gui.queue_result("ChooseExistingProject", result);
         frame.run([&] { state.update(0.0f); });
-        CHECK(projects.get_project_to_load() == "New7247.salixproj");
-        CHECK(projects.get_loaded_project_directory() == "NewRoot7247");
+        CHECK(projects.get_project_to_load() == result.file_path_name);
+        CHECK(projects.get_loaded_project_directory() == project.root.string());
     }
 
     TEST_CASE("batch7247 canceled open project preserves both prior selection fields") {
@@ -812,4 +844,79 @@ TEST_SUITE("Salix::states::LaunchStateBatch7778") {
     TEST_CASE("batch7778 launch real OpenGL render keeps engine running") { Batch7778LaunchGL gl;REQUIRE(gl.ready);MockEngineInterface engine;Salix::LaunchState state;state.on_enter(batch7247_launch_context(engine,nullptr,nullptr,&gl.renderer));state.render(&gl.renderer);CHECK(engine.running); }
     TEST_CASE("batch7778 launch real OpenGL render after framebuffer lifecycle remains safe") { Batch7778LaunchGL gl;REQUIRE(gl.ready);auto id=gl.renderer.create_framebuffer(24,24);REQUIRE(id!=0u);gl.renderer.delete_framebuffer(id);MockEngineInterface engine;Salix::LaunchState state;state.on_enter(batch7247_launch_context(engine,nullptr,nullptr,&gl.renderer));CHECK_NOTHROW(state.render(&gl.renderer)); }
     TEST_CASE("batch7778 launch real OpenGL render after frame begin remains safe") { Batch7778LaunchGL gl;REQUIRE(gl.ready);gl.renderer.begin_frame();MockEngineInterface engine;Salix::LaunchState state;state.on_enter(batch7247_launch_context(engine,nullptr,nullptr,&gl.renderer));state.render(&gl.renderer);CHECK_NOTHROW(gl.renderer.end_frame()); }
+}
+
+TEST_SUITE("CRI077p2a_Launch") {
+    TEST_CASE("Open Project rejects malformed selection without changing previous metadata or root") {
+        Batch7247ProjectRootGuard guard;
+        Batch7247ImGuiFrame frame;
+        MockEngineInterface engine;
+        Batch7247LaunchGui gui;
+        Salix::ProjectManager projects;
+        projects.set_project_to_load("Previous.salixproj");
+        projects.set_loaded_project_directory("Previous");
+        const auto before=Salix::g_project_root_path;
+        Cri077p2OpenProject project;
+        Salix::FileDialogResult result{};
+        result.is_ok=true;
+        result.file_path_name=project.descriptor("Bad.salixproj");
+        {std::ofstream out(result.file_path_name);out<<"not a descriptor";}
+        result.folder_path="UntrustedDialogFolder";
+        Salix::LaunchState state;
+        state.on_enter(batch7247_launch_context(engine,&gui,&projects));
+        gui.queue_result("ChooseExistingProject",result);
+        frame.run([&]{state.update(0);});
+        CHECK(engine.switch_state_calls==0);
+        CHECK(projects.get_project_to_load()=="Previous.salixproj");
+        CHECK(projects.get_loaded_project_directory()=="Previous");
+        CHECK(Salix::g_project_root_path==before);
+        CHECK(projects.get_active_project()==nullptr);
+    }
+
+    TEST_CASE("Open Project uses descriptor directory not dialog folder and never activates a Project") {
+        Batch7247ProjectRootGuard guard;
+        Batch7247ImGuiFrame frame;
+        MockEngineInterface engine;
+        Batch7247LaunchGui gui;
+        Salix::ProjectManager projects;
+        Cri077p2OpenProject project;
+        Salix::FileDialogResult result{};
+        result.is_ok=true;
+        result.file_path_name=project.descriptor("Moved.salixproj");
+        result.folder_path="WrongFolder";
+        Salix::LaunchState state;
+        state.on_enter(batch7247_launch_context(engine,&gui,&projects));
+        gui.queue_result("ChooseExistingProject",result);
+        frame.run([&]{state.update(0);});
+        CHECK(engine.switch_state_calls==1);
+        CHECK(engine.current_state==Salix::AppStateType::Editor);
+        CHECK(std::filesystem::path(projects.get_loaded_project_directory()).lexically_normal()==project.root.lexically_normal());
+        CHECK(Salix::g_project_root_path.lexically_normal()==project.root.lexically_normal());
+        CHECK(projects.get_active_project()==nullptr);
+    }
+
+    TEST_CASE("Open Project refuses runtime Realm and missing project manager") {
+        Batch7247ProjectRootGuard guard;
+        Batch7247ImGuiFrame frame;
+        MockEngineInterface engine;
+        Batch7247LaunchGui gui;
+        Salix::ProjectManager projects;
+        Cri077p2OpenProject project;
+        Salix::FileDialogResult result{};
+        result.is_ok=true;
+        result.file_path_name=project.descriptor("Runtime.salixproj");
+        {std::ofstream out(project.root/"start.yaml");out<<R"({"value0":{"entities":[]}})";}
+        Salix::LaunchState state;
+        state.on_enter(batch7247_launch_context(engine,&gui,&projects));
+        gui.queue_result("ChooseExistingProject",result);
+        frame.run([&]{state.update(0);});
+        CHECK(engine.switch_state_calls==0);
+        CHECK(projects.get_project_to_load().empty());
+        // A new state registers its own dialogs; callbacks do not survive it.
+        Salix::LaunchState no_manager;
+        no_manager.on_enter(batch7247_launch_context(engine,&gui));
+        gui.queue_result("ChooseExistingProject",result);
+        frame.run([&]{no_manager.update(0);});
+        CHECK(engine.switch_state_calls==0);
+    }
 }
