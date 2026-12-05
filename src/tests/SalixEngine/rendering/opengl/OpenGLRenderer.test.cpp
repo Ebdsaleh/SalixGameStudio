@@ -958,6 +958,18 @@ TEST_SUITE("CRI074c") {
         scissor(f.cx, f.height-f.cy-12,12,12);
         equation(GL_FUNC_REVERSE_SUBTRACT,GL_FUNC_SUBTRACT);
         polygon(GL_FRONT_AND_BACK,GL_LINE);
+        // OpenGL 4.5 core has a single polygon mode for both faces
+        // (spec 14.6.4 and table 23.10). Allocate two slots for drivers
+        // that still return the compatibility-profile pair. Compare the
+        // actual query representation before and after, not an assumed
+        // second output. The core mode must be GL_LINE in either case.
+        GLint profile=0;
+        get(GL_CONTEXT_PROFILE_MASK,&profile);
+        REQUIRE((profile & GL_CONTEXT_CORE_PROFILE_BIT)!=0);
+        GLint before_modes[2]{-1,-1};
+        get(GL_POLYGON_MODE,before_modes);
+        REQUIRE(before_modes[0]==GL_LINE);
+        REQUIRE((before_modes[1]==-1 || before_modes[1]==GL_LINE));
         f.run.renderer.draw_planar_sprite(f.texture.get(),Cri074c::square(),
                                          Cri074c::centered(f.width,f.height));
         f.pixel(f.cx+6,f.cy+6,255,255,255);
@@ -976,8 +988,10 @@ TEST_SUITE("CRI074c") {
         GLint value=0; get(GL_BLEND_EQUATION_RGB,&value);
         CHECK(value==GL_FUNC_REVERSE_SUBTRACT);
         get(GL_BLEND_EQUATION_ALPHA,&value); CHECK(value==GL_FUNC_SUBTRACT);
-        GLint modes[2]{};get(GL_POLYGON_MODE,modes);
-        CHECK(modes[0]==GL_LINE);CHECK(modes[1]==GL_LINE);
+        GLint modes[2]{-1,-1};get(GL_POLYGON_MODE,modes);
+        CHECK(modes[0]==GL_LINE);
+        CHECK(modes[0]==before_modes[0]);
+        CHECK(modes[1]==before_modes[1]);
         disable(GL_SCISSOR_TEST); equation(GL_FUNC_ADD,GL_FUNC_ADD);
         polygon(GL_FRONT_AND_BACK,GL_FILL);
     }

@@ -261,11 +261,26 @@ namespace Salix {
 
         auto* raw=typed->get_raw_texture();
         SDL_BlendMode previous;
+        Uint8 old_r=0,old_g=0,old_b=0,old_alpha=0;
+        // Geometry uses vertex tint, not texture modulation. Some SDL2
+        // paths modify the texture's modulation while submitting geometry.
+        // Preserve the caller's RenderCopy settings as well as blend mode.
         if (SDL_GetTextureBlendMode(raw,&previous)!=0 ||
+            SDL_GetTextureColorMod(raw,&old_r,&old_g,&old_b)!=0 ||
+            SDL_GetTextureAlphaMod(raw,&old_alpha)!=0 ||
             SDL_SetTextureBlendMode(raw,SDL_BLENDMODE_BLEND)!=0) return;
         const int indices[6]={0,1,2,0,2,3};
         const int result=SDL_RenderGeometry(renderer,raw,vertices,4,indices,6);
-        SDL_SetTextureBlendMode(raw,previous);
+        // Attempt every restoration even when submission or another
+        // restoration fails. Setters do not affect already queued draws.
+        const int color_result=SDL_SetTextureColorMod(raw,old_r,old_g,old_b);
+        const int alpha_result=SDL_SetTextureAlphaMod(raw,old_alpha);
+        const int blend_result=SDL_SetTextureBlendMode(raw,previous);
+        if ((color_result!=0 || alpha_result!=0 || blend_result!=0) &&
+            !pimpl->reported_geometry_failure) {
+            std::cerr << "SDLRenderer: planar texture state restoration failed: " << SDL_GetError() << '\n';
+            pimpl->reported_geometry_failure=true;
+        }
         if (result!=0 && !pimpl->reported_geometry_failure) {
             std::cerr << "SDLRenderer: planar sprite draw failed: " << SDL_GetError() << '\n';
             pimpl->reported_geometry_failure=true;

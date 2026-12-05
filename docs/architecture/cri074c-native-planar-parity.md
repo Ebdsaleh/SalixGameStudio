@@ -35,3 +35,37 @@ git pull --ff-only && git log -1 --oneline && salix set-test Engine && salix con
 Expected 878 cases (868 accepted + ten). No shared ABI change;
 no repeat all-consumer build required. No new coverage measurement.
 SGS-ARCH-003 remains in remediation.
+
+## Native failure and corrective batch
+
+5 December 2026, ERIDU Windows x64 Debug, 3fa8c4a1:
+configure exit 0, both test translation units compiled and linked.
+878 selected cases, 876 passed, two failed, 7638 filtered;
+4492 assertions, 4487 passed, five failed. All eight paired
+overlap/texture-alpha/reflection/clipping scenarios passed.
+SDL modulation was reset to 255,255,255,255 instead of
+31,63,127,91 after a valid planar draw. OpenGL polygon query
+first value matched LINE; second zero-initialized slot remained
+zero. Other state checks passed. MSB8028 persists.
+
+Fix SDL planar path only: capture and restore color/alpha modulation
+as well as blend around SDL_RenderGeometry, including draw failure.
+SDL2 geometry uses per-vertex modulation (SDL2 wiki SDL_RenderGeometry);
+the observed native implementation mutates the texture's copy state.
+Retain explicit vertex tint and existing invalid input rejection.
+Strengthen the existing test with pre-draw, rejected draw, successful
+draw and post-readback state checks, and a native RenderCopy RGB probe.
+No tolerance changes to previous pixel expectations.
+
+OpenGL 4.5 core spec section 14.6.4 and table 23.10 describe a
+single polygon mode for both faces. Test confirms core profile and
+LINE before the draw, retains two-slot storage for drivers returning
+a pair, and verifies the same query results after the draw. A sentinel
+distinguishes an unwritten second slot from a returned value. Existing
+OpenGL restoration already uses the first slot with FRONT_AND_BACK;
+no GL production change. Other uniform/scissor/equation/pixel assertions
+are unchanged. No removed tests. This correction has not yet been
+natively executed. Repeat the original 878-case regression; the
+assertion count will increase. No virtual ABI change. Engine DLL is
+modified so rebuild via the existing Engine test target. No new
+coverage measurement or audit closure.

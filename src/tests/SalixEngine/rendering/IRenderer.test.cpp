@@ -819,21 +819,38 @@ TEST_SUITE("CRI074c") {
         REQUIRE(SDL_SetTextureColorMod(raw,31,63,127)==0);
         REQUIRE(SDL_SetTextureAlphaMod(raw,91)==0);
         REQUIRE(SDL_SetTextureBlendMode(raw,SDL_BLENDMODE_ADD)==0);
+        const auto check_texture_state=[&] {
+            Uint8 r=0,g=0,b=0,a=0;
+            SDL_BlendMode blend{};
+            REQUIRE(SDL_GetTextureColorMod(raw,&r,&g,&b)==0);
+            REQUIRE(SDL_GetTextureAlphaMod(raw,&a)==0);
+            REQUIRE(SDL_GetTextureBlendMode(raw,&blend)==0);
+            CHECK(r==31); CHECK(g==63); CHECK(b==127); CHECK(a==91);
+            CHECK(blend==SDL_BLENDMODE_ADD);
+        };
+        check_texture_state();
         REQUIRE(SDL_RenderSetScale(f.native,2,2)==0);
         f.run.renderer()->draw_planar_sprite(f.texture.get(),Cri074c::square(),view);
         float sx=0,sy=0; SDL_RenderGetScale(f.native,&sx,&sy);
         CHECK(sx==2); CHECK(sy==2);
+        check_texture_state();
         REQUIRE(SDL_RenderSetScale(f.native,1,1)==0);
         REQUIRE(SDL_RenderSetViewport(f.native,nullptr)==0);
         f.pixel(f.cx+6,f.cy+6,0,0,0);
         f.run.renderer()->draw_planar_sprite(f.texture.get(),Cri074c::square(),view);
+        check_texture_state();
         f.pixel(f.cx+6,f.cy+6,255,255,255);
-        Uint8 r=0,g=0,b=0,a=0;
-        SDL_BlendMode blend{};
-        REQUIRE(SDL_GetTextureColorMod(raw,&r,&g,&b)==0);
-        REQUIRE(SDL_GetTextureAlphaMod(raw,&a)==0);
-        REQUIRE(SDL_GetTextureBlendMode(raw,&blend)==0);
-        CHECK(r==31); CHECK(g==63); CHECK(b==127); CHECK(a==91);
-        CHECK(blend==SDL_BLENDMODE_ADD);
+        check_texture_state();
+
+        // A subsequent legacy/native copy must still see the original
+        // modulation, not the planar tint. Disable blending just for this
+        // probe so RGB modulation is independently observable.
+        REQUIRE(SDL_SetTextureBlendMode(raw,SDL_BLENDMODE_NONE)==0);
+        f.run.renderer()->clear();
+        SDL_Rect dest{f.cx-12,f.cy-12,24,24};
+        REQUIRE(SDL_RenderCopy(f.native,raw,nullptr,&dest)==0);
+        f.pixel(f.cx+6,f.cy+6,31,63,127,1);
+        REQUIRE(SDL_SetTextureBlendMode(raw,SDL_BLENDMODE_ADD)==0);
+        check_texture_state();
     }
 }
