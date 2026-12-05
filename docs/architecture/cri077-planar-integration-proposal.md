@@ -1,6 +1,6 @@
 # CRI077 — Integrate the accepted planar rendering path
 
-Status: proposal for owner review, not implemented.
+Status: owner approved proposed changes; implementation pending.
 Evidence base: f6bdcb93, native CRI076e accepted. The explicit
 Realm-to-window path has matched native pixel evidence on SDL and GL.
 Do not add further disconnected rendering foundations unless an
@@ -101,3 +101,45 @@ The proposal intentionally makes no production changes. Owner
 review required for project intent/configuration and scale semantics
 before caller migration. No new native build required for this
 documentation-only checkpoint.
+
+## Owner decision — 5 December 2026
+
+Owner approved explicit project rendering intent and independent signed
+scale inheritance for the new planar Sprite2D path, as proposed above.
+Legacy descriptors and rendering remain compatible. Proceed with CRI077a
+then CRI077b and the bounded integration sequence. No further approval
+is needed for those agreed decisions; scope extensions remain separate.
+
+## Deferred relationship feature — selective parent Transform inheritance
+
+Owner floated optional parent rotation, scale and related inheritance
+controls on child Entities, explicitly not for implementation now.
+Example: a monster body with individually animated chained fireball limbs
+as child Entities. A limb may follow the body's facing direction or
+animate independently, then release rotation before detaching/falling
+away. Goal: teach relationships visually and reduce animation/scripting
+boilerplate, without requiring a bespoke hierarchy per gameplay effect.
+
+Future design considerations (not approved API or serialization):
+- Separate parent-child relationship from Transform inheritance policy.
+  Preserve ownership/lifecycle semantics independently of pose controls.
+- Distinguish rotation of a child's attachment offset (orbit around the
+  parent) from rotation of the child's own facing/basis. Independent
+  facing while following a rotating attachment point is a useful case.
+- Consider translation, rotation and scale controls with existing full
+  inheritance as the compatibility default. Define signed scale, shear,
+  parent spaces, nested ancestry and noncommuting 3D transforms explicitly.
+- Define toggling and reparenting semantics: keep world pose where
+  representable, or retain local pose; do not silently promise exact
+  preservation when a sheared world matrix cannot be expressed as TRS.
+  Detaching a limb does not automatically apply physics, destruction or
+  animation; these are separate decisions.
+- Visual Scrying Mirror feedback and beginner-readable explanations,
+  plus tests for pose continuity, parent motion, negative/zero scale,
+  hierarchy changes and persistence, belong in a later ECS design batch.
+- Keep this separate from Sprite2D use_entity_rotation (a rendering
+  geometry option, not an Entity relationship option).
+
+This note does not authorize new child inheritance flags, schema or
+Transform changes during CRI077. Keep the Ghost Test and renderer audit
+remediation on the existing course.
