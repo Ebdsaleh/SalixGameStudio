@@ -32,3 +32,37 @@ claiming visual parity. Current spatial overlays, picking and gizmos
 are deliberately unchanged; the XZ grid and spatial depth behavior
 are not a planar gameplay contract. Authored Realm conversion and
 Ghost Test follow; no coverage rerun or independent audit closure.
+
+
+## Native acceptance of CRI077d2
+
+5 December 2026 ERIDU Windows x64 Debug, 99c43301.
+Both incremental configuration/build stages completed successfully
+(SalixGameStudio and SalixEditor_tests). Full Editor regression:
+1171/1171 cases, 6533/6533 assertions, zero failed or skipped,
+SUCCESS at 18:48:55. Four additional cases and 68 assertions.
+The separate configure transcript still refers to 18:17; the
+new build transcript contains both successful reconfigurations.
+Accept the geometry and compatibility contract only. No fresh
+coverage measurement or native Designer pixel proof in this run.
+
+## CRI077d2a — Native matched-view comparison
+
+Tests-only next gate: render the same live preview Realm through
+actual Designer and Portal FBOs with a matched XY orthographic view,
+descriptor PPU distinct from renderer PPU, and an asymmetric four
+quadrant BMP. Sample all four quadrants for each flip combination,
+check the off-centre authored pivot and distinct backgrounds, and
+preserve gameplay Camera selection/projection, Editor projection,
+density and framebuffer binding. One additional case; expected
+1172 full Editor tests. Native execution pending. This is bounded
+opaque sprite parity, not a general proof of spatial/planar visual
+equivalence, depth, alpha blending, DPI, or interaction parity.
+
+Next proposed authoring policy: use an XY orthographic authoring
+camera with independent pan/zoom and an XY grid for the explicit
+planar editing mode, no gameplay Fit bars in the Designer; do not
+change the gameplay Camera. Keep spatial editing available as an
+explicitly separate mode, preserve existing Legacy/Spatial paths.
+Picking/gizmo plane and overlay/depth policy need separate validation.
+No production policy change in CRI077d2a.

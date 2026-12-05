@@ -475,3 +475,136 @@ TEST_SUITE("CRI077d1") {
         renderer.delete_framebuffer(panel.get_framebuffer_id());
     }
 }
+
+
+#include <Editor/panels/RealmDesignerPanel.h>
+#include <Editor/camera/EditorCamera.h>
+#include <array>
+
+TEST_SUITE("CRI077d2a") {
+    TEST_CASE("Designer and Portal native GL pixels agree for matched XY view and asymmetric sprite flips") {
+        const auto shaders=cri077d_shaders();
+        EditorCri::TempRealm temp;
+        EditorCri::ScopedWorkingDir working(temp);
+        namespace fs=std::filesystem;
+        fs::create_directories("Assets/Shaders");
+        fs::copy(shaders,"Assets/Shaders",fs::copy_options::recursive);
+        Cri077dSDL sdl;
+        REQUIRE(sdl.ready);
+        Salix::OpenGLRenderer renderer;
+        Salix::WindowConfig config;
+        config.title="CRI077d2a Designer and Portal";config.width=128;config.height=96;
+        REQUIRE(renderer.initialize(config));
+        const auto read=reinterpret_cast<PFNGLREADPIXELSPROC>(SDL_GL_GetProcAddress("glReadPixels"));
+        REQUIRE(read);
+
+        // Four opaque quadrants distinguish both texture axes, unlike
+        // the solid green fixture used in the earlier Portal test.
+        using RGB=std::array<unsigned char,3>;
+        const RGB red{255,0,0},green{0,255,0},blue{0,0,255},yellow{255,255,0};
+        const std::array<RGB,4> colours{red,green,blue,yellow};
+        const auto image=fs::absolute("Quadrants.bmp");
+        std::unique_ptr<SDL_Surface,decltype(&SDL_FreeSurface)> surface(
+            SDL_CreateRGBSurfaceWithFormat(0,8,8,32,SDL_PIXELFORMAT_RGBA32),SDL_FreeSurface);
+        REQUIRE(surface);
+        for(int i=0;i<4;++i) {
+            SDL_Rect rect{(i%2)*4,(i/2)*4,4,4};
+            const auto& rgb=colours[i];
+            REQUIRE(SDL_FillRect(surface.get(),&rect,
+                SDL_MapRGBA(surface->format,rgb[0],rgb[1],rgb[2],255))==0);
+        }
+        REQUIRE(SDL_SaveBMP(surface.get(),image.string().c_str())==0);
+
+        Salix::AssetManager assets;
+        assets.initialize(&renderer);
+        EditorCri::PanelContext c;
+        c.init.renderer=&renderer;
+        c.ctx.renderer=&renderer;
+        c.ctx.asset_manager=&assets;
+        c.ctx.grid_settings.snap_enabled=false;
+        auto& settings=c.ctx.project_config.rendering_settings;
+        settings.intent=Salix::ProjectRenderingIntent::Planar2D;
+        settings.logical_width=128;settings.logical_height=72;settings.pixels_per_unit=10;
+        Salix::EditorCamera editor_camera;
+        editor_camera.initialize(&c.ctx);
+        editor_camera.set_projection_mode(Salix::ProjectionMode::Orthographic);
+        editor_camera.set_orthographic_size(7.2f);
+        editor_camera.set_viewport_size(1280,720);
+        // Away from the legacy diagnostic cube and picking ray.
+        editor_camera.get_transform()->set_position(20,20,10);
+        editor_camera.get_transform()->set_rotation(0,0,0);
+        c.ctx.editor_camera=&editor_camera;
+        Salix::RealmDesignerPanel designer;
+        Salix::RealmPortalPanel portal;
+        designer.initialize(&c.ctx);
+        REQUIRE(c.ctx.preview_realm);
+        c.ctx.active_realm=c.ctx.preview_realm.get();
+        auto& realm=*c.ctx.preview_realm;
+        portal.initialize(&c.ctx);
+        REQUIRE(designer.get_framebuffer_id()!=0);
+        REQUIRE(portal.get_framebuffer_id()!=0);
+        REQUIRE(designer.get_framebuffer_id()!=portal.get_framebuffer_id());
+
+        auto* sprite=EditorCri::add_textured_sprite(realm,assets,21,image.string().c_str());
+        sprite->pivot=Salix::Vector2(0,0);
+        sprite->color=Salix::Color(1,1,1,1);
+        sprite->use_entity_rotation=false;
+        // Top-left anchor: expected resolved centre is (20,20).
+        sprite->get_owner()->get_transform()->set_position(19.6f,20.4f,0);
+        auto* camera=realm.create_entity(EditorCri::id(11),"Gameplay camera")->add_element<Salix::Camera>();
+        REQUIRE(camera);
+        camera->get_owner()->get_transform()->set_position(20,20,10);
+        camera->set_projection_mode(Salix::ProjectionMode::Orthographic);
+        camera->set_orthographic_size(7.2f);
+        camera->set_viewport_size(100,100);
+        realm.set_active_camera_entity(EditorCri::id(11));
+        const auto gameplay_projection=camera->get_projection_matrix();
+        const auto editor_projection=editor_camera.get_projection_matrix();
+        renderer.set_pixels_per_unit(23);
+
+        const auto sample=[&](uint32_t target,int x,int y){
+            renderer.begin_render_pass(target);
+            std::array<unsigned char,4> pixel{};
+            read(x,y,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel.data());
+            renderer.end_render_pass();
+            return RGB{pixel[0],pixel[1],pixel[2]};
+        };
+        const auto check_rgb=[](const RGB& actual,const RGB& expected){
+            for(int channel=0;channel<3;++channel)
+                CHECK(std::abs(int(actual[channel])-int(expected[channel]))<=2);
+        };
+        for(int flip=0;flip<4;++flip) {
+            CAPTURE(flip);
+            sprite->flip_h=(flip&1)!=0;
+            sprite->flip_v=(flip&2)!=0;
+            designer.on_render();
+            REQUIRE_FALSE(designer.has_incomplete_planar_content_for_testing());
+            portal.on_render();
+            REQUIRE(portal.has_planar_frame_for_testing());
+            // Descriptor density yields an 80x80 quad around (640,360).
+            // Samples well inside each quadrant avoid interpolation edges.
+            for(int quadrant=0;quadrant<4;++quadrant) {
+                CAPTURE(quadrant);
+                const int x=(quadrant&1)?660:620;
+                const int y=(quadrant&2)?340:380; // GL bottom-left origin
+                const auto d=sample(designer.get_framebuffer_id(),x,y);
+                const auto p=sample(portal.get_framebuffer_id(),x,y);
+                check_rgb(p,colours[quadrant^flip]);
+                check_rgb(d,colours[quadrant^flip]);
+                check_rgb(d,p);
+            }
+            // Outside the quad each panel has its own intended background.
+            check_rgb(sample(designer.get_framebuffer_id(),590,380),RGB{26,26,51});
+            check_rgb(sample(portal.get_framebuffer_id(),590,380),RGB{0,0,0});
+            CHECK(renderer.get_pixels_per_unit()==23);
+            CHECK(renderer.get_current_framebuffer_binding()==0);
+            CHECK(renderer.get_active_camera()==&editor_camera);
+            CHECK(camera->get_projection_matrix()==gameplay_projection);
+            CHECK(editor_camera.get_projection_matrix()==editor_projection);
+            CHECK(realm.get_main_camera_entity_id()==EditorCri::id(11));
+        }
+        renderer.set_active_camera(nullptr);
+        renderer.delete_framebuffer(portal.get_framebuffer_id());
+        renderer.delete_framebuffer(designer.get_framebuffer_id());
+    }
+}
