@@ -1070,3 +1070,158 @@ TEST_SUITE("CRI077d5d") {
         CHECK_FALSE(panel.has_planar_frame_for_testing());
     }
 }
+
+
+TEST_SUITE("CRI077d5f") {
+    TEST_CASE("Native Portal GUI-before-render resize and rejection never present old or partial pixels") {
+        const auto shaders=cri077d_shaders();
+        EditorCri::TempRealm temp;
+        EditorCri::ScopedWorkingDir working(temp);
+        namespace fs=std::filesystem;
+        fs::create_directories("Assets/Shaders");
+        fs::copy(shaders,"Assets/Shaders",fs::copy_options::recursive);
+        Cri077dSDL sdl;
+        REQUIRE(sdl.ready);
+        Salix::OpenGLRenderer renderer;
+        Salix::WindowConfig config; config.title="CRI077d5f Portal frame order"; config.width=128; config.height=96;
+        REQUIRE(renderer.initialize(config));
+        const auto read=reinterpret_cast<PFNGLREADPIXELSPROC>(SDL_GL_GetProcAddress("glReadPixels"));
+        const auto get=reinterpret_cast<PFNGLGETINTEGERVPROC>(SDL_GL_GetProcAddress("glGetIntegerv"));
+        REQUIRE(read);
+        REQUIRE(get);
+        REQUIRE(SDL_GL_GetProcAddress("glClearTexImage"));
+        EditorCri::GuiFrame gui;
+        const auto image=fs::absolute("Green.bmp");
+        std::unique_ptr<SDL_Surface,decltype(&SDL_FreeSurface)> surface(
+            SDL_CreateRGBSurfaceWithFormat(0,8,8,32,SDL_PIXELFORMAT_RGBA32),SDL_FreeSurface);
+        REQUIRE(surface);
+        REQUIRE(SDL_FillRect(surface.get(),nullptr,SDL_MapRGBA(surface->format,0,255,0,255))==0);
+        REQUIRE(SDL_SaveBMP(surface.get(),image.string().c_str())==0);
+        Salix::AssetManager assets;
+        assets.initialize(&renderer);
+        EditorCri::PanelContext c;
+        // The real framebuffer texture must not alias fake GUI icon handles.
+        c.icons.unlocked.texture_id=ImTextureID(100001);
+        c.icons.locked.texture_id=ImTextureID(100002);
+        Salix::Realm realm;
+        Salix::RealmPortalPanel panel;
+        c.init.renderer=&renderer;
+        c.ctx.renderer=&renderer;
+        c.ctx.active_realm=&realm;
+        auto& settings=c.ctx.project_config.rendering_settings;
+        settings.intent=Salix::ProjectRenderingIntent::Planar2D;
+        settings.logical_width=32;settings.logical_height=64;settings.pixels_per_unit=10;
+        auto* sprite=EditorCri::add_textured_sprite(realm,assets,21,image.string().c_str());
+        sprite->get_owner()->get_transform()->set_position(1.6f,3.2f,0);
+        panel.initialize(&c.ctx);
+        REQUIRE(panel.get_framebuffer_id()!=0);
+        Salix::DummyCamera previous_camera;
+        renderer.set_active_camera(&previous_camera);
+        renderer.set_pixels_per_unit(23);
+        renderer.set_viewport(3,4,100,80);
+        const auto sample=[&](int x,int y,int r,int g,int b){
+            renderer.begin_render_pass(panel.get_framebuffer_id());
+            unsigned char rgba[4]{};
+            read(x,y,1,1,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
+            renderer.end_render_pass();
+            CHECK(std::abs(int(rgba[0])-r)<=2);
+            CHECK(std::abs(int(rgba[1])-g)<=2);
+            CHECK(std::abs(int(rgba[2])-b)<=2);
+        };
+        auto* camera=realm.create_entity(EditorCri::id(11),"Camera")->add_element<Salix::Camera>();
+        REQUIRE(camera);
+        camera->get_owner()->get_transform()->set_position(1.6f,3.2f,10);
+        camera->set_projection_mode(Salix::ProjectionMode::Orthographic);
+        camera->set_orthographic_size(6.4f);
+        camera->set_viewport_size(100,100);
+        const auto projection=camera->get_projection_matrix();
+        const auto check_state=[&]{
+            CHECK(renderer.get_pixels_per_unit()==23);
+            CHECK(renderer.get_active_camera()==&previous_camera);
+            CHECK(renderer.get_current_framebuffer_binding()==0);
+            GLint viewport[4]{};
+            get(GL_VIEWPORT,viewport);
+            CHECK(viewport[0]==3);CHECK(viewport[1]==4);
+            CHECK(viewport[2]==100);CHECK(viewport[3]==80);
+        };
+        realm.set_active_camera_entity(EditorCri::id(11));
+        const auto initial=panel.get_framebuffer_id();
+        auto frame=[&](int width,int height,auto edit) {
+            gui.frame([&]{
+                ImGui::SetNextWindowPos(ImVec2(20,20),ImGuiCond_Always);
+                ImGui::SetNextWindowSize(ImVec2(float(width),float(height)),ImGuiCond_Always);
+                panel.on_gui_update();
+                // Match EditorState ordering: GUI submits before deferred
+                // model changes, then render target contents before GUI draw.
+                edit();
+                panel.on_render();
+            });
+            const auto tex=renderer.get_framebuffer_texture_id(panel.get_framebuffer_id());
+            REQUIRE(tex!=0);
+            REQUIRE(tex!=ImTextureID(1));
+            auto* data=ImGui::GetDrawData();
+            REQUIRE(data);
+            bool found=false;
+            for(int i=0;i<data->CmdListsCount;++i)
+                for(const auto& cmd:data->CmdLists[i]->CmdBuffer)
+                    if(cmd.GetTexID()==tex) found=true;
+            return found;
+        };
+        const auto noop=[]{};
+        const auto center=[&](int r,int g,int b){
+            const auto size=panel.get_viewport_size();
+            REQUIRE(size.x>0);REQUIRE(size.y>0);
+            sample(static_cast<int>(size.x)/2,static_cast<int>(size.y)/2,r,g,b);
+        };
+        // Fresh target is populated before the next eligible GUI image.
+        CHECK_FALSE(frame(600,400,noop));
+        REQUIRE(panel.get_framebuffer_id()!=initial);
+        CHECK(renderer.get_framebuffer_texture_id(initial)==0);
+        REQUIRE(panel.has_planar_frame_for_testing());
+        center(0,255,0);check_state();
+        CHECK(frame(600,400,noop));
+        center(0,255,0);check_state();
+
+        // A valid previous frame queues an image, but a deferred camera edit
+        // invalidates the current frame before that image is actually drawn.
+        CHECK(frame(600,400,[&]{camera->set_projection_mode(Salix::ProjectionMode::Perspective);}));
+        CHECK_FALSE(panel.has_planar_frame_for_testing());
+        center(0,0,0);check_state();
+        CHECK_FALSE(frame(600,400,[&]{camera->set_projection_mode(Salix::ProjectionMode::Orthographic);}));
+        REQUIRE(panel.has_planar_frame_for_testing());
+        center(0,255,0);check_state();
+        CHECK(frame(600,400,noop));
+
+        // A valid sprite plus invalid sprite would otherwise leave a partial
+        // green image even when the pass reports a rejection.
+        auto* invalid=EditorCri::add_textured_sprite(realm,assets,22,image.string().c_str());
+        invalid->pivot=Salix::Vector2(-1,0);
+        CHECK(frame(600,400,noop));
+        CHECK_FALSE(panel.has_planar_frame_for_testing());
+        center(0,0,0);check_state();
+        invalid->set_visibility(false);
+        CHECK_FALSE(frame(600,400,noop));
+        REQUIRE(panel.has_planar_frame_for_testing());
+        center(0,255,0);check_state();
+        CHECK(frame(600,400,noop));
+
+        CHECK(frame(600,400,[&]{c.ctx.active_realm=nullptr;}));
+        CHECK_FALSE(panel.has_planar_frame_for_testing());
+        center(0,0,0);check_state();
+        CHECK_FALSE(frame(600,400,[&]{c.ctx.active_realm=&realm;}));
+        REQUIRE(panel.has_planar_frame_for_testing());
+        center(0,255,0);check_state();
+
+        const auto previous=panel.get_framebuffer_id();
+        CHECK_FALSE(frame(800,300,noop));
+        REQUIRE(panel.get_framebuffer_id()!=previous);
+        CHECK(renderer.get_framebuffer_texture_id(previous)==0);
+        REQUIRE(panel.has_planar_frame_for_testing());
+        center(0,255,0);check_state();
+        CHECK(frame(800,300,noop));
+        CHECK(camera->get_projection_matrix()==projection);
+        CHECK(realm.get_main_camera_entity_id()==EditorCri::id(11));
+        renderer.set_active_camera(nullptr);
+        renderer.delete_framebuffer(panel.get_framebuffer_id());
+    }
+}

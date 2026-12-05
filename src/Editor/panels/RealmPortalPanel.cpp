@@ -226,7 +226,7 @@ namespace Salix {
 
     void RealmPortalPanel::on_render() {
         pimpl->planar_frame_ready = false;
-        if (!pimpl->is_visible || !pimpl->context || !pimpl->context->init_context || !pimpl->context->active_realm ||
+        if (!pimpl->is_visible || !pimpl->context || !pimpl->context->init_context ||
             !pimpl->failsafe_camera || pimpl->framebuffer_id == 0) {
             return;
         }
@@ -237,6 +237,8 @@ namespace Salix {
             pimpl->render_planar();
             return;
         }
+
+        if (!pimpl->context->active_realm) return;
 
         // --- 1. Proactively Find the Active Camera ---
         // REASONING: At the start of every render, we check the realm's state.
@@ -295,15 +297,35 @@ namespace Salix {
 
     void RealmPortalPanel::Pimpl::render_planar() {
         auto& settings = context->project_config.rendering_settings;
-        auto& realm = *context->active_realm;
         // The Editor's offscreen GUI currently requires native OpenGL.
         auto* renderer = dynamic_cast<OpenGLRenderer*>(context->renderer);
         if (!renderer || renderer != context->init_context->renderer ||
             !renderer->get_sdl_gl_context() ||
             SDL_GL_GetCurrentContext() != renderer->get_sdl_gl_context() ||
-            SDL_GL_GetCurrentWindow() != renderer->get_sdl_window() ||
-            !renderer->get_framebuffer_texture_id(framebuffer_id) ||
-            !settings.is_valid() || !realm_has_only_planar_renderables(realm)) return;
+            SDL_GL_GetCurrentWindow() != renderer->get_sdl_window()) return;
+        const auto texture = renderer->get_framebuffer_texture_id(framebuffer_id);
+        if (!texture) return;
+
+        // GUI update submits Image before deferred Realm edits and rendering.
+        // An image queued using the previous ready flag must never sample old
+        // or partially rejected content. Clear the owned color texture on
+        // rejection, after the render pass and density scopes have unwound.
+        // The required GL version already supports direct texture clearing.
+        // Resolve from the current native context, not a second GL loader.
+        const auto clear_texture = reinterpret_cast<PFNGLCLEARTEXIMAGEPROC>(
+            SDL_GL_GetProcAddress("glClearTexImage"));
+        struct ClearRejectedFrame {
+            PFNGLCLEARTEXIMAGEPROC clear;
+            GLuint texture;
+            const bool& ready;
+            ~ClearRejectedFrame() {
+                if (!ready && clear)
+                    clear(texture, 0, GL_RGB, GL_UNSIGNED_BYTE, nullptr);
+            }
+        } rejected{clear_texture, static_cast<GLuint>(texture), planar_frame_ready};
+        if (!context->active_realm || !settings.is_valid()) return;
+        auto& realm = *context->active_realm;
+        if (!realm_has_only_planar_renderables(realm)) return;
         const auto fit = make_drawable_fit_viewport(settings.logical_width, settings.logical_height,
             static_cast<int>(viewport_size.x), static_cast<int>(viewport_size.y));
         const auto camera = resolve_realm_planar_view(realm, settings.logical_width,

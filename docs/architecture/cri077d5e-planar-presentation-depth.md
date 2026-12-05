@@ -31,3 +31,14 @@ editor-camera clip planes. Non-sprite collider fallback and spatial
 collider overlays retain world geometry. Runtime, Portal and vendor
 code are unchanged. No new coverage. Native validation pending.
 Expected 1200 full cases and 29 focused cases.
+
+## Native acceptance — CRI077d5e
+
+5 December 2026 ERIDU Windows x64 Debug, 3ccde2b7. Pull, both CMake
+configurations and both builds succeeded. Focused 29/29 cases,
+1538/1538 assertions, 1171 intentionally filtered. Full Editor
+1200/1200 cases, 8071/8071 assertions, zero failed/skipped. +2 cases
+and +179 assertions relative to d5d. Native extreme-Z RGB/picking,
+actual ImGuizmo translation and spatial escape/reentry accepted.
+Separate configure attachment remains the earlier 18:17 run.
+No fresh coverage or audit closure.
