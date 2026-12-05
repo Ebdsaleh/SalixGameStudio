@@ -42,3 +42,18 @@ git pull --ff-only && git log -1 --oneline && salix set-test Engine && salix con
 ```
 
 Expected 1493 cases (1486 + seven). Native execution pending.
+
+## Native first run and correction
+
+5 December 2026 ERIDU Windows x64 Debug, bd0a09a7:
+configure exit 0, Engine and ProjectDescriptor tests compiled/linked.
+1493 selected cases, 1492 passed, one failed, 7087 filtered;
+8074 assertions, 8072 passed, two failed. Both failures in historical
+Sandbox descriptor test at line 126: returned native backslashes
+versus expected mixed slash string. Both descriptors deserialized
+and all other assertions passed. Test correction only: compare
+lexically normalized filesystem paths for all three project-root
+assertion sites. No production changes, no reduced validation,
+no changes to original descriptors. Same 1493 cases and 8074
+assertions expected on rerun; acceptance remains pending.
+MSB8028 persists. Do not proceed with caller integration until green.

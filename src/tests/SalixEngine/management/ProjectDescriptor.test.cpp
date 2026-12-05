@@ -72,7 +72,7 @@ TEST_SUITE("CRI077p1") {
         REQUIRE(read_project_descriptor(file,result,error));
         CHECK(error.empty());
         CHECK(result.project_data.project_name=="Ghost Adventure");
-        CHECK(result.project_data.project_path==temp.root.string());
+        CHECK(fs::path(result.project_data.project_path).lexically_normal()==temp.root.lexically_normal());
         CHECK(result.project_data.project_file_name=="Ghost.salixproj");
         REQUIRE(result.project_data.realms.size()==1);
         CHECK(result.project_data.realms[0].path=="Assets/Realms/start.yaml");
@@ -100,7 +100,7 @@ TEST_SUITE("CRI077p1") {
         std::ostringstream out;
         { cereal::JSONOutputArchive archive(out); archive(from_yaml); }
         REQUIRE(read_project_descriptor(temp.write("Moved.salixproj",out.str()),from_json,error));
-        CHECK(from_json.project_data.project_path==temp.root.string());
+        CHECK(fs::path(from_json.project_data.project_path).lexically_normal()==temp.root.lexically_normal());
         CHECK(from_json.project_data.project_file_name=="Moved.salixproj");
         CHECK(from_json.project_data.project_name==from_yaml.project_data.project_name);
         CHECK(from_json.project_data.realms[0].name==from_yaml.project_data.realms[0].name);
@@ -123,7 +123,8 @@ TEST_SUITE("CRI077p1") {
             std::string error;
             REQUIRE(read_project_descriptor(dir/name,config,error));
             CHECK(config.project_data.project_name=="TestProject");
-            CHECK(config.project_data.project_path==dir.string());
+            // Compare path components, not native versus mixed separator spelling.
+            CHECK(fs::path(config.project_data.project_path).lexically_normal()==dir.lexically_normal());
             CHECK(config.project_data.project_file_name==name);
             CHECK(config.project_data.starting_realm=="Default");
             CHECK(config.rendering_settings.is_legacy_default());
