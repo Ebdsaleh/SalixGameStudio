@@ -1741,3 +1741,153 @@ TEST_SUITE("CRI077d4b") {
         CHECK(f.v.f.c.events.is_queue_empty());
     }
 }
+
+
+namespace {
+using namespace EditorCri;
+struct ActualPlanarGizmoFixture : ActualGizmoFixture {
+    ActualPlanarGizmoFixture() {
+        auto& settings=v.f.c.ctx.project_config.rendering_settings;
+        settings.intent=ProjectRenderingIntent::Planar2D;
+        v.camera.set_planar_authoring_mode(true);
+        REQUIRE(v.camera.is_planar_authoring_mode());
+        v.camera.focus_on(glm::vec3(0,0,0));
+        v.camera.set_orthographic_size(10);
+        v.f.c.ctx.grid_settings.snap_enabled=false;
+    }
+    Transform* transform(){return v.f.live(11)->get_transform();}
+    void choose(const char* label,ImGuizmo::OPERATION expected) {
+        show_gizmo();
+        auto* w=ImGui::FindWindowByName("Realm Designer");
+        REQUIRE(w);
+        ImGui::ActivateItemByID(w->GetID(label));
+        frame();
+        REQUIRE(v.f.panel.get_gizmo_operation_for_testing()==expected);
+    }
+    // Query the actual DLL's hit testing, along the intended axis/ring.
+    // Stay away from the center (ambiguous axes) and outside handles.
+    ImVec2 right_handle(const ImVec2& origin) {
+        for(int r=16;r<=100;r+=2) {
+            const ImVec2 p(origin.x+float(r),origin.y);
+            move(p);frame();
+            if(v.f.panel.is_gizmo_over_for_testing()) return p;
+        }
+        FAIL("No planar gizmo handle found on positive screen X");
+        return origin;
+    }
+    void start_drag(const ImVec2& start) {
+        move(start);frame();
+        REQUIRE(v.gui.current->HoveredWindow==ImGui::FindWindowByName("Realm Designer"));
+        REQUIRE(v.f.panel.is_gizmo_over_for_testing());
+        REQUIRE(EntitySelectedEvent::block_selection);
+        button(true);
+        REQUIRE(v.f.panel.is_gizmo_using_for_testing());
+        CHECK(EntitySelectedEvent::block_selection);
+    }
+    void finish_drag(const ImVec2& origin,const char* property,const Vector3& expected) {
+        button(false);
+        CHECK_FALSE(v.f.panel.is_gizmo_using_for_testing());
+        move(ImVec2(origin.x-140,origin.y-100));frame();
+        CHECK_FALSE(EntitySelectedEvent::block_selection);
+        CHECK(selected()==id(11));
+        v.f.c.events.process_queue();
+        REQUIRE(listener.values.size()==1);
+        REQUIRE(listener.values.count(property)==1);
+        CHECK(std::get<Vector3>(listener.values.at(property))==expected);
+        CHECK(listener.owner==id(11));
+        CHECK(listener.component==id(1011));
+    }
+};
+}
+TEST_SUITE("CRI077d4c") {
+    TEST_CASE("Planar actual X translation drag preserves authored Z, rotation and signed scale") {
+        ActualPlanarGizmoFixture f;
+        auto* t=f.transform();
+        t->set_position(0,0,2);
+        t->set_rotation(0,0,25);
+        t->set_scale(-2,3,4);
+        f.choose("Translate",ImGuizmo::TRANSLATE);
+        const auto origin=f.center();
+        const auto start=f.right_handle(origin);
+        INFO("origin=",origin.x,",",origin.y," start=",start.x,",",start.y);
+        f.start_drag(start);
+        f.move(ImVec2(start.x+24,start.y));
+        const auto first=t->get_position();
+        CHECK(first.x>0);
+        CHECK(first.y==doctest::Approx(0));
+        CHECK(first.z==2);
+        f.move(ImVec2(start.x+48,start.y));
+        const auto last=t->get_position();
+        CHECK(last.x>first.x);
+        CHECK(last.y==doctest::Approx(0));
+        CHECK(last.z==2);
+        f.frame();
+        CHECK(t->get_position()==last);
+        CHECK(t->get_rotation()==Vector3(0,0,25));
+        CHECK(t->get_scale()==Vector3(-2,3,4));
+        f.finish_drag(origin,"position",last);
+        CHECK(t->get_position()==last);
+        CHECK(t->get_rotation()==Vector3(0,0,25));
+        CHECK(t->get_scale()==Vector3(-2,3,4));
+    }
+
+    TEST_CASE("Planar actual Z rotation ring drag keeps position and signed scale") {
+        ActualPlanarGizmoFixture f;
+        auto* t=f.transform();
+        t->set_position(0,0,2);
+        t->set_scale(-2,3,4);
+        f.choose("Rotate",ImGuizmo::ROTATE);
+        const auto origin=f.center();
+        const auto start=f.right_handle(origin);
+        const float radius=start.x-origin.x;
+        INFO("origin=",origin.x,",",origin.y," radius=",radius);
+        f.start_drag(start);
+        // From +X to +Y in world coordinates (screen Y decreases).
+        f.move(ImVec2(origin.x+radius*.70710678f,origin.y-radius*.70710678f));
+        const auto first=t->get_rotation();
+        CHECK(std::abs(first.z)>20);
+        f.move(ImVec2(origin.x,origin.y-radius));
+        const auto last=t->get_rotation();
+        CHECK(std::abs(last.z)>std::abs(first.z));
+        CHECK(std::abs(last.z)==doctest::Approx(90).epsilon(.08));
+        CHECK(last.x==0);CHECK(last.y==0);
+        f.frame();
+        CHECK(t->get_rotation()==last);
+        CHECK(t->get_position()==Vector3(0,0,2));
+        CHECK(t->get_scale()==Vector3(-2,3,4));
+        f.finish_drag(origin,"rotation",last);
+        CHECK(t->get_rotation()==last);
+        CHECK(t->get_scale()==Vector3(-2,3,4));
+    }
+
+    TEST_CASE("Planar actual X scale drag preserves reflection and untouched axes") {
+        ActualPlanarGizmoFixture f;
+        auto* t=f.transform();
+        t->set_position(0,0,2);
+        t->set_scale(-2,3,-4);
+        f.choose("Scale",ImGuizmo::SCALE);
+        const auto origin=f.center();
+        const auto start=f.right_handle(origin);
+        const float radius=start.x-origin.x;
+        INFO("origin=",origin.x,",",origin.y," radius=",radius);
+        f.start_drag(start);
+        f.move(ImVec2(origin.x+1.5f*radius,origin.y));
+        const auto first=t->get_scale();
+        CHECK(first.x< -2);
+        CHECK(first.y==doctest::Approx(3));
+        CHECK(first.z==-4);
+        f.move(ImVec2(origin.x+2*radius,origin.y));
+        const auto last=t->get_scale();
+        CHECK(last.x<first.x);
+        CHECK(last.x==doctest::Approx(-4).epsilon(.12));
+        CHECK(last.y==doctest::Approx(3));
+        CHECK(last.z==-4);
+        f.frame();
+        CHECK(t->get_scale()==last);
+        CHECK(t->get_rotation()==Vector3(0,0,0));
+        CHECK(t->get_position()==Vector3(0,0,2));
+        f.finish_drag(origin,"scale",last);
+        CHECK(t->get_scale()==last);
+        CHECK(t->get_position()==Vector3(0,0,2));
+    }
+}

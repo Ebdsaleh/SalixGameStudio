@@ -26,3 +26,15 @@ Expected full Editor 1187 cases. Native validation pending; actual
 planar mouse/gizmo interaction and native overlapping/alpha/depth
 verification remain separate integration gates before authored
 conversion and Ghost Test. No fresh coverage or audit closure.
+
+## Native acceptance — CRI077d4b
+
+5 December 2026 ERIDU Windows x64 Debug, eecb7733. Both targets
+configured and built successfully. Focused CRI077d4b,CRI077d4a,
+CRI077d3,CRI077d2a: 16/16 cases, 448/448 assertions, 1171
+intentionally filtered. Full Editor: 1187/1187 cases, 6981/6981
+assertions, zero failed/skipped. +6 cases and +68 assertions.
+Accept operation masks and matrix writeback contract. Native opaque
+pixel comparison retained. No new coverage. Standalone configure
+transcript is the earlier 18:17 run; both current build stages
+confirm configuration.
