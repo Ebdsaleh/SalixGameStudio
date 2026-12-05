@@ -1591,7 +1591,7 @@ TEST_SUITE("CRI077d4a") {
         CHECK(p.selected()==EditorCri::id(11));
     }
 
-    TEST_CASE("Planar picking respects stable draw order and excludes hidden, invalid and clipped sprites") {
+    TEST_CASE("Planar picking respects stable draw order independent of authored Z and excludes hidden or invalid sprites") {
         PlanarPickingFixture p;
         auto* a=p.sprite(11,0,0,1);
         auto* b=p.sprite(12,0,0,-1);
@@ -1601,6 +1601,11 @@ TEST_SUITE("CRI077d4a") {
         c->set_visibility(false);
         p.pick(0,0);CHECK(p.selected()==EditorCri::id(12));
         b->get_owner()->get_transform()->set_position(0,0,11);
+        p.pick(0,0);CHECK(p.selected()==EditorCri::id(12));
+        b->get_owner()->get_transform()->set_position(0,0,-2000);
+        p.pick(0,0);CHECK(p.selected()==EditorCri::id(12));
+        CHECK(b->get_owner()->get_transform()->get_position()==Vector3(0,0,-2000));
+        b->set_visibility(false);
         p.pick(0,0);CHECK(p.selected()==EditorCri::id(11));
         a->pivot=Vector2(-1,0);
         p.pick(0,0);CHECK_FALSE(p.selected().is_valid());
@@ -2013,5 +2018,71 @@ TEST_SUITE("CRI077d5d") {
         CHECK(panel.get_framebuffer_id()==74);
         CHECK(c.renderer.creates==3);
         CHECK(c.renderer.deletes==0);
+    }
+}
+
+
+TEST_SUITE("CRI077d5e") {
+    TEST_CASE("Planar sprite presentation ignores authored Z while spatial inspection restores it") {
+        using namespace EditorCri;
+        DesignerSprites v;
+        auto& settings=v.viewport.f.c.ctx.project_config.rendering_settings;
+        settings.intent=ProjectRenderingIntent::Planar2D;
+        auto* a=v.sprite(21,"a.png");
+        auto* b=v.sprite(22,"b.png");
+        auto* at=a->get_owner()->get_transform();
+        auto* bt=b->get_owner()->get_transform();
+        at->set_position(3,4,2000);
+        bt->set_position(5,6,-2000);
+        a->sorting_layer=5;b->sorting_layer=0;
+        v.viewport.camera.set_planar_authoring_mode(true);
+        REQUIRE(v.viewport.camera.is_planar_authoring_mode());
+        v.render();
+        REQUIRE(v.draws().size()==2);
+        CHECK(v.draws()[0].texture==b->get_texture());
+        CHECK(v.draws()[1].texture==a->get_texture());
+        CHECK(v.draws()[0].matrix[3]==glm::vec4(5,6,0,1));
+        CHECK(v.draws()[1].matrix[3]==glm::vec4(3,4,0,1));
+        CHECK(at->get_position()==Vector3(3,4,2000));
+        CHECK(bt->get_position()==Vector3(5,6,-2000));
+        v.viewport.camera.set_projection_mode(ProjectionMode::Perspective);
+        CHECK_FALSE(v.viewport.camera.is_planar_authoring_mode());
+        v.draws().clear();v.render();
+        REQUIRE(v.draws().size()==2);
+        CHECK(v.draws()[0].matrix[3]==glm::vec4(5,6,-2000,1));
+        CHECK(v.draws()[1].matrix[3]==glm::vec4(3,4,2000,1));
+        v.viewport.camera.set_planar_authoring_mode(true);
+        REQUIRE(v.viewport.camera.is_planar_authoring_mode());
+        v.draws().clear();v.render();
+        REQUIRE(v.draws().size()==2);
+        CHECK(v.draws()[0].matrix[3].z==0);
+        CHECK(v.draws()[1].matrix[3].z==0);
+        CHECK(at->get_position()==Vector3(3,4,2000));
+        CHECK(bt->get_position()==Vector3(5,6,-2000));
+    }
+
+    TEST_CASE("Planar actual gizmo translation remains usable outside authored camera Z range") {
+        float z=2000;
+        SUBCASE("Behind camera") {z=2000;}
+        SUBCASE("Beyond far plane") {z=-2000;}
+        ActualPlanarGizmoFixture f;
+        auto* t=f.transform();
+        t->set_position(0,0,z);
+        t->set_rotation(0,0,25);
+        t->set_scale(-2,3,4);
+        f.choose("Translate",ImGuizmo::TRANSLATE);
+        const auto origin=f.center();
+        const auto start=f.right_handle(origin);
+        f.start_drag(start);
+        f.move(ImVec2(start.x+24,start.y));
+        const auto position=t->get_position();
+        const float world_step=24.f*10.f/f.v.f.panel.get_viewport_size().y;
+        CHECK(position.x==doctest::Approx(world_step).epsilon(.01));
+        CHECK(position.y==doctest::Approx(0));
+        CHECK(position.z==z);
+        f.finish_drag(origin,"position",position);
+        CHECK(t->get_position()==position);
+        CHECK(t->get_rotation()==Vector3(0,0,25));
+        CHECK(t->get_scale()==Vector3(-2,3,4));
     }
 }

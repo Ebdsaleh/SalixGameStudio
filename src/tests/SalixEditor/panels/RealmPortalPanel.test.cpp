@@ -780,6 +780,20 @@ TEST_SUITE("CRI077d5a") {
         verify("Hidden owner and recovered sprite",RGB{0,0,255},23);
         green->set_sorting_layer(7);
         verify("Live layer change restores green as topmost",RGB{0,255,0},21);
+        // CRI077d5e: finite authored Z must not clip a planar sprite
+        // or change stable painter order. Both cameras remain unchanged.
+        green->get_owner()->get_transform()->set_position(20,20,2000);
+        verify("Top layer behind editor camera still draws and picks",RGB{0,255,0},21);
+        CHECK(green->get_owner()->get_transform()->get_position()==Vector3(20,20,2000));
+        green->get_owner()->get_transform()->set_position(20,20,-2000);
+        verify("Top layer beyond editor far plane still draws and picks",RGB{0,255,0},21);
+        CHECK(green->get_owner()->get_transform()->get_position()==Vector3(20,20,-2000));
+        blue->get_owner()->get_transform()->set_position(20,20,2000);
+        blue->set_sorting_layer(8);
+        blue->color=Color(0,0,1,.5f);
+        verify("Extreme opposite Z values still blend in painter order",RGB{0,128,128},23);
+        CHECK(blue->get_owner()->get_transform()->get_position()==Vector3(20,20,2000));
+        CHECK(green->get_owner()->get_transform()->get_position()==Vector3(20,20,-2000));
         renderer.set_active_camera(nullptr);
         renderer.delete_framebuffer(portal.get_framebuffer_id());
         renderer.delete_framebuffer(designer.get_framebuffer_id());

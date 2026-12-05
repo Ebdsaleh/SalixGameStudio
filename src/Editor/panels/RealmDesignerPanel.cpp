@@ -618,7 +618,9 @@ namespace Salix {
                 !finite_gizmo_vector(transform.get_rotation()) || !finite_gizmo_vector(transform.get_scale()))
                 return std::nullopt;
             PlanarGizmoProxy proxy;
-            proxy.matrix[3]=world[3];
+            // The planar gizmo shares the sprite presentation plane.
+            // Writeback uses XY delta/basis only and preserves authored Z.
+            proxy.matrix[3]=glm::vec4(world[3].x,world[3].y,0.0f,world[3].w);
             double parent_angle=0;
             if (const auto* parent=transform.get_parent()) {
                 const auto p=parent->get_model_matrix();
@@ -1179,13 +1181,16 @@ namespace Salix {
                 // Adapt a centered resolved XY quad to the existing
                 // spatial authoring camera. Reflect about its center for
                 // UV flips; never reapply the pivot after reflection.
-                // Preserve the owner's world Z for editing overlays only.
+                // In top-down planar authoring, Z is not sprite visibility
+                // or painter order. Spatial inspection retains world Z.
+                // This is a presentation matrix, never a Transform write.
                 const double sx = (r.flip == SpriteFlip::Horizontal || r.flip == SpriteFlip::Both) ? -1.0 : 1.0;
                 const double sy = (r.flip == SpriteFlip::Vertical || r.flip == SpriteFlip::Both) ? -1.0 : 1.0;
                 glm::mat4 model(1.0f);
                 model[0] = glm::vec4(glm::vec2(r.unit_to_world[0] * sx), 0, 0);
                 model[1] = glm::vec4(glm::vec2(r.unit_to_world[1] * sy), 0, 0);
-                model[3] = glm::vec4(glm::vec2(r.world_center), transform->get_model_matrix()[3].z, 1);
+                const float presentation_z = planar_gizmo_mode() ? 0.0f : transform->get_model_matrix()[3].z;
+                model[3] = glm::vec4(glm::vec2(r.world_center), presentation_z, 1);
                 const auto clamp = [](float value) { return (std::clamp)(value, 0.0f, 1.0f); };
                 jobs.push_back({entity->get_id(), sprite->get_texture(), model,
                     Color{clamp(r.tint.r), clamp(r.tint.g), clamp(r.tint.b), clamp(r.tint.a)},

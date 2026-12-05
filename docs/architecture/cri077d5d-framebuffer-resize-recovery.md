@@ -30,3 +30,14 @@ a failed resize frame. Ordinary Designer render/GUI scheduling
 after successful replacement, backend exceptions, resource owner
 teardown and out-of-range planar Z remain separate. Expected 1198
 full cases and 27 focused. Native validation pending; no new coverage.
+
+## Native acceptance — CRI077d5d
+
+5 December 2026 ERIDU Windows x64 Debug, 70eea5b2. Pull, both CMake
+configurations and both builds succeeded. Focused 27/27 cases,
+1359/1359 assertions, 1171 intentionally filtered. Full Editor
+1198/1198 cases, 7892/7892 assertions, zero failed/skipped. +4 cases
+and +65 assertions relative to d5c. Panel-level injected allocation
+failure/retry accepted; not a physical GPU allocation failure test.
+Separate configure attachment is the earlier 18:17 run.
+No fresh coverage or audit closure.
