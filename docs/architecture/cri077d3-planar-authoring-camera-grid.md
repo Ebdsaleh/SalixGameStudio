@@ -27,3 +27,14 @@ Native build/regression pending. Next gate: constrain planar gizmos
 and validate picking against resolved sprite geometry/overlays before
 authored Realm conversion and Ghost Test. No fresh coverage or audit
 closure.
+
+## Native acceptance — CRI077d3
+
+5 December 2026, ERIDU Windows x64 Debug, 2578fe95. Both
+SalixGameStudio and SalixEditor_tests configured and built successfully.
+Focused CRI077d3,CRI077d2a: 6/6 cases, 344/344 assertions, 1171
+intentionally filtered. Full Editor: 1177/1177 cases, 6877/6877
+assertions, zero failed or skipped. +5 cases and +123 assertions.
+Real GL pixel comparison still passes. Separate configure log is
+from 18:17; both current build stages include successful configuration.
+Accept camera/grid and existing regression contract; no new coverage.

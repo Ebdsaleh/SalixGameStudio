@@ -70,6 +70,16 @@ namespace Salix {
         int sorting_layer;
     };
 
+    // One ephemeral draw queue for rendering and hit testing. Never retain
+    // borrowed entity/texture pointers across preview synchronization.
+    struct PlanarAuthoringJob {
+        SimpleGuid owner;
+        ITexture* texture;
+        glm::mat4 model;
+        Color color;
+        int layer;
+    };
+
     struct RealmDesignerPanel::Pimpl { 
         EditorContext* context = nullptr;
         ImGuiIconManager* icon_manager = nullptr;
@@ -94,6 +104,8 @@ namespace Salix {
         bool planar_authoring_incomplete = false;
         void draw_scene(IRenderer3D* renderer);
         void draw_planar_authoring_sprites(Realm& realm, IRenderer3D& renderer);
+        std::vector<PlanarAuthoringJob> collect_planar_authoring_jobs(Realm& realm, bool& incomplete);
+        SimpleGuid pick_planar_sprite(const glm::dvec2& ndc);
         void draw_test_cube(IRenderer3D* renderer);
         void draw_lock_button();
         void draw_gizmo_toolbar();
@@ -657,27 +669,58 @@ namespace Salix {
     void RealmDesignerPanel::Pimpl::pick_at(const ImVec2& mouse_pos, const ImVec2& viewport_min, const ImVec2& viewport_max, bool double_click) {
         if (!context || !context->editor_camera || !context->editor_realm_manager || !context->preview_realm) return;
         if (viewport_max.x <= viewport_min.x || viewport_max.y <= viewport_min.y) return;
-        viewport_size = { (viewport_max.x - viewport_min.x), (viewport_max.y - viewport_min.y) };
+        const ImVec2 pick_size(viewport_max.x-viewport_min.x, viewport_max.y-viewport_min.y);
+        const bool planar = context->editor_camera->is_planar_authoring_mode() &&
+                            context->project_config.rendering_settings.intent == ProjectRenderingIntent::Planar2D &&
+                            context->data_mode == EditorDataMode::Yaml;
+        if (planar) {
+            if (!std::isfinite(pick_size.x) || !std::isfinite(pick_size.y) ||
+                !std::isfinite(mouse_pos.x) || !std::isfinite(mouse_pos.y) ||
+                mouse_pos.x < viewport_min.x || mouse_pos.x > viewport_max.x ||
+                mouse_pos.y < viewport_min.y || mouse_pos.y > viewport_max.y) return;
+        } else {
+            viewport_size = pick_size; // Retain existing spatial behavior.
+        }
         float closest_hit_distance = FLT_MAX;
         SimpleGuid closest_hit_id = SimpleGuid::invalid();
-        
-        // Check which projection mode the camera is in
-        if (context->editor_camera->get_projection_mode() == ProjectionMode::Orthographic) {
+        if (planar) {
+            const glm::dvec2 ndc(2.0*(mouse_pos.x-viewport_min.x)/pick_size.x-1.0,
+                                1.0-2.0*(mouse_pos.y-viewport_min.y)/pick_size.y);
+            closest_hit_id=pick_planar_sprite(ndc);
+        }
+
+        // Non-sprite entities retain authored collider selection. A sprite
+        // owner never falls back to an unrelated automatic BoxCollider.
+        if (!closest_hit_id.is_valid() && context->editor_camera->get_projection_mode() == ProjectionMode::Orthographic) {
             // --- ORTHOGRAPHIC MODE: 2D Screen-Space Check ---
 
             const glm::mat4& view = context->editor_camera->get_view_matrix();
             const glm::mat4& proj = context->editor_camera->get_projection_matrix();
 
             for (const auto& archetype : context->editor_realm_manager->get_realm()) {
+                if (planar) {
+                    auto* live=context->preview_realm->get_entity_by_id(archetype.id);
+                    if (!archetype.is_visible || !live || live->is_purged() || !live->is_visible() ||
+                        !live->get_elements_by_type_name("Sprite2D").empty()) continue;
+                    bool authored_sprite=false;
+                    for (const auto& element:archetype.elements)
+                        if (element.type_name=="Sprite2D") authored_sprite=true;
+                    if (authored_sprite) continue;
+                }
                 const ElementArchetype* collider_archetype = nullptr;
                 for (const auto& element : archetype.elements) {
-                    if (element.type_name == "BoxCollider") {
+                    if (element.type_name == "BoxCollider" && (!planar || element.is_visible)) {
                         collider_archetype = &element;
                         break;
                     }
                 }
 
                 if (collider_archetype) {
+                    if (planar) {
+                        auto* live=context->preview_realm->get_entity_by_id(archetype.id);
+                        auto* collider=live->get_element<BoxCollider>();
+                        if (!collider || !collider->is_visible()) continue;
+                    }
                     glm::vec3 half_extents;
                     const auto box = get_picking_box(archetype, *collider_archetype, half_extents);
                     if (!box) continue;
@@ -695,14 +738,21 @@ namespace Salix {
                     ImVec2 screen_min(FLT_MAX, FLT_MAX);
                     ImVec2 screen_max(-FLT_MAX, -FLT_MAX);
                     float avg_depth = 0.0f;
+                    float min_depth = FLT_MAX, max_depth = -FLT_MAX;
+                    bool valid = true;
 
                     for(int i = 0; i < 8; ++i) {
                         glm::vec4 clip_pos = proj * view * model_matrix * glm::vec4(corners[i], 1.0f);
                         glm::vec3 ndc_pos = glm::vec3(clip_pos) / clip_pos.w;
+                        if (planar && (!std::isfinite(ndc_pos.x) || !std::isfinite(ndc_pos.y) || !std::isfinite(ndc_pos.z))) {
+                            valid=false; break;
+                        }
+                        min_depth=(std::min)(min_depth,ndc_pos.z);
+                        max_depth=(std::max)(max_depth,ndc_pos.z);
                         
                         ImVec2 screen_pos;
-                        screen_pos.x = viewport_min.x + (ndc_pos.x + 1.0f) * 0.5f * viewport_size.x;
-                        screen_pos.y = viewport_min.y + (1.0f - ndc_pos.y) * 0.5f * viewport_size.y;
+                        screen_pos.x = viewport_min.x + (ndc_pos.x + 1.0f) * 0.5f * pick_size.x;
+                        screen_pos.y = viewport_min.y + (1.0f - ndc_pos.y) * 0.5f * pick_size.y;
                         
                         screen_min.x = std::min(screen_min.x, screen_pos.x);
                         screen_min.y = std::min(screen_min.y, screen_pos.y);
@@ -711,6 +761,7 @@ namespace Salix {
                         avg_depth += ndc_pos.z;
                     }
 
+                    if (planar && (!valid || min_depth>1 || max_depth< -1)) continue;
                     // Check if the mouse is inside this 2D screen-space rectangle
                     if (mouse_pos.x >= screen_min.x && mouse_pos.x <= screen_max.x &&
                         mouse_pos.y >= screen_min.y && mouse_pos.y <= screen_max.y) {
@@ -723,7 +774,7 @@ namespace Salix {
                     }
                 }
             }
-        } else {
+        } else if (!closest_hit_id.is_valid()) {
             // --- PERSPECTIVE MODE: 3D Raycasting (Existing, correct logic) ---
             Ray world_ray = Raycast::CreateRayFromScreen(context->editor_camera, mouse_pos, viewport_min, viewport_size);
             last_picking_ray = world_ray;
@@ -910,23 +961,17 @@ namespace Salix {
     }
  
 
-    void RealmDesignerPanel::Pimpl::draw_planar_authoring_sprites(Realm& realm, IRenderer3D& renderer) {
+    std::vector<PlanarAuthoringJob> RealmDesignerPanel::Pimpl::collect_planar_authoring_jobs(Realm& realm, bool& incomplete) {
         const auto& settings = context->project_config.rendering_settings;
         if (!settings.is_valid()) {
-            planar_authoring_incomplete = true;
-            return;
+            incomplete = true;
+            return {};
         }
         // The Designer intentionally edits a sprite subset with spatial
         // overlays. Unsupported content remains editable, not silently
         // accepted as a compatible gameplay Realm.
-        planar_authoring_incomplete = !realm_has_only_planar_renderables(realm);
-        struct Job {
-            ITexture* texture;
-            glm::mat4 model;
-            Color color;
-            int layer;
-        };
-        std::vector<Job> jobs;
+        incomplete = !realm_has_only_planar_renderables(realm);
+        std::vector<PlanarAuthoringJob> jobs;
         for (auto* entity : realm.get_entities()) {
             if (!entity || entity->is_purged() || !entity->is_visible()) continue;
             auto* transform = entity->get_transform();
@@ -934,12 +979,12 @@ namespace Salix {
                 auto* sprite = dynamic_cast<Sprite2D*>(element);
                 if (!sprite || !sprite->is_visible()) continue;
                 if (typeid(*sprite) != typeid(Sprite2D) || !transform || sprite->get_owner() != entity) {
-                    planar_authoring_incomplete = true;
+                    incomplete = true;
                     continue;
                 }
                 const auto resolved = resolve_planar_sprite(*sprite, *transform, settings.pixels_per_unit);
                 if (!resolved) {
-                    planar_authoring_incomplete = true;
+                    incomplete = true;
                     continue;
                 }
                 const auto& r = *resolved;
@@ -954,16 +999,48 @@ namespace Salix {
                 model[1] = glm::vec4(glm::vec2(r.unit_to_world[1] * sy), 0, 0);
                 model[3] = glm::vec4(glm::vec2(r.world_center), transform->get_model_matrix()[3].z, 1);
                 const auto clamp = [](float value) { return (std::clamp)(value, 0.0f, 1.0f); };
-                jobs.push_back({sprite->get_texture(), model,
+                jobs.push_back({entity->get_id(), sprite->get_texture(), model,
                     Color{clamp(r.tint.r), clamp(r.tint.g), clamp(r.tint.b), clamp(r.tint.a)},
                     sprite->get_sorting_layer()});
             }
         }
-        std::stable_sort(jobs.begin(), jobs.end(), [](const Job& a, const Job& b) {
+        std::stable_sort(jobs.begin(), jobs.end(), [](const PlanarAuthoringJob& a, const PlanarAuthoringJob& b) {
             return a.layer < b.layer;
         });
+        return jobs;
+    }
+
+    void RealmDesignerPanel::Pimpl::draw_planar_authoring_sprites(Realm& realm, IRenderer3D& renderer) {
+        const auto jobs = collect_planar_authoring_jobs(realm, planar_authoring_incomplete);
         for (const auto& job : jobs)
             renderer.draw_sprite(job.texture, job.model, job.color);
+    }
+
+    SimpleGuid RealmDesignerPanel::Pimpl::pick_planar_sprite(const glm::dvec2& ndc) {
+        bool incomplete = false; // Picking must not change render diagnostics.
+        const auto jobs = collect_planar_authoring_jobs(*context->preview_realm, incomplete);
+        const glm::mat4 vp = context->editor_camera->get_projection_matrix() *
+                             context->editor_camera->get_view_matrix();
+        // Reverse actual stable draw order. Sprite draws do not write depth.
+        // This is geometric selection, not a texture-alpha readback.
+        for (auto it=jobs.rbegin(); it!=jobs.rend(); ++it) {
+            if (it->color.a <= 0) continue;
+            const auto* authored = context->editor_realm_manager->get_archetype(it->owner);
+            if (!authored || !authored->is_visible) continue;
+            const glm::dmat4 clip(vp * it->model);
+            const auto center = clip[3];
+            if (!std::isfinite(center.w) || center.w <= 0 ||
+                !std::isfinite(center.z) || std::abs(center.z)>center.w) continue;
+            const glm::dmat2 basis(glm::dvec2(clip[0])/center.w,
+                                   glm::dvec2(clip[1])/center.w);
+            const double det=glm::determinant(basis);
+            if (!std::isfinite(det) || det==0) continue;
+            const glm::dvec2 local=glm::inverse(basis)*(ndc-glm::dvec2(center)/center.w);
+            if (std::isfinite(local.x) && std::isfinite(local.y) &&
+                std::abs(local.x)<=.5+1e-6 && std::abs(local.y)<=.5+1e-6)
+                return it->owner;
+        }
+        return SimpleGuid::invalid();
     }
 
 #ifdef SALIX_TESTS_ENABLED

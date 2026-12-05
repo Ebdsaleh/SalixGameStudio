@@ -1521,3 +1521,109 @@ TEST_SUITE("CRI077d3") {
         }
     }
 }
+
+
+namespace {
+using namespace EditorCri;
+struct PlanarPickingFixture {
+    AssetManager assets;
+    PickingFixture f;
+    PlanarPickingFixture() {
+        auto& ctx=f.v.f.c.ctx;
+        auto& settings=ctx.project_config.rendering_settings;
+        settings.intent=ProjectRenderingIntent::Planar2D;
+        settings.logical_width=100;settings.logical_height=100;settings.pixels_per_unit=20;
+        f.v.camera.set_planar_authoring_mode(true);
+        REQUIRE(f.v.camera.is_planar_authoring_mode());
+        f.v.camera.focus_on(glm::vec3(0,0,0));
+        f.v.camera.set_orthographic_size(10);
+        f.v.camera.set_viewport_size(400,400);
+        assets.initialize(&f.v.f.c.renderer);
+        ctx.grid_settings.snap_enabled=false;
+    }
+    Sprite2D* sprite(uint64_t n,float x,float y,float z=0) {
+        f.add(n,x,y,z,false);
+        auto* s=f.v.f.live(n)->add_element<Sprite2D>();
+        REQUIRE(s);
+        s->load_texture(&assets,"pick.png");
+        REQUIRE(s->get_texture());
+        s->pivot=Vector2(.5f,.5f);
+        s->use_entity_rotation=false;
+        return s;
+    }
+    void pick(float x,float y,bool twice=false) {
+        // Deliberate offset tests image-local mapping instead of window origin.
+        f.v.f.panel.pick_at_for_testing(ImVec2(220+40*x,230-40*y),
+            ImVec2(20,30),ImVec2(420,430),twice);
+    }
+    SimpleGuid selected(){return f.selected();}
+};
+}
+TEST_SUITE("CRI077d4a") {
+    TEST_CASE("Planar picking follows resolved pivot and offset rather than the automatic collider") {
+        PlanarPickingFixture p;
+        auto* s=p.sprite(11,0,0);
+        s->pivot=Vector2(0,0);
+        s->offset=Vector2(1,0);
+        p.pick(3,-1);
+        CHECK(p.selected()==EditorCri::id(11));
+        CHECK(p.f.v.f.c.ctx.selected_entity==s->get_owner());
+        p.pick(0,0);
+        CHECK_FALSE(p.selected().is_valid());
+        s->flip_h=true;s->flip_v=true;
+        p.pick(3,-1);
+        CHECK(p.selected()==EditorCri::id(11));
+        p.pick(3,-1,true);
+        CHECK(p.f.v.camera.get_transform()->get_position()==Vector3(0,0,10));
+        CHECK(p.f.v.f.panel.get_viewport_size().x==1280);
+    }
+
+    TEST_CASE("Planar picking tests the actual rotated and reflected quad, not its AABB") {
+        PlanarPickingFixture p;
+        auto* s=p.sprite(11,0,0);
+        s->get_owner()->get_transform()->set_scale(-1,1,1);
+        s->local_rotation=45;
+        p.pick(0,0);
+        CHECK(p.selected()==EditorCri::id(11));
+        p.pick(1.9f,1.9f);
+        CHECK_FALSE(p.selected().is_valid());
+        p.pick(-1.2f,1.2f);
+        CHECK(p.selected()==EditorCri::id(11));
+    }
+
+    TEST_CASE("Planar picking respects stable draw order and excludes hidden, invalid and clipped sprites") {
+        PlanarPickingFixture p;
+        auto* a=p.sprite(11,0,0,1);
+        auto* b=p.sprite(12,0,0,-1);
+        auto* c=p.sprite(13,0,0,2);
+        a->sorting_layer=3;b->sorting_layer=5;c->sorting_layer=5;
+        p.pick(0,0);CHECK(p.selected()==EditorCri::id(13));
+        c->set_visibility(false);
+        p.pick(0,0);CHECK(p.selected()==EditorCri::id(12));
+        b->get_owner()->get_transform()->set_position(0,0,11);
+        p.pick(0,0);CHECK(p.selected()==EditorCri::id(11));
+        a->pivot=Vector2(-1,0);
+        p.pick(0,0);CHECK_FALSE(p.selected().is_valid());
+        a->pivot=Vector2(.5f,.5f);
+        a->get_owner()->set_visible(false);
+        p.pick(0,0);CHECK_FALSE(p.selected().is_valid());
+        a->get_owner()->set_visible(true);
+        a->color.a=0;
+        p.pick(0,0);CHECK_FALSE(p.selected().is_valid());
+    }
+
+    TEST_CASE("Planar picking retains visible authored non-sprite collider fallback and ignores outside clicks") {
+        PlanarPickingFixture p;
+        p.f.add(11,0,0,0);
+        auto* s=p.sprite(12,0,0);
+        p.pick(0,0);CHECK(p.selected()==EditorCri::id(12));
+        s->set_visibility(false);
+        p.pick(0,0);CHECK(p.selected()==EditorCri::id(11));
+        p.pick(6,0);CHECK(p.selected()==EditorCri::id(11));
+        p.f.v.f.live(11)->get_element<BoxCollider>()->set_visibility(false);
+        p.pick(0,0);CHECK_FALSE(p.selected().is_valid());
+        p.f.v.f.live(11)->get_element<BoxCollider>()->set_visibility(true);
+        p.f.v.f.live(11)->set_visible(false);
+        p.pick(0,0);CHECK_FALSE(p.selected().is_valid());
+    }
+}
