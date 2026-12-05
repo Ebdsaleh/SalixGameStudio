@@ -1,0 +1,146 @@
+// Editor/management/AuthoredRealmBuilder.cpp
+#include <Editor/management/AuthoredRealmBuilder.h>
+#include <Salix/serialization/YamlConverters.h>
+#include <Salix/ecs/Entity.h>
+#include <Salix/ecs/Transform.h>
+#include <Salix/ecs/BoxCollider.h>
+#include <Salix/ecs/Sprite2D.h>
+#include <Salix/ecs/Camera.h>
+#include <Salix/math/PlanarCameraView.h>
+#include <unordered_map>
+#include <stdexcept>
+#include <cmath>
+#include <utility>
+
+namespace Salix {
+    namespace {
+        void apply_metadata(Element& live, const ElementArchetype& authored) {
+            live.set_id(authored.id);
+            live.set_name(authored.name);
+            live.set_visibility(authored.is_visible);
+        }
+
+        void apply_builtin(Entity& owner, const ElementArchetype& authored) {
+            const auto& data = authored.data;
+            Element* live = nullptr;
+            if (authored.type_name == "Transform") {
+                auto* transform = owner.get_transform();
+                if (!transform) throw std::runtime_error("missing mandatory Transform");
+                if (const auto node = data["position"]) transform->set_position(node.as<Vector3>());
+                if (const auto node = data["rotation"]) transform->set_rotation(node.as<Vector3>());
+                if (const auto node = data["scale"]) transform->set_scale(node.as<Vector3>());
+                live = transform;
+            } else if (authored.type_name == "BoxCollider") {
+                auto* box = owner.get_element<BoxCollider>();
+                if (!box) throw std::runtime_error("missing mandatory BoxCollider");
+                if (const auto node = data["size"]) box->set_size(node.as<Vector3>());
+                live = box;
+            } else if (authored.type_name == "Camera") {
+                auto* camera = owner.add_element<Camera>();
+                if (const auto node = data["projection_mode"])
+                    camera->set_projection_mode(node.as<std::string>() == "Orthographic"
+                        ? ProjectionMode::Orthographic : ProjectionMode::Perspective);
+                if (const auto node = data["field_of_view"]) camera->set_field_of_view(node.as<float>());
+                if (const auto node = data["orthographic_size"]) camera->set_orthographic_size(node.as<float>());
+                if (const auto node = data["near_clip"]) camera->set_near_clip(node.as<float>());
+                if (const auto node = data["far_clip"]) camera->set_far_clip(node.as<float>());
+                // Selection is applied once, through the Realm, after all
+                // entities and their local properties have been installed.
+                live = camera;
+            } else if (authored.type_name == "Sprite2D") {
+                auto* sprite = owner.add_element<Sprite2D>();
+                sprite->set_texture_path(data["texture_path"].as<std::string>());
+                if (const auto node = data["color"]) sprite->set_color(node.as<Color>());
+                if (const auto node = data["offset"]) sprite->set_offset(node.as<Vector2>());
+                if (const auto node = data["pivot"]) sprite->set_pivot(node.as<Vector2>());
+                if (const auto node = data["flip_h"]) sprite->set_flip_h(node.as<bool>());
+                if (const auto node = data["flip_v"]) sprite->set_flip_v(node.as<bool>());
+                if (const auto node = data["use_entity_rotation"]) sprite->set_use_entity_rotation(node.as<bool>());
+                if (const auto node = data["local_rotation"]) sprite->set_local_rotation(node.as<float>());
+                if (const auto node = data["sorting_layer"]) sprite->set_sorting_layer(node.as<int>());
+                live = sprite;
+            } else {
+                throw std::runtime_error("unsupported built-in");
+            }
+            apply_metadata(*live, authored);
+        }
+    }
+
+    AuthoredRealmBuildResult build_planar_realm_for_conversion(
+        const std::string& filepath, const std::string& absolute_project_root,
+        const ProjectRenderingSettings& settings) {
+        if (!settings.is_valid() || settings.intent != ProjectRenderingIntent::Planar2D)
+            return {std::nullopt, nullptr, "explicit valid Planar2D settings required"};
+        auto input = read_planar_realm_for_conversion(filepath, absolute_project_root);
+        if (!input.document) return {std::nullopt, nullptr, std::move(input.error)};
+        std::string where = "Realm construction";
+        try {
+            const auto& document = *input.document;
+            // Bound the recursive Transform model evaluation before linking.
+            // Structural preflight already established acyclic parent IDs.
+            std::unordered_map<SimpleGuid, const EntityArchetype*> records;
+            for (const auto& authored : document.entities) records.emplace(authored.id, &authored);
+            for (const auto& authored : document.entities) {
+                auto parent = authored.parent_id;
+                unsigned depth = 0;
+                while (parent.is_valid()) {
+                    if (++depth > 256) throw std::runtime_error("hierarchy depth exceeds 256");
+                    parent = records.at(parent)->parent_id;
+                }
+            }
+
+            auto realm = std::make_unique<Realm>(document.name);
+            std::unordered_map<SimpleGuid, Entity*> entities;
+            // Preserve the authored entity sequence, including forward parent
+            // references and equal-layer sprite submission order.
+            for (const auto& authored : document.entities) {
+                auto* entity = realm->create_entity(authored.id, authored.name);
+                entity->set_visible(authored.is_visible);
+                entities.emplace(authored.id, entity);
+            }
+            // Entity::set_parent preserves WORLD pose. Attach identity
+            // transforms first so its decomposition cannot alter authored TRS.
+            for (const auto& authored : document.entities) {
+                if (!authored.parent_id.is_valid()) continue;
+                auto* child = entities.at(authored.id);
+                auto* parent = entities.at(authored.parent_id);
+                child->set_parent(parent);
+                if (child->get_parent() != parent ||
+                    child->get_transform()->get_parent() != parent->get_transform())
+                    throw std::runtime_error("parent link failed");
+            }
+            for (const auto& authored : document.entities) {
+                where = "Entity " + std::to_string(authored.id.get_value());
+                auto* entity = entities.at(authored.id);
+                for (const auto& element : authored.elements) {
+                    apply_builtin(*entity, element);
+                    const auto* live = entity->get_element_by_id(element.id);
+                    if (!live || element.type_name != live->get_class_name())
+                        throw std::runtime_error("component identity mismatch");
+                }
+                if (entity->get_all_elements().size() != authored.elements.size())
+                    throw std::runtime_error("component count mismatch");
+            }
+            // Finite local values alone do not guarantee a finite composed
+            // model matrix (e.g. overflowing inherited scale/translation).
+            for (const auto& authored : document.entities) {
+                where = "Entity " + std::to_string(authored.id.get_value());
+                const auto model = entities.at(authored.id)->get_transform()->get_model_matrix();
+                for (int col=0; col<4; ++col)
+                    for (int row=0; row<4; ++row)
+                        if (!std::isfinite(model[col][row]))
+                            throw std::runtime_error("nonfinite world transform");
+            }
+            where = "Selected Camera";
+            auto* camera = entities.at(document.main_camera_entity_id)->get_element<Camera>();
+            if (!camera || !resolve_planar_camera_view(*camera, settings.logical_width, settings.logical_height))
+                throw std::runtime_error("invalid planar Camera view");
+            realm->set_active_camera_entity(document.main_camera_entity_id);
+            if (realm->get_active_camera() != camera || !camera->get_is_active())
+                throw std::runtime_error("Camera activation failed");
+            return {std::move(input.document), std::move(realm), {}};
+        } catch (const std::exception& error) {
+            return {std::nullopt, nullptr, where + ": " + error.what()};
+        }
+    }
+}

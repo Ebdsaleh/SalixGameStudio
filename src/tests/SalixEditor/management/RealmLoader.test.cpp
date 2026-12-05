@@ -4,6 +4,13 @@
 #endif
 #include "../fixtures/ArchetypeFixtures.h"
 #include <Editor/management/RealmLoader.h>
+#include <Editor/management/AuthoredRealmBuilder.h>
+#include <Salix/ecs/Entity.h>
+#include <Salix/ecs/Transform.h>
+#include <Salix/ecs/BoxCollider.h>
+#include <Salix/ecs/Camera.h>
+#include <Salix/ecs/Sprite2D.h>
+#include <iterator>
 
 namespace {
 using namespace EditorCri;
@@ -481,5 +488,194 @@ TEST_SUITE("CRI077e2") {
             f.file.write(f.source("texture_path: Assets/Images/ghost.png")),"relative");
         CHECK_FALSE(bad_root.document.has_value());
         CHECK(bad_root.error.find("project root")!=std::string::npos);
+    }
+}
+
+
+namespace {
+    using namespace EditorCri;
+    ProjectRenderingSettings conversion_settings() {
+        ProjectRenderingSettings settings;
+        settings.intent=ProjectRenderingIntent::Planar2D;
+        return settings;
+    }
+    AuthoredRealmBuildResult build_conversion(PlanarConversionInput& f,const std::string& yaml) {
+        return build_planar_realm_for_conversion(f.file.write(yaml),f.root.string(),conversion_settings());
+    }
+}
+TEST_SUITE("CRI077e3a") {
+    using namespace EditorCri;
+    TEST_CASE("Detached conversion constructs built-in properties identities and ownership without loading assets") {
+        PlanarConversionInput f;
+        const auto source=R"yaml(RealmFileVersion: 1.0
+Settings: {name: Ghost}
+Entities:
+  - id: 4294967297
+    name: Ghost sprite
+    visible: false
+    display_order: 9
+    elements:
+      Sprite2D: {id: 4294967317, name: Artwork, visible: false, allows_duplication: false, display_order: 4, texture_path: Assets/Images/ghost.png, width: 8, height: 9, color: {r: 1, g: 0.5, b: 0, a: 0.25}, offset: {x: -2, y: 3}, pivot: {x: 0, y: 1}, flip_h: true, flip_v: true, use_entity_rotation: true, local_rotation: -45, sorting_layer: -3}
+      Transform: {id: 21, position: {x: 1, y: 2, z: 2000}, rotation: {x: 0, y: 0, z: 25}, scale: {x: -2, y: 3, z: 1}}
+      BoxCollider: {id: 22, name: Bounds, visible: false, size: {x: 2, y: 3, z: 4}}
+  - id: 11
+    name: Camera owner
+    elements:
+      Transform: {id: 23, position: {x: 0, y: 0, z: 10}}
+      BoxCollider: {id: 24}
+      Camera: {id: 25, active: true, projection_mode: Orthographic, field_of_view: 60, orthographic_size: 7.2, near_clip: 0.5, far_clip: 100}
+  - id: 12
+    name: Other camera
+    elements:
+      Transform: {id: 26}
+      BoxCollider: {id: 27}
+      Camera: {id: 28, active: false}
+)yaml";
+        auto result=build_conversion(f,source);
+        INFO(result.error);
+        REQUIRE(result.realm);
+        REQUIRE(result.document.has_value());
+        CHECK(result.error.empty());
+        CHECK(result.realm->get_name()=="Ghost");
+        CHECK(result.realm->get_path()=="Undefined");
+        const auto entities=result.realm->get_entities();
+        REQUIRE(entities.size()==3);
+        auto* ghost=entities[0];
+        CHECK(ghost->get_id()==id(4294967297ULL));
+        CHECK(ghost->get_name()=="Ghost sprite");
+        CHECK_FALSE(ghost->is_visible());
+        REQUIRE(ghost->get_all_elements().size()==3);
+        auto* transform=ghost->get_transform();
+        REQUIRE(transform);
+        CHECK(transform->get_id()==id(21));
+        CHECK(transform->get_owner()==ghost);
+        CHECK(transform->get_position()==Vector3(1,2,2000));
+        CHECK(transform->get_rotation()==Vector3(0,0,25));
+        CHECK(transform->get_scale()==Vector3(-2,3,1));
+        auto* box=ghost->get_element<BoxCollider>();
+        REQUIRE(box);
+        CHECK(box->get_id()==id(22));
+        CHECK(box->get_name()=="Bounds");
+        CHECK_FALSE(box->is_visible());
+        CHECK(box->get_size()==Vector3(2,3,4));
+        auto* sprite=ghost->get_element<Sprite2D>();
+        REQUIRE(sprite);
+        CHECK(sprite->get_id()==id(4294967317ULL));
+        CHECK(sprite->get_owner()==ghost);
+        CHECK(sprite->get_name()=="Artwork");
+        CHECK_FALSE(sprite->is_visible());
+        CHECK(sprite->texture_path=="Assets/Images/ghost.png");
+        CHECK(sprite->get_texture()==nullptr);
+        CHECK(sprite->get_texture_width()==0);
+        CHECK(sprite->get_texture_height()==0);
+        CHECK(sprite->color.r==1);CHECK(sprite->color.g==.5f);
+        CHECK(sprite->color.b==0);CHECK(sprite->color.a==.25f);
+        CHECK(sprite->offset==Vector2(-2,3));CHECK(sprite->pivot==Vector2(0,1));
+        CHECK(sprite->flip_h);CHECK(sprite->flip_v);CHECK(sprite->use_entity_rotation);
+        CHECK(sprite->local_rotation==-45);CHECK(sprite->sorting_layer==-3);
+        CHECK(result.document->entities[0].display_order==9);
+        const auto& metadata=result.document->entities[0].elements[0];
+        CHECK(metadata.display_order==4);CHECK_FALSE(metadata.allows_duplication);
+        CHECK(metadata.data["width"].as<int>()==8);CHECK(metadata.data["height"].as<int>()==9);
+        CHECK(entities[1]->get_id()==id(11));CHECK(entities[2]->get_id()==id(12));
+        auto* camera=entities[1]->get_element<Camera>();
+        auto* other=entities[2]->get_element<Camera>();
+        REQUIRE(camera);REQUIRE(other);
+        CHECK(camera->get_id()==id(25));CHECK(camera->get_owner()==entities[1]);
+        CHECK(result.realm->get_main_camera_entity_id()==id(11));
+        CHECK(result.realm->get_active_camera()==camera);
+        CHECK(camera->get_is_active());CHECK_FALSE(other->get_is_active());
+        CHECK(camera->get_projection_mode()==ProjectionMode::Orthographic);
+        CHECK(other->get_projection_mode()==ProjectionMode::Perspective);
+        CHECK(camera->get_field_of_view()==60);
+        CHECK(camera->get_orthographic_size()==doctest::Approx(7.2f));
+        CHECK(camera->get_near_clip()==.5f);CHECK(camera->get_far_clip()==100);
+        std::ifstream in(f.file.path(),std::ios::binary);
+        const std::string unchanged((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());
+        CHECK(unchanged==source);
+    }
+
+    TEST_CASE("Detached conversion preserves local signed TRS with forward parent references") {
+        PlanarConversionInput f;
+        auto result=build_conversion(f,R"yaml(Entities:
+  - {id: 13, name: Grandchild, parent: 12, elements: {Transform: {id: 31, position: {x: 1, y: 0, z: 0}}, BoxCollider: {id: 32}}}
+  - {id: 12, name: Child, parent: 11, elements: {Transform: {id: 33, position: {x: 2, y: 1, z: 4}, scale: {x: -1, y: 2, z: 1}}, BoxCollider: {id: 34}, Sprite2D: {id: 35, texture_path: Assets/Images/ghost.png}}}
+  - {id: 11, name: Root, elements: {Transform: {id: 36, position: {x: 10, y: 20, z: 3}, rotation: {x: 0, y: 0, z: 90}, scale: {x: -2, y: 3, z: 1}}, BoxCollider: {id: 37}}}
+  - {id: 14, name: Camera, elements: {Transform: {id: 38, position: {x: 0, y: 0, z: 10}}, BoxCollider: {id: 39}, Camera: {id: 40, active: true, projection_mode: Orthographic}}}
+)yaml");
+        INFO(result.error);REQUIRE(result.realm);
+        auto entities=result.realm->get_entities();REQUIRE(entities.size()==4);
+        auto* grand=entities[0];auto* child=entities[1];auto* root=entities[2];
+        CHECK(grand->get_id()==id(13));CHECK(child->get_id()==id(12));CHECK(root->get_id()==id(11));
+        CHECK(root->is_root());CHECK(child->get_parent()==root);CHECK(grand->get_parent()==child);
+        REQUIRE(root->get_children().size()==1);CHECK(root->get_children()[0]==child);
+        REQUIRE(child->get_children().size()==1);CHECK(child->get_children()[0]==grand);
+        CHECK(child->get_transform()->get_parent()==root->get_transform());
+        CHECK(grand->get_transform()->get_parent()==child->get_transform());
+        CHECK(root->get_transform()->get_rotation()==Vector3(0,0,90));
+        CHECK(root->get_transform()->get_scale()==Vector3(-2,3,1));
+        CHECK(child->get_transform()->get_position()==Vector3(2,1,4));
+        CHECK(child->get_transform()->get_scale()==Vector3(-1,2,1));
+        CHECK(grand->get_transform()->get_position()==Vector3(1,0,0));
+        const auto cw=child->get_transform()->get_model_matrix()[3];
+        const auto gw=grand->get_transform()->get_model_matrix()[3];
+        CHECK(cw.x==doctest::Approx(7));CHECK(cw.y==doctest::Approx(16));CHECK(cw.z==doctest::Approx(7));
+        CHECK(gw.x==doctest::Approx(7));CHECK(gw.y==doctest::Approx(18));CHECK(gw.z==doctest::Approx(7));
+        CHECK(result.realm->get_main_camera_entity_id()==id(14));
+    }
+
+    TEST_CASE("Detached conversion rejects nonplanar selected Camera after successful input preflight") {
+        PlanarConversionInput f;
+        const auto source=R"yaml(Entities:
+  - {id: 11, name: Camera, parent: 12, elements: {Transform: {id: 21}, BoxCollider: {id: 22}, Camera: {id: 23, active: true, projection_mode: Orthographic}}}
+  - {id: 12, name: Tilted root, elements: {Transform: {id: 24, rotation: {x: 20, y: 0, z: 0}}, BoxCollider: {id: 25}}}
+)yaml";
+        REQUIRE(f.read(source).document.has_value());
+        auto result=build_conversion(f,source);
+        CHECK_FALSE(result.realm);CHECK_FALSE(result.document.has_value());
+        CHECK(result.error.find("invalid planar Camera view")!=std::string::npos);
+        auto recovery=build_conversion(f,f.source("texture_path: Assets/Images/ghost.png"));
+        INFO(recovery.error);REQUIRE(recovery.realm);CHECK(recovery.document.has_value());
+    }
+
+    TEST_CASE("Detached conversion rejects invalid settings and input without publishing partial Realm") {
+        PlanarConversionInput f;
+        const auto source=f.source("texture_path: Assets/Images/ghost.png");
+        auto settings=conversion_settings();
+        for(auto intent : {ProjectRenderingIntent::Legacy,ProjectRenderingIntent::Spatial}) {
+            settings.intent=intent;
+            auto result=build_planar_realm_for_conversion(f.file.write(source),f.root.string(),settings);
+            CHECK_FALSE(result.realm);CHECK_FALSE(result.document.has_value());
+            CHECK(result.error.find("Planar2D")!=std::string::npos);
+        }
+        settings=conversion_settings();settings.logical_width=0;
+        auto invalid=build_planar_realm_for_conversion(f.file.write(source),f.root.string(),settings);
+        CHECK_FALSE(invalid.realm);CHECK_FALSE(invalid.document.has_value());
+        auto rejected=build_conversion(f,f.source("texture_path: Assets/Images/missing.png"));
+        CHECK_FALSE(rejected.realm);CHECK_FALSE(rejected.document.has_value());
+        CHECK(rejected.error.find("Sprite2D")!=std::string::npos);
+        auto broken=build_conversion(f,"Entities: [");
+        CHECK_FALSE(broken.realm);CHECK_FALSE(broken.document.has_value());CHECK_FALSE(broken.error.empty());
+    }
+
+    TEST_CASE("Detached conversion bounds depth and rejects nonfinite composed world geometry") {
+        PlanarConversionInput f;
+        const auto overflow=R"yaml(Entities:
+  - {id: 11, name: Camera, elements: {Transform: {id: 21}, BoxCollider: {id: 22}, Camera: {id: 23, active: true, projection_mode: Orthographic}}}
+  - {id: 12, name: Root, elements: {Transform: {id: 24, scale: {x: 1e30, y: 1, z: 1}}, BoxCollider: {id: 25}}}
+  - {id: 13, name: Child, parent: 12, elements: {Transform: {id: 26, scale: {x: 1e30, y: 1, z: 1}}, BoxCollider: {id: 27}}}
+)yaml";
+        REQUIRE(f.read(overflow).document.has_value());
+        auto result=build_conversion(f,overflow);
+        CHECK_FALSE(result.realm);CHECK_FALSE(result.document.has_value());
+        CHECK(result.error.find("nonfinite world transform")!=std::string::npos);
+        std::string deep="Entities:\n  - {id: 1, name: Camera, elements: {Transform: {id: 1001}, BoxCollider: {id: 2001}, Camera: {id: 3001, active: true, projection_mode: Orthographic}}}\n";
+        for(int i=2;i<=258;++i)
+            deep+="  - {id: "+std::to_string(i)+", name: Child, parent: "+std::to_string(i-1)+
+                ", elements: {Transform: {id: "+std::to_string(1000+i)+"}, BoxCollider: {id: "+std::to_string(2000+i)+"}}}\n";
+        REQUIRE(f.read(deep).document.has_value());
+        auto excessive=build_conversion(f,deep);
+        CHECK_FALSE(excessive.realm);CHECK_FALSE(excessive.document.has_value());
+        CHECK(excessive.error.find("hierarchy depth")!=std::string::npos);
     }
 }

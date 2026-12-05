@@ -38,3 +38,11 @@ Initial profile intentionally rejects general-purpose/custom scripts
 and multi-instance element maps. No final schema migration.
 Five new cases; full Editor expected 1211; focused e1/e2 and all
 RealmLoader suites expected 42. No fresh coverage or audit closure.
+
+## Native acceptance — CRI077e2
+
+5 December 2026 ERIDU Windows x64 Debug, 7e4ac561. Both configurations
+and builds succeeded. Focused 42/42 cases, 329/329 assertions, 1169
+intentionally filtered. Full Editor 1211/1211 cases, 8470/8470 assertions,
+zero failed/skipped. +5 cases, +116 assertions. Separate configure log
+is the earlier 18:17 run. No fresh coverage or audit closure.
