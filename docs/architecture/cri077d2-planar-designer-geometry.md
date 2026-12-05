@@ -95,3 +95,15 @@ No production change. Native rerun pending; expected 1172 cases,
 6754 assertions, zero failures/skips. Do not accept pixel parity
 until the corrected test passes. Visible overlays and interaction
 remain distinct validation work; no fresh coverage or audit closure.
+
+## CRI077d2a / CRI077d2b native acceptance
+
+5 December 2026 ERIDU Windows x64 Debug, 684da83d. Configure and
+Editor build succeeded; focused CRI077d2a: 1/1 cases, 221/221
+assertions (1171 intentionally filtered). Full Editor: 1172/1172
+cases, 6754/6754 assertions, zero failed or skipped. Both native
+GL executions passed, with unchanged original RGB samples and
+threshold. Fixture-only collider isolation resolved all 20 failures.
+Accept bounded opaque sprite parity, not general overlay parity.
+Standalone configure log remains from 18:17; incremental configure
+success is recorded in the current transcript. No new coverage.

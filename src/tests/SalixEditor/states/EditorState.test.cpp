@@ -1009,3 +1009,38 @@ TEST_SUITE("CRI077d1a") {
         CHECK(f.context()->project_config.rendering_settings.pixels_per_unit==80);
     }
 }
+
+
+TEST_SUITE("CRI077d3") {
+    TEST_CASE("Editor startup opts explicit Planar2D into independent XY authoring mode") {
+        SUBCASE("Planar2D") {
+            StartupFixture s;s.enter();
+            auto* ctx=s.f.state.get_context_for_testing();REQUIRE(ctx);REQUIRE(ctx->editor_camera);
+            auto* camera=ctx->editor_camera;
+            REQUIRE(camera->is_planar_authoring_mode());
+            CHECK(camera->get_projection_mode()==Salix::ProjectionMode::Orthographic);
+            CHECK(camera->get_transform()->get_position().x==doctest::Approx(4));
+            CHECK(camera->get_transform()->get_position().y==doctest::Approx(3));
+            s.f.state.choose_projection_for_testing(false);
+            CHECK_FALSE(camera->is_planar_authoring_mode());
+            CHECK(camera->get_projection_mode()==Salix::ProjectionMode::Perspective);
+            s.f.state.choose_projection_for_testing(true);
+            CHECK(camera->is_planar_authoring_mode());
+            CHECK(ctx->project_config.rendering_settings.pixels_per_unit==80);
+        }
+        SUBCASE("Spatial") {
+            StartupFixture s("Spatial");s.enter();
+            auto* ctx=s.f.state.get_context_for_testing();REQUIRE(ctx);REQUIRE(ctx->editor_camera);
+            CHECK_FALSE(ctx->editor_camera->is_planar_authoring_mode());
+            CHECK(ctx->editor_camera->get_projection_mode()==Salix::ProjectionMode::Perspective);
+            s.f.state.choose_projection_for_testing(true);
+            CHECK_FALSE(ctx->editor_camera->is_planar_authoring_mode());
+        }
+        SUBCASE("Legacy") {
+            StartupFixture s("Legacy");s.enter();
+            auto* ctx=s.f.state.get_context_for_testing();REQUIRE(ctx);REQUIRE(ctx->editor_camera);
+            CHECK_FALSE(ctx->editor_camera->is_planar_authoring_mode());
+            CHECK(ctx->editor_camera->get_projection_mode()==Salix::ProjectionMode::Perspective);
+        }
+    }
+}

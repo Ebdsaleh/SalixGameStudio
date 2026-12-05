@@ -12,6 +12,7 @@
 #include <glm/gtx/norm.hpp>
 #include <iostream>
 #include <string>
+#include <cmath>
 
 namespace Salix {
 
@@ -53,6 +54,11 @@ namespace Salix {
         bool first_rotation_event = true; 
         bool first_panning_event = true;  
         bool is_2D_project = false;
+        bool planar_authoring = false;
+        Vector3 spatial_position = Vector3::Zero;
+        Vector3 spatial_rotation = Vector3::Zero;
+        float spatial_ortho_size = 10.0f;
+        ProjectionMode spatial_projection = ProjectionMode::Perspective;
         ImVec2 last_mouse_pos = {0, 0};
         
         void handle_movement();
@@ -110,7 +116,13 @@ namespace Salix {
     }
 
     const glm::mat4& EditorCamera::get_view_matrix() {
-       if (pimpl->view_dirty) {
+       if (pimpl->planar_authoring) {
+        // The exposed Transform may have been edited since the last update.
+        if (!(pimpl->transform.get_rotation()==Vector3::Zero))
+            pimpl->transform.set_rotation(0,0,0);
+        pimpl->recalculate_view_matrix();
+        pimpl->view_dirty = false;
+       } else if (pimpl->view_dirty) {
         pimpl->recalculate_view_matrix();
         pimpl->view_dirty = false;
         }
@@ -184,10 +196,12 @@ namespace Salix {
 
     void EditorCamera::on_update(float delta_time) {
         if (!pimpl->is_initialzed) {return; }
+        if (pimpl->planar_authoring && !(pimpl->transform.get_rotation()==Vector3::Zero))
+            pimpl->transform.set_rotation(0,0,0);
         if (pimpl->mouse_is_inside_scene && pimpl->input) {
             pimpl->handle_movement();
             pimpl->handle_panning();
-            if(!pimpl->is_2D_project) {
+            if(!pimpl->is_2D_project && !pimpl->planar_authoring) {
                 pimpl->handle_rotation();
             }
            
@@ -202,6 +216,8 @@ namespace Salix {
 
 
     void EditorCamera::set_projection_mode(ProjectionMode mode) {
+        if (mode == ProjectionMode::Perspective && pimpl->planar_authoring)
+            set_planar_authoring_mode(false);
         pimpl->projection_mode = mode;
         pimpl->projection_dirty = true;
     }
@@ -225,9 +241,10 @@ namespace Salix {
         const Vector3& current_pos = pimpl->transform.get_position();
         
         // 4. Check bounds without modifying position first
+        const bool planar = pimpl->planar_authoring;
         bool out_of_bounds = 
             (std::abs(current_pos.x) > max_dist) || 
-            (std::abs(current_pos.z) > max_dist);
+            (std::abs(planar ? current_pos.y : current_pos.z) > max_dist);
 
         // 5. Only modify position if absolutely necessary
         if (out_of_bounds) {
@@ -238,7 +255,11 @@ namespace Salix {
                 pimpl->boundary_violation_direction.x = (new_pos.x > 0) ? 1.0f : -1.0f;
                 new_pos.x = max_dist * pimpl->boundary_violation_direction.x;
             }
-            if (std::abs(new_pos.z) > max_dist) {
+            if (planar && std::abs(new_pos.y) > max_dist) {
+                pimpl->boundary_violation_direction.y = (new_pos.y > 0) ? 1.0f : -1.0f;
+                new_pos.y = max_dist * pimpl->boundary_violation_direction.y;
+            }
+            if (!planar && std::abs(new_pos.z) > max_dist) {
                 pimpl->boundary_violation_direction.z = (new_pos.z > 0) ? 1.0f : -1.0f;
                 new_pos.z = max_dist * pimpl->boundary_violation_direction.z;
             }
@@ -266,7 +287,7 @@ namespace Salix {
             glm::vec3 up = transform.get_up();
             glm::vec3 down = -up;
 
-            if (!is_2D_project) {
+            if (!is_2D_project && !planar_authoring) {
                 // Move Forwards
                 if (input->is_held_down(Salix::KeyCode::W)) {
                     transform.translate(forward * current_speed);
@@ -438,7 +459,7 @@ namespace Salix {
     }
 
     void EditorCamera::set_viewport_size(int width, int height) {
-        if (height == 0) return; // Prevent division by zero
+        if (height == 0 || (pimpl->planar_authoring && (width <= 0 || height < 0))) return; // Preserve valid planar aspect
     
         // In your Pimpl struct, or as a direct member:
         pimpl->aspect_ratio = static_cast<float>(width) / static_cast<float>(height);
@@ -464,6 +485,40 @@ namespace Salix {
     void EditorCamera::set_2D_mode(bool is_2d) {
         pimpl->is_2D_project = is_2d;
     }
+
+    bool EditorCamera::is_planar_authoring_mode() const {
+        return pimpl->planar_authoring;
+    }
+
+    void EditorCamera::set_planar_authoring_mode(bool enabled) {
+        if (enabled == pimpl->planar_authoring) return;
+        if (enabled) {
+            if (!pimpl->context) return;
+            const auto& settings = pimpl->context->project_config.rendering_settings;
+            if (settings.intent != ProjectRenderingIntent::Planar2D || !settings.is_valid()) return;
+            const float width = settings.logical_width / settings.pixels_per_unit;
+            const float height = settings.logical_height / settings.pixels_per_unit;
+            if (!std::isfinite(width) || !std::isfinite(height) || width <= 0 || height <= 0) return;
+            pimpl->spatial_position = pimpl->transform.get_position();
+            pimpl->spatial_rotation = pimpl->transform.get_rotation();
+            pimpl->spatial_ortho_size = pimpl->orthographic_size;
+            pimpl->spatial_projection = pimpl->projection_mode;
+            pimpl->transform.set_position(width * .5f,height * .5f,10.0f);
+            pimpl->transform.set_rotation(0,0,0);
+            pimpl->orthographic_size = height;
+            pimpl->projection_mode = ProjectionMode::Orthographic;
+        } else {
+            pimpl->transform.set_position(pimpl->spatial_position);
+            pimpl->transform.set_rotation(pimpl->spatial_rotation);
+            pimpl->orthographic_size = pimpl->spatial_ortho_size;
+            pimpl->projection_mode = pimpl->spatial_projection;
+        }
+        pimpl->planar_authoring = enabled;
+        pimpl->first_rotation_event = true;
+        pimpl->first_panning_event = true;
+        pimpl->view_dirty = true;
+        pimpl->projection_dirty = true;
+    }
     
     Transform* EditorCamera::get_transform() {
         return &pimpl->transform;
@@ -475,6 +530,13 @@ namespace Salix {
 
     
     void EditorCamera::focus_on(glm::vec3 target_position) {
+        if (pimpl->planar_authoring) {
+            if (!std::isfinite(target_position.x) || !std::isfinite(target_position.y)) return;
+            pimpl->transform.set_position(target_position.x,target_position.y,pimpl->transform.get_position().z);
+            pimpl->transform.set_rotation(0,0,0);
+            pimpl->view_dirty = true;
+            return;
+        }
         // Get the camera's current position
         glm::vec3 current_camera_pos = pimpl->transform.get_position().to_glm();
 
@@ -517,6 +579,10 @@ namespace Salix {
 
     void EditorCamera::focus_on(Transform* target_transform, float distance = 3.0f) {
         if (!target_transform) return;
+        if (pimpl->planar_authoring) {
+            focus_on(target_transform->get_world_position().to_glm());
+            return;
+        }
 
         // Get target's world position and orientation vectors
         glm::vec3 target_position = target_transform->get_world_position().to_glm();
@@ -553,6 +619,10 @@ namespace Salix {
 
     void EditorCamera::simple_focus_on(Transform* target_transform, float distance = 3.0f) {
         if (!target_transform) return;
+        if (pimpl->planar_authoring) {
+            focus_on(target_transform->get_world_position().to_glm());
+            return;
+        }
 
         // 1. Get target's world space information
         glm::vec3 target_pos = target_transform->get_world_position().to_glm();

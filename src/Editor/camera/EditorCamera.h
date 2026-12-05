@@ -34,6 +34,9 @@ namespace Salix {
         void set_viewport_size(int width, int height);
         void set_mouse_inside_scene(bool is_inside);
         void set_2D_mode(bool is_2d) override;
+        // Explicit project authoring mode; independent of legacy 2D movement.
+        void set_planar_authoring_mode(bool enabled);
+        bool is_planar_authoring_mode() const;
         Transform* get_transform() override;
         void focus_on(glm::vec3 focus_position);
         void focus_on(Transform* target_transform, float distance);

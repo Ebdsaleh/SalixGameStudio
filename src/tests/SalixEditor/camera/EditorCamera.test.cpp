@@ -170,3 +170,106 @@ TEST_SUITE("EditorCRI007_EditorCamera") {
 }
 }
 }
+
+
+TEST_SUITE("CRI077d3") {
+    TEST_CASE("Explicit planar authoring mode frames descriptor and restores spatial pose") {
+        Salix::InitContext init{};
+        Salix::EditorContext ctx;ctx.init_context=&init;
+        Salix::EditorCamera cam;cam.initialize(&ctx);
+        cam.get_transform()->set_position(1,2,3);
+        cam.get_transform()->set_rotation(10,20,30);
+        const auto view=cam.get_view_matrix();
+        const auto proj=cam.get_projection_matrix();
+        cam.set_planar_authoring_mode(true);
+        CHECK_FALSE(cam.is_planar_authoring_mode());
+        auto& settings=ctx.project_config.rendering_settings;
+        settings.intent=Salix::ProjectRenderingIntent::Planar2D;
+        settings.logical_width=640;settings.logical_height=480;settings.pixels_per_unit=80;
+        cam.set_planar_authoring_mode(true);
+        REQUIRE(cam.is_planar_authoring_mode());
+        CHECK(cam.get_projection_mode()==Salix::ProjectionMode::Orthographic);
+        CHECK(cam.get_transform()->get_position().x==doctest::Approx(4));
+        CHECK(cam.get_transform()->get_position().y==doctest::Approx(3));
+        CHECK(cam.get_transform()->get_position().z==10);
+        CHECK(cam.get_projection_matrix()[1][1]==doctest::Approx(1.0/3));
+        const auto center=cam.get_view_matrix()*glm::vec4(4,3,0,1);
+        CHECK(center.x==doctest::Approx(0));
+        CHECK(center.y==doctest::Approx(0));
+        cam.focus_on(glm::vec3(7,8,123));
+        cam.set_planar_authoring_mode(true);
+        CHECK(cam.get_transform()->get_position().x==7);
+        CHECK(cam.get_transform()->get_position().y==8);
+        CHECK(cam.get_transform()->get_position().z==10);
+        CHECK(cam.get_transform()->get_rotation()==Salix::Vector3::Zero);
+        cam.set_planar_authoring_mode(false);
+        CHECK_FALSE(cam.is_planar_authoring_mode());
+        CHECK(cam.get_view_matrix()==view);
+        CHECK(cam.get_projection_matrix()==proj);
+    }
+
+    TEST_CASE("Planar focus and bounds use XY without tilting or moving along Z") {
+        Salix::InitContext init{};
+        Salix::EditorContext ctx;ctx.init_context=&init;
+        ctx.project_config.rendering_settings.intent=Salix::ProjectRenderingIntent::Planar2D;
+        ctx.realm_settings.use_realm_bounds=true;ctx.realm_settings.realm_size=10;
+        Salix::EditorCamera cam;cam.initialize(&ctx);cam.set_planar_authoring_mode(true);
+        REQUIRE(cam.is_planar_authoring_mode());
+        Salix::Transform target;target.set_position(20,-20,5);target.set_rotation(20,30,40);
+        cam.focus_on(&target,3);
+        CHECK(cam.get_transform()->get_position().x==20);
+        CHECK(cam.get_transform()->get_position().y==-20);
+        CHECK(cam.get_transform()->get_position().z==10);
+        cam.check_scene_bounds();
+        CHECK(cam.get_should_draw_boundary_warning());
+        CHECK(cam.get_boundary_violation_direction().x==1);
+        CHECK(cam.get_boundary_violation_direction().y==-1);
+        CHECK(cam.get_boundary_violation_direction().z==0);
+        CHECK(cam.get_transform()->get_position().x==doctest::Approx(9));
+        CHECK(cam.get_transform()->get_position().y==doctest::Approx(-9));
+        CHECK(cam.get_transform()->get_position().z==10);
+        cam.simple_focus_on(&target,1);
+        CHECK(cam.get_transform()->get_position().x==20);
+        CHECK(cam.get_transform()->get_position().y==-20);
+        CHECK(cam.get_transform()->get_rotation()==Salix::Vector3::Zero);
+        cam.set_projection_mode(Salix::ProjectionMode::Perspective);
+        CHECK_FALSE(cam.is_planar_authoring_mode());
+    }
+}
+
+
+TEST_SUITE("CRI077d3") {
+    TEST_CASE("Explicit XY authoring navigation pans and zooms without orbit or Z translation") {
+        coverage_batch_003::CameraFixture f;
+        f.cam.set_2D_mode(false); // New mode must not rely on legacy flag.
+        f.ctx.project_config.rendering_settings.intent=Salix::ProjectRenderingIntent::Planar2D;
+        f.cam.set_planar_authoring_mode(true);
+        REQUIRE(f.cam.is_planar_authoring_mode());
+        const auto initial=f.pos();
+        f.input.right=true;f.input.w=true;
+        f.step(100,100);f.step(120,115);
+        CHECK(f.pos().x==doctest::Approx(initial.x));
+        CHECK(f.pos().y>initial.y);
+        CHECK(f.pos().z==initial.z);
+        CHECK(f.cam.get_transform()->get_rotation()==Salix::Vector3::Zero);
+        f.input.right=false;f.input.w=false;
+        f.input.middle=true;
+        f.step(150,150);
+        const auto pan_start=f.pos();
+        f.step(170,160);
+        CHECK(f.pos().x<pan_start.x);
+        CHECK(f.pos().y>pan_start.y);
+        CHECK(f.pos().z==initial.z);
+        f.input.middle=false;
+        const auto before=f.cam.get_projection_matrix()[1][1];
+        const auto position=f.pos();
+        f.input.forward=true;f.step();
+        CHECK(f.cam.get_projection_matrix()[1][1]==doctest::Approx(before/.9f));
+        CHECK(f.pos()==position);
+        const auto projection=f.cam.get_projection_matrix();
+        f.cam.set_viewport_size(0,100);
+        CHECK(f.cam.get_projection_matrix()==projection);
+        f.cam.set_viewport_size(200,100);
+        CHECK(f.cam.get_projection_matrix()[0][0]==doctest::Approx(projection[1][1]/2));
+    }
+}

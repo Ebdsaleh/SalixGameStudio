@@ -276,6 +276,7 @@ namespace Salix {
 
         pimpl->camera = std::make_unique<EditorCamera>();
         pimpl->camera->initialize(pimpl->editor_context.get());
+        pimpl->camera->set_planar_authoring_mode(true); // Only valid explicit Planar2D opts in.
         pimpl->editor_context->editor_camera = pimpl->camera.get();
         spatial_renderer->set_active_camera(pimpl->camera.get());
         
@@ -645,6 +646,7 @@ namespace Salix {
 
     void EditorState::Pimpl::choose_projection(bool orthographic) {
         if (!editor_context || !editor_context->editor_camera) return;
+        if (orthographic) editor_context->editor_camera->set_planar_authoring_mode(true);
         editor_context->editor_camera->set_projection_mode(orthographic ? ProjectionMode::Orthographic : ProjectionMode::Perspective);
     }
 

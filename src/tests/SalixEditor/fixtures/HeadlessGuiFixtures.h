@@ -134,7 +134,9 @@ namespace EditorCri {
         const float get_line_width() const override { return line_width; }
         void set_line_width(float value) override { line_width=value; }
         void draw_sphere(const glm::vec3&, float, const Color&, int) override { ++spheres; }
-        void draw_line(const glm::vec3&,const glm::vec3&,const Color&) override { ++lines; }
+        struct LineDraw { glm::vec3 start,end; Color color; };
+        std::vector<LineDraw> line_draws;
+        void draw_line(const glm::vec3& a,const glm::vec3& b,const Color& color) override { ++lines; line_draws.push_back({a,b,color}); }
         ICamera* camera=nullptr;
         uint32_t create_framebuffer(int w,int h) override { ++creates;width=w;height=h;return result; }
         void delete_framebuffer(uint32_t) override { ++deletes; }

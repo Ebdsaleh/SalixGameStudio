@@ -806,10 +806,11 @@ namespace Salix {
         renderer->clear();
 
          
-        pimpl->draw_test_cube(renderer); // draw 3D first.
+        const bool planar_authoring = pimpl->context->editor_camera->is_planar_authoring_mode();
+        if (!planar_authoring) pimpl->draw_test_cube(renderer); // Spatial diagnostic only.
         pimpl->draw_scene(renderer); // draw 2D (in game gui/HUD elements).
         pimpl->draw_bounding_boxes(renderer);
-        renderer->draw_line(
+        if (!planar_authoring) renderer->draw_line(
             pimpl->last_picking_ray.origin,
             pimpl->last_picking_ray.origin + pimpl->last_picking_ray.direction * 1000.0f, // A long line
             {1.0f, 1.0f, 0.0f, 1.0f} // Yellow
@@ -1348,6 +1349,42 @@ namespace Salix {
             return;
 
         const auto& grid = context->grid_settings;
+        if (context->editor_camera->is_planar_authoring_mode()) {
+            // Authoring grid in world XY, independent of descriptor Fit.
+            // Bound work even for extreme zoom or malformed UI settings.
+            const auto& projection = context->editor_camera->get_projection_matrix();
+            const auto pos = context->editor_camera->get_transform()->get_position();
+            if (!std::isfinite(grid.size) || grid.size <= 0 || !std::isfinite(grid.major_division) || grid.major_division <= 0 ||
+                !std::isfinite(pos.x) || !std::isfinite(pos.y) || !std::isfinite(projection[0][0]) || !std::isfinite(projection[1][1]) ||
+                projection[0][0] <= 0 || projection[1][1] <= 0) return;
+            const double hx = 1.0 / projection[0][0], hy = 1.0 / projection[1][1];
+            const double xmin = (std::max)(-double(grid.size),double(pos.x)-hx);
+            const double xmax = (std::min)(double(grid.size),double(pos.x)+hx);
+            const double ymin = (std::max)(-double(grid.size),double(pos.y)-hy);
+            const double ymax = (std::min)(double(grid.size),double(pos.y)+hy);
+            if (xmin > xmax || ymin > ymax) return;
+            const auto axis = [&](double lo,double hi,double interval,bool vertical,bool minor) {
+                if (!std::isfinite(interval) || interval <= 0) return;
+                const double first = std::ceil(lo/interval), last = std::floor(hi/interval);
+                if (!std::isfinite(first) || !std::isfinite(last) || last-first > 2047 || std::abs(first)>1e12 || std::abs(last)>1e12) return;
+                for (double i=first;i<=last;++i) {
+                    const double value = i*interval;
+                    const double major = value/grid.major_division;
+                    if (minor && std::abs(major-std::round(major))<1e-5) continue;
+                    const float v=static_cast<float>(value);
+                    const Color color=minor ? grid.color*.7f : grid.color;
+                    if (vertical) renderer->draw_line({v,float(ymin),0},{v,float(ymax),0},color);
+                    else renderer->draw_line({float(xmin),v,0},{float(xmax),v,0},color);
+                }
+            };
+            axis(xmin,xmax,grid.major_division,true,false);
+            axis(ymin,ymax,grid.major_division,false,false);
+            if (grid.minor_division < grid.major_division) {
+                axis(xmin,xmax,grid.minor_division,true,true);
+                axis(ymin,ymax,grid.minor_division,false,true);
+            }
+            return;
+        }
         
         // Get camera information
         Vector3 camera_pos = context->editor_camera->get_transform()->get_position();

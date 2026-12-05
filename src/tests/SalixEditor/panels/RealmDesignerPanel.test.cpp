@@ -1479,3 +1479,45 @@ TEST_SUITE("CRI077d2") {
         CHECK_FALSE(v.viewport.f.panel.has_incomplete_planar_content_for_testing());
     }
 }
+
+
+TEST_SUITE("CRI077d3") {
+    TEST_CASE("Planar Designer grid uses bounded XY lines and spatial escape preserves XZ grid") {
+        DesignerViewportFixture v;
+        auto& ctx=v.f.c.ctx;
+        auto& renderer=v.f.c.renderer;
+        ctx.project_config.rendering_settings.intent=Salix::ProjectRenderingIntent::Planar2D;
+        v.camera.set_planar_authoring_mode(true);
+        REQUIRE(v.camera.is_planar_authoring_mode());
+        v.camera.focus_on(glm::vec3(0,0,0));
+        v.camera.set_orthographic_size(10);
+        ctx.grid_settings.snap_enabled=true;
+        ctx.grid_settings.size=2;
+        ctx.grid_settings.major_division=1;
+        ctx.grid_settings.minor_division=1;
+        v.f.panel.on_render();
+        REQUIRE(renderer.line_draws.size()==10);
+        for(const auto& line:renderer.line_draws) {
+            CHECK(line.start.z==0);
+            CHECK(line.end.z==0);
+            CHECK((line.start.x==line.end.x || line.start.y==line.end.y));
+        }
+        renderer.line_draws.clear();
+        ctx.grid_settings.minor_division=.5f;
+        v.f.panel.on_render();
+        CHECK(renderer.line_draws.size()==18);
+        renderer.line_draws.clear();
+        ctx.grid_settings.major_division=0;
+        v.f.panel.on_render();
+        CHECK(renderer.line_draws.empty());
+        ctx.grid_settings.major_division=1;
+        ctx.grid_settings.minor_division=1;
+        v.camera.set_projection_mode(Salix::ProjectionMode::Perspective);
+        v.f.panel.on_render();
+        REQUIRE(renderer.line_draws.size()==11);
+        for(size_t i=1;i<renderer.line_draws.size();++i) {
+            CHECK(renderer.line_draws[i].start.y==0);
+            CHECK(renderer.line_draws[i].end.y==0);
+        }
+    }
+}
