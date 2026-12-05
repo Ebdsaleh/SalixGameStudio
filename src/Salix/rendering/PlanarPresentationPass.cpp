@@ -166,4 +166,51 @@ namespace Salix {
             return present_gl(realm,*gl,fit,*view);
         return std::nullopt;
     }
+
+    bool prepare_planar_window(IRenderer& renderer) {
+        if (auto* sdl=dynamic_cast<SDLRenderer*>(&renderer))
+            return sdl->enable_planar_window_coordinates();
+        if (auto* gl=dynamic_cast<OpenGLRenderer*>(&renderer)) {
+            if (!gl->get_sdl_gl_context() ||
+                SDL_GL_GetCurrentContext()!=gl->get_sdl_gl_context() ||
+                SDL_GL_GetCurrentWindow()!=gl->get_sdl_window()) return false;
+            GLint target=0;
+            glad_glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&target);
+            return target==0;
+        }
+        return false;
+    }
+
+    std::optional<PlanarWindowSnapshot> measure_planar_window(
+        IRenderer& renderer,int logical_width,int logical_height) {
+        SDL_Window* window=nullptr;
+        int dw=0,dh=0;
+        if (auto* sdl=dynamic_cast<SDLRenderer*>(&renderer)) {
+            auto* native=sdl->get_sdl_renderer();
+            window=sdl->get_sdl_window();
+            if (!native || !window || SDL_GetRenderTarget(native)) return std::nullopt;
+            int lw=0,lh=0;
+            float sx=0,sy=0;
+            SDL_RenderGetLogicalSize(native,&lw,&lh);
+            SDL_RenderGetScale(native,&sx,&sy);
+            if (lw!=0 || lh!=0 || sx!=1 || sy!=1 ||
+                SDL_GetRendererOutputSize(native,&dw,&dh)!=0) return std::nullopt;
+        } else if (auto* gl=dynamic_cast<OpenGLRenderer*>(&renderer)) {
+            window=gl->get_sdl_window();
+            if (!window || !gl->get_sdl_gl_context() ||
+                SDL_GL_GetCurrentContext()!=gl->get_sdl_gl_context() ||
+                SDL_GL_GetCurrentWindow()!=window) return std::nullopt;
+            GLint target=0;
+            glad_glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&target);
+            if (target!=0) return std::nullopt;
+            SDL_GL_GetDrawableSize(window,&dw,&dh);
+        } else return std::nullopt;
+        int ww=0,wh=0;
+        SDL_GetWindowSize(window,&ww,&wh);
+        if (ww<=0 || wh<=0 || (SDL_GetWindowFlags(window)&SDL_WINDOW_MINIMIZED))
+            return std::nullopt;
+        auto fit=make_drawable_fit_viewport(logical_width,logical_height,dw,dh);
+        if (!fit) return std::nullopt;
+        return PlanarWindowSnapshot{{ww,wh},*fit};
+    }
 }

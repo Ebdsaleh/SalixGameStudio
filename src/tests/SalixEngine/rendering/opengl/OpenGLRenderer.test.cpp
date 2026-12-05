@@ -1113,3 +1113,68 @@ TEST_SUITE("CRI076d") {
         CHECK(f.run.renderer.get_active_camera()==&f.camera);
     }
 }
+
+TEST_SUITE("CRI076e") {
+    using namespace Salix;
+    TEST_CASE("OpenGL measures real window drawable and presents default framing") {
+        // Use the actual window rather than the FBO fixture.
+        Batch7778NativeGLRenderer f; REQUIRE(f.ready);
+        f.renderer.begin_frame();
+        REQUIRE(prepare_planar_window(f.renderer));
+        int ww=0,wh=0,dw=0,dh=0;
+        SDL_GetWindowSize(f.renderer.get_sdl_window(),&ww,&wh);
+        SDL_GL_GetDrawableSize(f.renderer.get_sdl_window(),&dw,&dh);
+        auto snapshot=measure_planar_window(f.renderer,32,64);
+        REQUIRE(snapshot.has_value());
+        CHECK(snapshot->window_extent==glm::ivec2(ww,wh));
+        CHECK(snapshot->fit.drawable_extent==glm::ivec2(dw,dh));
+        CHECK_FALSE(measure_planar_window(f.renderer,0,64).has_value());
+
+        Batch7878ImageFile file;
+        static std::atomic<unsigned> sequence{0};
+        file.path=std::filesystem::temp_directory_path()/
+            ("cri076e_window_"+std::to_string(++sequence)+".ppm");
+        {
+            std::ofstream out(file.path,std::ios::binary|std::ios::trunc);
+            REQUIRE(out.is_open());
+            out<<"P6\n8 8\n255\n";
+            const unsigned char colors[4][3]={{255,0,0},{0,255,0},{0,0,255},{255,255,255}};
+            for(int y=0;y<8;++y)
+                for(int x=0;x<8;++x)
+                    out.write(reinterpret_cast<const char*>(colors[(y>=4?2:0)+(x>=4?1:0)]),3);
+            out.close(); REQUIRE(out.good());
+        }
+        Cri076c::AuthoredPass authored(f.renderer,file.path);
+        auto frame=present_planar_window(authored.realm,f.renderer,32,64);
+        REQUIRE(frame.has_value());
+        REQUIRE(frame->presentation.submission.has_value());
+        CHECK(frame->presentation.submission->submitted==1);
+        CHECK(frame->presentation.camera.source==RealmPlanarViewSource::DefaultFraming);
+        const auto& fit=frame->window.fit;
+        const auto read=reinterpret_cast<PFNGLREADPIXELSPROC>(SDL_GL_GetProcAddress("glReadPixels"));
+        REQUIRE(read);
+        unsigned char rgba[4]{};
+        read(fit.origin.x+fit.extent.x/4,dh-1-(fit.origin.y+3*fit.extent.y/4),
+            1,1,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
+        CHECK(rgba[0]<=2); CHECK(rgba[1]>=253); CHECK(rgba[2]<=2);
+        const glm::dvec2 point=(glm::dvec2(fit.origin)+glm::dvec2(fit.extent)*.5)*
+            glm::dvec2(frame->window.window_extent)/glm::dvec2(fit.drawable_extent);
+        auto world=planar_window_to_world(*frame,point);
+        REQUIRE(world.has_value());
+        CHECK(world->x==doctest::Approx(1.6));
+        CHECK(world->y==doctest::Approx(3.2));
+        CHECK_FALSE(planar_window_to_world(*frame,{-1,0}).has_value());
+    }
+
+    TEST_CASE("OpenGL window measurement rejects bound FBO and uninitialized renderer") {
+        OpenGLRenderer fresh;
+        CHECK_FALSE(prepare_planar_window(fresh));
+        CHECK_FALSE(measure_planar_window(fresh,32,64).has_value());
+        CRI072dGLSpriteFixture f;
+        const auto target=f.run.renderer.get_current_framebuffer_binding();
+        REQUIRE(target!=0);
+        CHECK_FALSE(prepare_planar_window(f.run.renderer));
+        CHECK_FALSE(measure_planar_window(f.run.renderer,32,64).has_value());
+        CHECK(f.run.renderer.get_current_framebuffer_binding()==target);
+    }
+}

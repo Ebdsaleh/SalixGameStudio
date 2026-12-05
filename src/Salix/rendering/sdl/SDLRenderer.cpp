@@ -26,6 +26,7 @@ namespace Salix {
         float pixels_per_unit = 100.0f;
         bool reported_nonplanar_sprite = false;
         bool reported_geometry_failure = false;
+        bool planar_window_coordinates = false;
     };
 
     SDLRenderer::SDLRenderer() : pimpl(std::make_unique<Pimpl>()) {}
@@ -98,6 +99,7 @@ namespace Salix {
             SDL_DestroyRenderer(pimpl->sdl_renderer);
         }
 
+        pimpl->planar_window_coordinates = false;
         pimpl->sdl_renderer = nullptr; // Prevent double-deletion
         pimpl->sdl_window = nullptr;
         pimpl->window = nullptr;
@@ -304,9 +306,34 @@ namespace Salix {
             std::cerr << "SDLRenderer: viewport setup failed: " << SDL_GetError() << '\n';
     }
 
+    bool SDLRenderer::enable_planar_window_coordinates() {
+        auto* native=pimpl->sdl_renderer;
+        if (!native || !pimpl->sdl_window || SDL_GetRenderTarget(native)) return false;
+        int w=0,h=0;
+        if (SDL_GetRendererOutputSize(native,&w,&h)!=0 || w<=0 || h<=0)
+            return false;
+        // This is session setup, not a scoped pass. If a native call
+        // fails the caller must abort setup (not assume rollback).
+        if (SDL_RenderSetLogicalSize(native,0,0)!=0 ||
+            SDL_RenderSetScale(native,1,1)!=0 ||
+            SDL_RenderSetViewport(native,nullptr)!=0 ||
+            SDL_RenderSetClipRect(native,nullptr)!=0) return false;
+        pimpl->planar_window_coordinates=true;
+        return true;
+    }
+
     void SDLRenderer::on_window_resize(int width, int height) {
     
         if (pimpl->sdl_renderer && width > 0 && height > 0) {
+            if (pimpl->planar_window_coordinates) {
+                // Resize notification dimensions are window coordinates,
+                // not drawable pixels. Let SDL resolve the full native
+                // window viewport, never reinstate logical scaling.
+                if (!SDL_GetRenderTarget(pimpl->sdl_renderer) &&
+                    SDL_RenderSetViewport(pimpl->sdl_renderer,nullptr)!=0)
+                    std::cerr<<"SDL planar window resize: viewport setup failed\n";
+                return;
+            }
             // This function tells SDL to maintain a logical rendering resolution
             // and scale it to the window. It's a great way to handle
             // different resolutions in a 2D renderer.

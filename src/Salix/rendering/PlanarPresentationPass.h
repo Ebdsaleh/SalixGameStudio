@@ -36,4 +36,48 @@ namespace Salix {
         if (!camera.view) return {camera,std::nullopt};
         return {camera,present_planar_sprites(realm,renderer,fit,*camera.view)};
     }
+
+    // Engine startup/resize integration. Opt in only before polling
+    // gameplay input. SDL mode lasts until renderer shutdown; false means
+    // setup failed and the caller must not start the planar session.
+    // GL requires a current owned context and default draw framebuffer.
+    SALIX_API bool prepare_planar_window(IRenderer& renderer);
+
+    struct PlanarWindowSnapshot {
+        glm::ivec2 window_extent;
+        DrawableFitViewport fit;
+    };
+
+    // Measured window-coordinate and physical drawable dimensions.
+    // Window targets only. Does not reset scale or bind a framebuffer.
+    SALIX_API std::optional<PlanarWindowSnapshot> measure_planar_window(
+        IRenderer& renderer,int logical_width,int logical_height);
+
+    struct PlanarWindowPresentation {
+        PlanarWindowSnapshot window;
+        RealmPlanarPresentationResult presentation;
+    };
+
+    inline std::optional<PlanarWindowPresentation> present_planar_window(
+        Realm& realm,IRenderer& renderer,int logical_width,int logical_height) {
+        auto window=measure_planar_window(renderer,logical_width,logical_height);
+        if (!window) return std::nullopt;
+        return PlanarWindowPresentation{*window,present_planar_realm(realm,renderer,window->fit)};
+    }
+
+    // Map main-window coordinates using the actual successful presentation
+    // snapshot, not a re-resolved Camera. Caller must discard snapshots
+    // after resize, Realm switch or failed frame; no input event routing.
+    inline std::optional<glm::dvec2> planar_window_to_world(
+        const PlanarWindowPresentation& frame,const glm::dvec2& window_point) {
+        const auto& p=frame.presentation;
+        if (!p.camera.view || !p.submission || !p.submission->valid_input)
+            return std::nullopt;
+        const auto logical=window_to_logical(frame.window.fit,frame.window.window_extent.x,
+            frame.window.window_extent.y,window_point);
+        if (!logical) return std::nullopt;
+        const auto world=logical_to_world(*p.camera.view,*logical);
+        if (!std::isfinite(world.x) || !std::isfinite(world.y)) return std::nullopt;
+        return world;
+    }
 }

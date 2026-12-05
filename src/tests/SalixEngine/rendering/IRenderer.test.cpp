@@ -1029,3 +1029,63 @@ TEST_SUITE("CRI076d") {
             });
     }
 }
+
+TEST_SUITE("CRI076e") {
+    using namespace Salix;
+    TEST_CASE("SDL explicitly prepared planar window stays raw through resize callbacks") {
+        CRI072bSpriteFixture f;
+        IRenderer& renderer=*f.run.renderer();
+        renderer.on_window_resize(48,32);
+        int lw=0,lh=0;
+        SDL_RenderGetLogicalSize(f.native,&lw,&lh);
+        CHECK(lw==48); CHECK(lh==32);
+        CHECK_FALSE(measure_planar_window(renderer,32,64).has_value());
+        REQUIRE(prepare_planar_window(renderer));
+        renderer.on_window_resize(48,32);
+        SDL_RenderGetLogicalSize(f.native,&lw,&lh);
+        CHECK(lw==0); CHECK(lh==0);
+        float sx=0,sy=0; SDL_RenderGetScale(f.native,&sx,&sy);
+        CHECK(sx==1); CHECK(sy==1);
+        int dw=0,dh=0,ww=0,wh=0;
+        REQUIRE(SDL_GetRendererOutputSize(f.native,&dw,&dh)==0);
+        auto* window=static_cast<SDL_Window*>(renderer.get_window()->get_native_handle());
+        REQUIRE(window);
+        SDL_GetWindowSize(window,&ww,&wh);
+        auto snapshot=measure_planar_window(renderer,32,64);
+        REQUIRE(snapshot.has_value());
+        CHECK(snapshot->window_extent==glm::ivec2(ww,wh));
+        CHECK(snapshot->fit.drawable_extent==glm::ivec2(dw,dh));
+        SDL_Rect vp{}; SDL_RenderGetViewport(f.native,&vp);
+        CHECK(vp.x==0); CHECK(vp.y==0); CHECK(vp.w==dw); CHECK(vp.h==dh);
+        Cri076c::AuthoredPass authored(renderer,f.file.path);
+        auto frame=present_planar_window(authored.realm,renderer,32,64);
+        REQUIRE(frame.has_value());
+        REQUIRE(frame->presentation.submission.has_value());
+        CHECK(frame->presentation.submission->submitted==1);
+        // Default framing shows the upper-right quadrant at lower left.
+        const auto& fit=frame->window.fit;
+        f.pixel(fit.origin.x+fit.extent.x/4,fit.origin.y+3*fit.extent.y/4,0,255,0,2);
+        const glm::dvec2 window_point=(glm::dvec2(fit.origin)+glm::dvec2(fit.extent)*.5)*
+            glm::dvec2(frame->window.window_extent)/glm::dvec2(fit.drawable_extent);
+        auto world=planar_window_to_world(*frame,window_point);
+        REQUIRE(world.has_value());
+        CHECK(world->x==doctest::Approx(1.6));
+        CHECK(world->y==doctest::Approx(3.2));
+        frame->presentation.submission.reset();
+        CHECK_FALSE(planar_window_to_world(*frame,window_point).has_value());
+    }
+
+    TEST_CASE("SDL planar window setup is opt-in and uninitialized renderers reject") {
+        SDLRenderer fresh;
+        CHECK_FALSE(prepare_planar_window(fresh));
+        CHECK_FALSE(measure_planar_window(fresh,32,64).has_value());
+        CRI072bSpriteFixture f;
+        f.run.renderer()->on_window_resize(48,32);
+        int lw=0,lh=0; SDL_RenderGetLogicalSize(f.native,&lw,&lh);
+        CHECK(lw==48); CHECK(lh==32);
+        CHECK_FALSE(measure_planar_window(*f.run.renderer(),32,64).has_value());
+        MockIRenderer mock;
+        CHECK_FALSE(prepare_planar_window(mock));
+        CHECK_FALSE(measure_planar_window(mock,32,64).has_value());
+    }
+}

@@ -39,3 +39,13 @@ git pull --ff-only && git log -1 --oneline && salix set-test Engine && salix con
 ```
 
 Expected 1095 cases (1087 + eight). No shared vtable change.
+
+## Native acceptance
+
+5 December 2026 ERIDU, HEAD test/origin/test 3bb2f08c. Engine
+configure exit 0; PlanarPresentationPass.cpp, RealmPlanarView.test.cpp
+and both native renderer test units compiled and linked.
+1095/1095 cases, 6440/6440 assertions, zero failures, 7461 filtered,
+doctest SUCCESS. Eight additional cases and 235 assertions.
+MSB8028 persists. Accept explicit Realm Camera presentation in
+tested regions. No fresh coverage measurement or caller migration.
