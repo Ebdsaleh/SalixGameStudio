@@ -665,7 +665,17 @@ namespace Salix {
         }
 
         if (pimpl->current_state) {
-            pimpl->current_state->on_exit();
+            try {
+                pimpl->current_state->on_exit();
+            } catch (const std::exception& e) {
+                std::cerr<<"Engine::switch_state - State exit failed: "<<e.what()<<'\n';
+                pimpl->is_running=false;
+                return;
+            } catch (...) {
+                std::cerr<<"Engine::switch_state - State exit failed with unknown exception.\n";
+                pimpl->is_running=false;
+                return;
+            }
         }
 
         std::unique_ptr<IAppState> new_state;

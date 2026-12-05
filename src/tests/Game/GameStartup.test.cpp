@@ -10,6 +10,12 @@
 #include <Salix/ecs/Realm.h>
 #include <Salix/ecs/Entity.h>
 #include <Salix/ecs/Sprite2D.h>
+#include <Salix/ecs/Camera.h>
+#include <Salix/rendering/PlanarPresentationPass.h>
+#include <Salix/rendering/sdl/SDLRenderer.h>
+#include <Salix/rendering/opengl/OpenGLRenderer.h>
+#include <Salix/window/WindowConfig.h>
+#include <cstdlib>
 #include <Tests/SalixEngine/mocking/rendering/MockIRenderer.h>
 #include <cereal/archives/json.hpp>
 #include <chrono>
@@ -694,12 +700,16 @@ TEST_SUITE("CRI077p2b") {
         manager.shutdown();
     }
 
-    TEST_CASE("GameState opens YAML descriptor and submits actual saved runtime sprites") {
+    TEST_CASE("GameState opens YAML Legacy or Spatial descriptor and submits actual saved runtime sprites") {
         IsolatedStartupDirectory directory;
         write_cri065_sprite_realm(directory);
         const auto descriptor=directory.descriptor();
         const auto realm_file=descriptor.parent_path()/"Assets/Realms/Nested/Level.realm";
-        const auto bytes=cri077p2b_yaml();
+        auto bytes=cri077p2b_yaml();
+        std::string intent;
+        SUBCASE("Legacy") { intent="Legacy"; }
+        SUBCASE("Spatial") { intent="Spatial"; }
+        bytes.replace(bytes.find("Planar2D"),8,intent);
         cri077p2b_write(descriptor,bytes);
         const auto realm_before=cri064_read_bytes(realm_file);
         const auto root_before=Salix::g_project_root_path;
@@ -724,7 +734,8 @@ TEST_SUITE("CRI077p2b") {
         CHECK(renderer.attempts==2);
         state->update(.016f);
         state->render(&renderer);
-        // Metadata only: later integration activates the planar pass.
+        // Explicit nonplanar intent retains the existing renderer path.
+        CHECK(renderer.get_pixels_per_unit()==100);
         CHECK(renderer.draw_sprite_call_count==2);
         state->on_exit();
         CHECK(Salix::g_project_root_path==root_before);
@@ -773,5 +784,213 @@ TEST_SUITE("CRI077p2b") {
         state->on_exit();
         CHECK(cri064_read_bytes(descriptor)==bytes);
         CHECK(cri064_read_bytes(realm_file)==authored);
+    }
+}
+
+namespace {
+    struct Cri077c2SDL {
+        std::string previous;
+        bool had=false;
+        bool ready=false;
+        Cri077c2SDL() {
+            if (const char* v=SDL_getenv("SDL_VIDEODRIVER")) {had=true;previous=v;}
+            SDL_Quit();
+#ifdef _WIN32
+            SDL_setenv("SDL_VIDEODRIVER","windows",1);
+#endif
+            ready=SDL_Init(SDL_INIT_VIDEO|SDL_INIT_TIMER)==0;
+        }
+        ~Cri077c2SDL() {
+            SDL_Quit();
+            if (had) SDL_setenv("SDL_VIDEODRIVER",previous.c_str(),1);
+#ifdef _WIN32
+            else _putenv_s("SDL_VIDEODRIVER","");
+#endif
+        }
+    };
+
+    std::filesystem::path cri077c2_shader_source() {
+        namespace fs=std::filesystem;
+        auto root=fs::absolute(fs::path(__FILE__)).parent_path();
+        while (root.has_parent_path() && root.parent_path()!=root &&
+               !fs::exists(root/"Assets/Shaders")) root=root.parent_path();
+        REQUIRE(fs::is_directory(root/"Assets/Shaders"));
+        return root/"Assets/Shaders";
+    }
+
+    void cri077c2_write_project(const IsolatedStartupDirectory& directory,int camera_kind) {
+        auto bytes=cri077p2b_yaml();
+        bytes.replace(bytes.find("640"),3,"32");
+        bytes.replace(bytes.find("480"),3,"64");
+        const std::string old_ppu="pixels_per_unit: 80";
+        bytes.replace(bytes.find(old_ppu),old_ppu.size(),"pixels_per_unit: 10");
+        cri077p2b_write(directory.descriptor(),bytes);
+        const auto root=directory.descriptor().parent_path();
+        const auto image=root/"Assets/Images/Green.bmp";
+        std::filesystem::create_directories(image.parent_path());
+        std::unique_ptr<SDL_Surface,decltype(&SDL_FreeSurface)> surface(
+            SDL_CreateRGBSurfaceWithFormat(0,8,8,32,SDL_PIXELFORMAT_RGBA32),SDL_FreeSurface);
+        REQUIRE(surface);
+        REQUIRE(SDL_FillRect(surface.get(),nullptr,SDL_MapRGBA(surface->format,0,255,0,255))==0);
+        REQUIRE(SDL_SaveBMP(surface.get(),image.string().c_str())==0);
+        const auto file=root/"Assets/Realms/Nested/Level.realm";
+        std::filesystem::create_directories(file.parent_path());
+        Salix::Realm realm("Start","Assets/Realms/Nested/Level.realm");
+        auto* ghost=realm.create_entity("Ghost");
+        ghost->get_transform()->set_position(1.6f,3.2f,0);
+        ghost->add_element<Salix::Sprite2D>()->set_texture_path("Assets/Images/Green.bmp");
+        if (camera_kind) {
+            auto* owner=realm.create_entity("MainCamera");
+            owner->get_transform()->set_position(1.6f,3.2f,10);
+            auto* camera=owner->add_element<Salix::Camera>();
+            camera->set_projection_mode(camera_kind==1?Salix::ProjectionMode::Orthographic:Salix::ProjectionMode::Perspective);
+            camera->set_orthographic_size(6.4f);
+            realm.set_main_camera_entity(owner->get_id());
+        }
+        REQUIRE(realm.save_to_file(file.string()));
+    }
+
+    template<class Pixel>
+    void cri077c2_native_game(const IsolatedStartupDirectory& directory,Salix::IRenderer& renderer,Pixel pixel,int camera_kind) {
+        cri077c2_write_project(directory,camera_kind);
+        const auto file=directory.descriptor().parent_path()/"Assets/Realms/Nested/Level.realm";
+        const auto before=cri064_read_bytes(file);
+        const auto descriptor_before=cri064_read_bytes(directory.descriptor());
+        const auto root_before=Salix::g_project_root_path;
+        StartupEngineStub engine;
+        Salix::AssetManager assets;
+        assets.initialize(&renderer);
+        Salix::ProjectManager selection;
+        selection.set_project_to_load(directory.descriptor().string());
+        Salix::InitContext context{};
+        context.engine=&engine;
+        context.asset_manager=&assets;
+        context.renderer=&renderer;
+        context.project_manager=&selection;
+        context.engine_mode=Salix::EngineMode::Game;
+        renderer.set_pixels_per_unit(23);
+        std::unique_ptr<Salix::IAppState> state(create_game_state(Salix::AppStateType::Game));
+        REQUIRE(state);
+        ErrorCapture errors;
+        OutputCapture064 output;
+        state->on_enter(context);
+        if (camera_kind==2) {
+            CHECK(errors.str().find("Starting Realm incompatible with Planar2D")!=std::string::npos);
+            CHECK(renderer.get_pixels_per_unit()==23);
+            CHECK(Salix::g_project_root_path==root_before);
+            CHECK(output.str().find("Starting Realm instantiated.")==std::string::npos);
+        } else {
+            REQUIRE(output.str().find("Planar2D window session acquired.")!=std::string::npos);
+            CHECK(renderer.get_pixels_per_unit()==10);
+            CHECK(Salix::g_project_root_path==directory.descriptor().parent_path().lexically_normal());
+            const auto snapshot=Salix::measure_planar_window(renderer,32,64);
+            REQUIRE(snapshot.has_value());
+            const auto& fit=snapshot->fit;
+            REQUIRE(fit.origin.x>0);
+            renderer.begin_frame();
+            state->update(.016f);
+            MockIRenderer wrong;
+            state->render(&wrong);
+            CHECK(wrong.planar_sprite_calls==0);
+            CHECK(wrong.draw_sprite_call_count==0);
+            state->render(&renderer);
+            pixel(fit.origin.x+fit.extent.x/2,fit.origin.y+fit.extent.y/2,0,255,0);
+            pixel(0,fit.drawable_extent.y/2,0,0,0);
+            renderer.end_frame();
+            CHECK(errors.str().find("Planar frame rejected or incomplete")!=std::string::npos);
+        }
+        state->on_exit();
+        state->on_exit();
+        CHECK(renderer.get_pixels_per_unit()==23);
+        CHECK(Salix::g_project_root_path==root_before);
+        CHECK(selection.get_active_project()==nullptr);
+        CHECK(cri064_read_bytes(file)==before);
+        CHECK(cri064_read_bytes(directory.descriptor())==descriptor_before);
+    }
+}
+TEST_SUITE("CRI077c2") {
+    TEST_CASE("Explicit planar project rejects unsupported renderer instead of falling back to legacy drawing") {
+        IsolatedStartupDirectory directory;
+        write_cri065_sprite_realm(directory);
+        cri077p2b_write(directory.descriptor(),cri077p2b_yaml());
+        StartupEngineStub engine;
+        engine.running=true;
+        CRI065TextureRenderer renderer;
+        Salix::AssetManager assets;
+        assets.initialize(&renderer);
+        Salix::ProjectManager selection;
+        selection.set_project_to_load(directory.descriptor().string());
+        Salix::InitContext context{};
+        context.engine=&engine;context.asset_manager=&assets;
+        context.renderer=&renderer;context.project_manager=&selection;
+        context.engine_mode=Salix::EngineMode::Game;
+        const auto before=Salix::g_project_root_path;
+        std::unique_ptr<Salix::IAppState> state(create_game_state(Salix::AppStateType::Game));
+        REQUIRE(state);
+        ErrorCapture errors;
+        state->on_enter(context);
+        CHECK(errors.str().find("Could not acquire planar window session")!=std::string::npos);
+        CHECK_FALSE(engine.running);
+        CHECK(Salix::g_project_root_path==before);
+        CHECK(renderer.attempts==0);
+        state->update(.016f);
+        state->render(&renderer);
+        CHECK(renderer.draw_sprite_call_count==0);
+        CHECK(renderer.planar_sprite_calls==0);
+        CHECK(renderer.get_pixels_per_unit()==100);
+        state->on_exit();
+    }
+
+    TEST_CASE("Game DLL renders saved planar Realm on native SDL window and restores legacy size") {
+        IsolatedStartupDirectory directory;
+        Cri077c2SDL sdl; REQUIRE(sdl.ready);
+        Salix::SDLRenderer renderer;
+        Salix::WindowConfig config;config.title="CRI077c2 SDL";config.width=128;config.height=96;
+        REQUIRE(renderer.initialize(config));
+        auto* native=renderer.get_sdl_renderer();
+        REQUIRE(native);
+        renderer.on_window_resize(64,48);
+        int camera_kind=0;
+        SUBCASE("default framing") {camera_kind=0;}
+        SUBCASE("selected orthographic camera") {camera_kind=1;}
+        SUBCASE("selected perspective rejects") {camera_kind=2;}
+        cri077c2_native_game(directory,renderer,[&](int x,int y,int r,int g,int b){
+            Uint8 rgba[4]{};
+            SDL_Rect sample{x,y,1,1};
+            REQUIRE(SDL_RenderReadPixels(native,&sample,SDL_PIXELFORMAT_RGBA32,rgba,4)==0);
+            CHECK(std::abs(int(rgba[0])-r)<=2);
+            CHECK(std::abs(int(rgba[1])-g)<=2);
+            CHECK(std::abs(int(rgba[2])-b)<=2);
+        },camera_kind);
+        int lw=0,lh=0;
+        SDL_RenderGetLogicalSize(native,&lw,&lh);
+        CHECK(lw==64);CHECK(lh==48);
+    }
+
+    TEST_CASE("Game DLL renders saved planar Realm on native OpenGL window") {
+        const auto shaders=cri077c2_shader_source();
+        IsolatedStartupDirectory directory;
+        std::filesystem::create_directories(directory.root()/"Assets/Shaders");
+        std::filesystem::copy(shaders,directory.root()/"Assets/Shaders",
+            std::filesystem::copy_options::recursive);
+        Cri077c2SDL sdl; REQUIRE(sdl.ready);
+        Salix::OpenGLRenderer renderer;
+        Salix::WindowConfig config;config.title="CRI077c2 GL";config.width=128;config.height=96;
+        REQUIRE(renderer.initialize(config));
+        const auto read=reinterpret_cast<PFNGLREADPIXELSPROC>(SDL_GL_GetProcAddress("glReadPixels"));
+        REQUIRE(read);
+        int camera_kind=0;
+        SUBCASE("default framing") {camera_kind=0;}
+        SUBCASE("selected orthographic camera") {camera_kind=1;}
+        SUBCASE("selected perspective rejects") {camera_kind=2;}
+        cri077c2_native_game(directory,renderer,[&](int x,int y,int r,int g,int b){
+            int dw=0,dh=0;
+            SDL_GL_GetDrawableSize(renderer.get_sdl_window(),&dw,&dh);
+            unsigned char rgba[4]{};
+            read(x,dh-1-y,1,1,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
+            CHECK(std::abs(int(rgba[0])-r)<=2);
+            CHECK(std::abs(int(rgba[1])-g)<=2);
+            CHECK(std::abs(int(rgba[2])-b)<=2);
+        },camera_kind);
     }
 }

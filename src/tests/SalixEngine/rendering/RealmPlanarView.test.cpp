@@ -122,3 +122,31 @@ TEST_SUITE("CRI076d") {
         CHECK_FALSE(resolve_realm_planar_view(f.realm,640,-1,100).view.has_value());
     }
 }
+
+namespace {
+    struct Cri077c2OtherRenderable final : Salix::RenderableElement {
+        const char* get_class_name() const override {return "OtherRenderable";}
+        void on_load(const Salix::InitContext&) override {}
+        void render(Salix::IRenderer*) override {}
+    };
+}
+TEST_SUITE("CRI077c2") {
+    TEST_CASE("Whole Realm planar dispatch refuses visible unsupported renderables but allows nonrenderables") {
+        using namespace Salix;
+        Realm realm{"Mixed"};
+        realm.create_entity("Camera")->add_element<Camera>();
+        realm.create_entity("Sprite")->add_element<Sprite2D>();
+        CHECK(realm_has_only_planar_renderables(realm));
+        auto* other=realm.create_entity("Other");
+        auto* element=other->add_element<Cri077c2OtherRenderable>();
+        CHECK_FALSE(realm_has_only_planar_renderables(realm));
+        element->set_visibility(false);
+        CHECK(realm_has_only_planar_renderables(realm));
+        element->set_visibility(true);
+        other->set_visible(false);
+        CHECK(realm_has_only_planar_renderables(realm));
+        other->set_visible(true);
+        other->simple_purge();
+        CHECK(realm_has_only_planar_renderables(realm));
+    }
+}

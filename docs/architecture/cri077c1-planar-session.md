@@ -38,3 +38,12 @@ remains revision-specific. Native validation pending. Next CRI077c2:
 GameState acquisition/dispatch, mixed renderable rejection and failure
 handling, then Editor preview and authored Realm conversion. Deferred
 features unchanged. No fresh coverage or audit closure.
+
+## Native acceptance
+
+5 December 2026 ERIDU Windows x64 Debug, HEAD 613362c0.
+Configure 17:38:22.12–17:38:23.35 exit 0. Engine and affected
+renderer tests rebuilt/linked successfully. 1559/1559 cases,
+8315/8315 assertions, zero failures, 7027 filtered, SUCCESS.
+Three additional cases and 81 assertions. MSB8028 persists.
+No new coverage. Proceed to GameState dispatch CRI077c2.

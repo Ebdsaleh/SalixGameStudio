@@ -15,6 +15,8 @@
 #include <Salix/ecs/Sprite2D.h>
 #include <Salix/ecs/Realm.h>
 #include <Salix/input/IInputManager.h>
+#include <Salix/rendering/PlanarPresentationPass.h>
+#include <stdexcept>
 #include <iostream>
 #include <filesystem>
 
@@ -63,10 +65,12 @@ namespace Salix {
     void GameState::on_enter(const InitContext& new_context) {
         std::cout << "Entering GameState..." << std::endl;
 
+        bool planar_entry=false;
         try {
             // A new enter replaces the old session, even if the new request fails.
             release_session();
             context = new_context;
+            reported_planar_failure=false;
 
             // --- VALIDATE CONTEXT FIRST ---
             if (!context.engine) { std::cerr << "[GameState] FATAL: Engine is null in InitContext\n"; return; }
@@ -95,6 +99,7 @@ namespace Salix {
             std::cout << "DEBUG: Project root path set to: " << g_project_root_path << std::endl;
             // --- Allocate and initialize the ProjectManager ---
             std::cout << "[GameState] Creating ProjectManager..." << std::endl;
+            std::unique_ptr<PlanarWindowSession> pending_session;
             auto pending_manager = std::make_unique<ProjectManager>();
             pending_manager->initialize(context);
             std::cout << "ProjectManager Initialized." << std::endl;
@@ -116,24 +121,55 @@ namespace Salix {
                 return;
             }
 
+            const auto& settings=current_project->get_rendering_settings();
+            planar_entry=settings.intent==ProjectRenderingIntent::Planar2D;
+            if (planar_entry) {
+                if (renderer) pending_session=PlanarWindowSession::begin(*renderer,settings.pixels_per_unit);
+                if (!pending_session) {
+                    std::cerr<<"[GameState] FATAL: Could not acquire planar window session.\n";
+                    // A failed native acquire may not have rolled back.
+                    engine->is_running(false);
+                    pending_manager->shutdown();
+                    return;
+                }
+            }
+
             std::cout << "[GameState] Loading active realm..." << std::endl;
             if (!realm_manager->instantiate_active_realm(project_file_path.parent_path().string())) {
                 // Startup must never replace or save authored content as recovery.
                 std::cerr << "[GameState] FATAL: Could not load starting realm.\n";
                 pending_manager->shutdown();
+                if (pending_session && !pending_session->close())
+                    engine->is_running(false);
                 return;
+            }
+
+            if (planar_entry) {
+                auto* realm=realm_manager->get_active_realm();
+                if (!realm || !realm_has_only_planar_renderables(*realm) ||
+                    !resolve_realm_planar_view(*realm,settings.logical_width,
+                        settings.logical_height,settings.pixels_per_unit).view) {
+                    std::cerr<<"[GameState] FATAL: Starting Realm incompatible with Planar2D (Camera or renderable).\n";
+                    pending_manager->shutdown();
+                    if (!pending_session->close()) engine->is_running(false);
+                    return;
+                }
+                std::cout<<"[GameState] Planar2D window session acquired.\n";
             }
 
             std::cout << "[GameState] Starting Realm instantiated." << std::endl;
             // Commit only after Realm instantiation succeeds. Unwinding before
             // this point destroys the pending project before restoring the root.
             project_root = std::move(pending_root);
+            planar_session = std::move(pending_session);
             project_manager = std::move(pending_manager);
 
         } catch (const std::exception& ex) {
             std::cerr << "[GameState] EXCEPTION: " << ex.what() << std::endl;
+            if (planar_entry && engine) engine->is_running(false);
         } catch (...) {
             std::cerr << "[GameState] UNKNOWN ERROR during on_enter()\n";
+            if (planar_entry && engine) engine->is_running(false);
         }
     }
 
@@ -149,7 +185,18 @@ namespace Salix {
         auto manager = std::move(project_manager);
         if (manager) {
             manager->shutdown();
+            manager.reset();
         }
+        if (planar_session) {
+            if (!planar_session->close()) {
+                // Retain lease for retry or final destruction; do not
+                // transition to another state with unknown native policy.
+                if (engine) engine->is_running(false);
+                throw std::runtime_error("Could not restore planar window session");
+            }
+            planar_session.reset();
+        }
+        reported_planar_failure=false;
     }
 
     void GameState::update(float delta_time) {
@@ -159,9 +206,28 @@ namespace Salix {
     }
 
     void GameState::render(IRenderer* renderer_param) {
-        if (project_manager) {
+        if (!project_manager) return;
+        if (!planar_session) {
             project_manager->render(renderer_param);
+            return;
         }
-
+        auto* project=project_manager->get_active_project();
+        auto* realms=project?project->get_realm_manager():nullptr;
+        auto* realm=realms?realms->get_active_realm():nullptr;
+        bool success=false;
+        if (project && realm && renderer_param && renderer_param==renderer &&
+            realm_has_only_planar_renderables(*realm)) {
+            const auto& settings=project->get_rendering_settings();
+            if (renderer_param->get_pixels_per_unit()==settings.pixels_per_unit) {
+                const auto frame=present_planar_window(*realm,*renderer_param,
+                    settings.logical_width,settings.logical_height);
+                success=frame && frame->presentation.submission &&
+                    frame->presentation.submission->valid_input &&
+                    frame->presentation.submission->rejected==0;
+            }
+        }
+        if (!success && !reported_planar_failure)
+            std::cerr<<"[GameState] Planar frame rejected or incomplete; no legacy fallback.\n";
+        reported_planar_failure=!success;
     }
 } // namespace Salix

@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <vector>
+#include <typeinfo>
+#include <string>
 
 namespace Salix {
     struct PlanarSpritePassResult {
@@ -14,6 +16,24 @@ namespace Salix {
         std::size_t submitted = 0;
         std::size_t rejected = 0;
     };
+
+    // Whole-Realm dispatch must not silently discard another visible
+    // RenderableElement (including custom Sprite2D subclasses).
+    // Low-level sprite-only passes can still intentionally draw a subset.
+    inline bool realm_has_only_planar_renderables(Realm& realm) {
+        for(auto* entity:realm.get_entities()) {
+            if (!entity || entity->is_purged() || !entity->is_visible()) continue;
+            for(auto* element:entity->get_all_elements()) {
+                if (auto* renderable=dynamic_cast<RenderableElement*>(element)) {
+                    if (renderable->is_visible() &&
+                        (typeid(*renderable)!=typeid(Sprite2D) ||
+                         std::string(renderable->get_class_name())!="Sprite2D"))
+                        return false;
+                }
+            }
+        }
+        return true;
+    }
 
     // Explicit sprite-only pass. Caller chooses the pass and establishes
     // the matching native drawing region and live texture ownership.
