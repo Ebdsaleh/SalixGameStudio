@@ -49,3 +49,29 @@ git pull --ff-only && git log -1 --oneline && salix set-test Engine && salix con
 Engine expected 868 cases (860 prior + six, plus two CRI071).
 Then run Editor and Game tests on rebuilt binaries before ABI
 acceptance. No fresh coverage measurement. SGS-ARCH-003 remains open.
+
+## Native Engine and all-consumer build acceptance
+
+5 December 2026, ERIDU Windows x64 Debug, HEAD test/origin/test
+6026f1c9. CMake configure exit 0. SalixGameStudio target rebuilt
+Engine (including SDLRenderer.cpp and OpenGLRenderer.cpp), Editor,
+Game and launcher; Engine, Editor and Game test targets all compiled
+and linked successfully. Engine focused regression 868/868 cases,
+4119/4119 assertions, zero failures, 7638 intentionally filtered,
+doctest SUCCESS. Six new CRI074b tests plus two CRI071 interface
+tests; 262 more passing assertions than CRI074a. MSB8028 remains.
+This accepts the selected Engine native pixels and tested state
+restoration, not complete rendering parity or performance.
+
+Editor and Game test binaries built, not yet executed in this log.
+Keep the same binaries and complete the ABI consumer regression
+before CRI074c. From repository-root Developer CMD:
+
+```cmd
+git log -1 --oneline && build\Debug\SalixEditor_tests.exe --test-suite=EditorCRI*_ScryingMirrorPanel,EditorCRI*_WorldTreePanel,EditorCRI*_RealmDesignerPanel,EditorCRI*_RealmPortalPanel,EditorCRI*_RealmSnapshot,EditorCRI*_ArchetypeInstantiator,EditorCRI*_EditorState && build\Debug\Game_tests.exe
+```
+
+No additional build or scope switch necessary for direct execution
+of these already rebuilt test binaries. Editor selected count to be
+confirmed from output; Game currently has fourteen cases. No new
+production changes or coverage run. Full ABI gate remains pending.
