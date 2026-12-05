@@ -1032,3 +1032,70 @@ TEST_SUITE("CRI076b") {
             [&]{f.clear_buffers(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);});
     }
 }
+
+#include <Tests/SalixEngine/rendering/PlanarPresentationPassFixtures.h>
+
+TEST_SUITE("CRI076c") {
+    using namespace Salix;
+    TEST_CASE("OpenGL explicit Fit pass clears bars and restores viewport scissor and color mask") {
+        CRI072dGLSpriteFixture f;
+        IRenderer& renderer=f.run.renderer;
+        Cri076c::AuthoredPass authored(renderer,f.file.path);
+        const auto fit=make_drawable_fit_viewport(32,64,f.width,f.height);
+        REQUIRE(fit.has_value());
+        const auto get=reinterpret_cast<PFNGLGETINTEGERVPROC>(SDL_GL_GetProcAddress("glGetIntegerv"));
+        const auto getb=reinterpret_cast<PFNGLGETBOOLEANVPROC>(SDL_GL_GetProcAddress("glGetBooleanv"));
+        const auto getf=reinterpret_cast<PFNGLGETFLOATVPROC>(SDL_GL_GetProcAddress("glGetFloatv"));
+        const auto enabled=reinterpret_cast<PFNGLISENABLEDPROC>(SDL_GL_GetProcAddress("glIsEnabled"));
+        const auto enable=reinterpret_cast<PFNGLENABLEPROC>(SDL_GL_GetProcAddress("glEnable"));
+        const auto disable=reinterpret_cast<PFNGLDISABLEPROC>(SDL_GL_GetProcAddress("glDisable"));
+        const auto scissor=reinterpret_cast<PFNGLSCISSORPROC>(SDL_GL_GetProcAddress("glScissor"));
+        const auto mask=reinterpret_cast<PFNGLCOLORMASKPROC>(SDL_GL_GetProcAddress("glColorMask"));
+        REQUIRE(get); REQUIRE(getb); REQUIRE(getf); REQUIRE(enabled); REQUIRE(enable);
+        REQUIRE(disable); REQUIRE(scissor); REQUIRE(mask);
+        f.clear_color(1,0,1,1);
+        f.clear_buffers(GL_COLOR_BUFFER_BIT);
+        renderer.set_viewport(3,5,24,20);
+        enable(GL_SCISSOR_TEST); scissor(2,3,7,8);
+        mask(GL_TRUE,GL_FALSE,GL_FALSE,GL_TRUE);
+        GLint target=0; get(GL_DRAW_FRAMEBUFFER_BINDING,&target);
+        auto result=present_planar_sprites(authored.realm,renderer,*fit,authored.view);
+        REQUIRE(result.has_value());
+        CHECK(result->valid_input);
+        CHECK(result->submitted==1);
+        CHECK(result->rejected==0);
+        GLint vp[4]{},clip[4]{},after=0;
+        get(GL_VIEWPORT,vp); get(GL_SCISSOR_BOX,clip);
+        CHECK(vp[0]==3); CHECK(vp[1]==5); CHECK(vp[2]==24); CHECK(vp[3]==20);
+        CHECK(clip[0]==2); CHECK(clip[1]==3); CHECK(clip[2]==7); CHECK(clip[3]==8);
+        CHECK(enabled(GL_SCISSOR_TEST)==GL_TRUE);
+        GLboolean rgba[4]{};
+        getb(GL_COLOR_WRITEMASK,rgba);
+        CHECK(rgba[0]==GL_TRUE); CHECK(rgba[1]==GL_FALSE);
+        CHECK(rgba[2]==GL_FALSE); CHECK(rgba[3]==GL_TRUE);
+        GLfloat color[4]{};
+        getf(GL_COLOR_CLEAR_VALUE,color);
+        CHECK(color[0]==1); CHECK(color[1]==0); CHECK(color[2]==1); CHECK(color[3]==1);
+        get(GL_DRAW_FRAMEBUFFER_BINDING,&after);
+        CHECK(after==target);
+        CHECK(f.run.renderer.get_active_camera()==&f.camera);
+        disable(GL_SCISSOR_TEST); mask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
+        renderer.set_viewport(0,0,f.width,f.height);
+        Cri076c::expect_pixels(*fit,[&](int x,int y,int r,int g,int b,int t){f.pixel(x,y,r,g,b,t);});
+    }
+
+    TEST_CASE("OpenGL mismatched target and invalid logical view reject before color clear") {
+        CRI072dGLSpriteFixture f;
+        Cri076c::AuthoredPass authored(f.run.renderer,f.file.path);
+        auto fit=make_drawable_fit_viewport(32,64,f.width+1,f.height);
+        REQUIRE(fit.has_value());
+        f.clear_color(1,0,1,1);
+        f.clear_buffers(GL_COLOR_BUFFER_BIT);
+        CHECK_FALSE(present_planar_sprites(authored.realm,f.run.renderer,*fit,authored.view).has_value());
+        fit=make_drawable_fit_viewport(32,64,f.width,f.height);
+        REQUIRE(fit.has_value());
+        authored.view.logical_extent.x=33;
+        CHECK_FALSE(present_planar_sprites(authored.realm,f.run.renderer,*fit,authored.view).has_value());
+        f.pixel(f.cx,f.cy,255,0,255);
+    }
+}

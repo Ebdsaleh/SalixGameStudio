@@ -51,6 +51,7 @@ add_library(SalixEngine SHARED
     reflection/PropertyHandleLive.cpp
     reflection/PropertyHandleYaml.cpp
     rendering/DummyCamera.cpp
+    rendering/PlanarPresentationPass.cpp
     rendering/sdl/SDLRenderer.cpp
     rendering/sdl/SDLTexture.cpp
     rendering/opengl/OpenGLRenderer.cpp

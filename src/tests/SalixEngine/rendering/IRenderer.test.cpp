@@ -932,3 +932,85 @@ TEST_SUITE("CRI076b") {
         check_region(SDL_Rect{0,0,dw,dh});
     }
 }
+
+#include <Tests/SalixEngine/rendering/PlanarPresentationPassFixtures.h>
+
+TEST_SUITE("CRI076c") {
+    using namespace Salix;
+    TEST_CASE("SDL explicit Fit pass clears bars and restores caller viewport clip and draw color") {
+        CRI072bSpriteFixture f;
+        IRenderer& renderer=*f.run.renderer();
+        Cri076c::AuthoredPass authored(renderer,f.file.path);
+        int w=0,h=0;
+        REQUIRE(SDL_GetRendererOutputSize(f.native,&w,&h)==0);
+        const auto fit=make_drawable_fit_viewport(32,64,w,h);
+        REQUIRE(fit.has_value());
+        REQUIRE(SDL_SetRenderDrawColor(f.native,255,0,255,255)==0);
+        REQUIRE(SDL_RenderClear(f.native)==0);
+        renderer.set_viewport(3,5,24,20);
+        const SDL_Rect clip{2,3,7,8};
+        REQUIRE(SDL_RenderSetClipRect(f.native,&clip)==0);
+        REQUIRE(SDL_SetRenderDrawColor(f.native,19,37,61,93)==0);
+        auto result=present_planar_sprites(authored.realm,renderer,*fit,authored.view);
+        REQUIRE(result.has_value());
+        CHECK(result->valid_input);
+        CHECK(result->submitted==1);
+        CHECK(result->rejected==0);
+        SDL_Rect vp{},after{};
+        SDL_RenderGetViewport(f.native,&vp);
+        SDL_RenderGetClipRect(f.native,&after);
+        CHECK(vp.x==3); CHECK(vp.y==5); CHECK(vp.w==24); CHECK(vp.h==20);
+        CHECK(after.x==2); CHECK(after.y==3); CHECK(after.w==7); CHECK(after.h==8);
+        CHECK(SDL_RenderIsClipEnabled(f.native)==SDL_TRUE);
+        Uint8 r=0,g=0,b=0,a=0;
+        REQUIRE(SDL_GetRenderDrawColor(f.native,&r,&g,&b,&a)==0);
+        CHECK(r==19); CHECK(g==37); CHECK(b==61); CHECK(a==93);
+        float sx=0,sy=0; SDL_RenderGetScale(f.native,&sx,&sy);
+        CHECK(sx==1); CHECK(sy==1);
+        CHECK(SDL_GetRenderTarget(f.native)==nullptr);
+        REQUIRE(SDL_RenderSetClipRect(f.native,nullptr)==0);
+        renderer.set_viewport(0,0,w,h);
+        Cri076c::expect_pixels(*fit,[&](int x,int y,int r,int g,int b,int t){f.pixel(x,y,r,g,b,t);});
+    }
+
+    TEST_CASE("SDL unsupported scale and logical size reject before color clear") {
+        CRI072bSpriteFixture f;
+        IRenderer& renderer=*f.run.renderer();
+        Cri076c::AuthoredPass authored(renderer,f.file.path);
+        int w=0,h=0;
+        REQUIRE(SDL_GetRendererOutputSize(f.native,&w,&h)==0);
+        const auto fit=make_drawable_fit_viewport(32,64,w,h);
+        REQUIRE(fit.has_value());
+        REQUIRE(SDL_SetRenderDrawColor(f.native,255,0,255,255)==0);
+        REQUIRE(SDL_RenderClear(f.native)==0);
+        SUBCASE("scaled") {
+            REQUIRE(SDL_RenderSetScale(f.native,2,2)==0);
+            CHECK_FALSE(present_planar_sprites(authored.realm,renderer,*fit,authored.view).has_value());
+            float sx=0,sy=0; SDL_RenderGetScale(f.native,&sx,&sy);
+            CHECK(sx==2); CHECK(sy==2);
+        }
+        SUBCASE("logical size even at unit scale") {
+            REQUIRE(SDL_RenderSetLogicalSize(f.native,w,h)==0);
+            CHECK_FALSE(present_planar_sprites(authored.realm,renderer,*fit,authored.view).has_value());
+            int lw=0,lh=0; SDL_RenderGetLogicalSize(f.native,&lw,&lh);
+            CHECK(lw==w); CHECK(lh==h);
+        }
+        REQUIRE(SDL_RenderSetLogicalSize(f.native,0,0)==0);
+        REQUIRE(SDL_RenderSetScale(f.native,1,1)==0);
+        renderer.set_viewport(0,0,w,h);
+        f.pixel(f.cx,f.cy,255,0,255);
+    }
+
+    TEST_CASE("presentation rejects unknown renderer and malformed fit before submission") {
+        MockIRenderer renderer;
+        Realm realm("Unsupported renderer");
+        const auto fit=make_drawable_fit_viewport(32,64,96,64);
+        REQUIRE(fit.has_value());
+        PlanarRenderView view{glm::dmat2(1),{0,0},{32,64}};
+        CHECK_FALSE(present_planar_sprites(realm,renderer,*fit,view).has_value());
+        auto bad=*fit; ++bad.origin.x;
+        CHECK_FALSE(present_planar_sprites(realm,renderer,bad,view).has_value());
+        CHECK(renderer.planar_sprite_calls==0);
+        CHECK(renderer.clear_calls==0);
+    }
+}

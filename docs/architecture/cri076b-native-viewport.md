@@ -37,3 +37,14 @@ git pull --ff-only && git log -1 --oneline && salix set-test Engine && salix con
 ```
 
 Expected 1082 cases (1079 + three). Native validation pending.
+
+## Native acceptance
+
+5 December 2026 ERIDU, HEAD test/origin/test 6beb46b7.
+Engine configure exit 0, SDLRenderer.cpp and affected Engine/test
+translation units rebuilt, DLL and test executable linked.
+1082/1082 cases, 5988/5988 assertions, zero failures,
+7461 intentionally filtered, doctest SUCCESS. Three additional
+cases and 266 assertions. MSB8028 persists. Native offset Fit,
+bar clipping and tested invalid SDL viewport behavior accepted.
+No fresh coverage measurement or automatic caller migration.
