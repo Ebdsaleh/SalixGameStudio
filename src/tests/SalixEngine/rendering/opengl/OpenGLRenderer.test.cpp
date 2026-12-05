@@ -1099,3 +1099,17 @@ TEST_SUITE("CRI076c") {
         f.pixel(f.cx,f.cy,255,0,255);
     }
 }
+
+#include <Tests/SalixEngine/rendering/RealmPlanarViewFixtures.h>
+TEST_SUITE("CRI076d") {
+    TEST_CASE("OpenGL selected Realm camera and default framing reach native Fit presentation") {
+        CRI072dGLSpriteFixture f;
+        Cri076d::camera_pixels(f.run.renderer,f.file.path,f.width,f.height,
+            [&](int x,int y,int r,int g,int b,int t){f.pixel(x,y,r,g,b,t);},
+            [&] {
+                f.clear_color(1,0,1,1);
+                f.clear_buffers(GL_COLOR_BUFFER_BIT);
+            });
+        CHECK(f.run.renderer.get_active_camera()==&f.camera);
+    }
+}

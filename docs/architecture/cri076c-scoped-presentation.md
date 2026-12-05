@@ -44,3 +44,15 @@ git pull --ff-only && git log -1 --oneline && salix set-test Engine && salix con
 ```
 
 Expected 1087 cases (1082 + five). Native validation pending.
+
+## Native acceptance
+
+5 December 2026 ERIDU Windows x64 Debug, HEAD test/origin/test
+36238c72. Engine configure exit 0, PlanarPresentationPass.cpp and
+both native renderer test translation units compiled, Engine DLL and
+test executable linked. 1087/1087 selected cases, 6205/6205 assertions,
+zero failures, 7461 intentionally filtered, doctest SUCCESS.
+Five new cases, 217 additional assertions. MSB8028 persists.
+Accept scoped presentation and tested restoration, not arbitrary
+native state or automatic runtime/Editor integration. No fresh
+coverage measurement. Next: explicit Realm Camera selection.

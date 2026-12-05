@@ -1014,3 +1014,18 @@ TEST_SUITE("CRI076c") {
         CHECK(renderer.clear_calls==0);
     }
 }
+
+#include <Tests/SalixEngine/rendering/RealmPlanarViewFixtures.h>
+TEST_SUITE("CRI076d") {
+    TEST_CASE("SDL selected Realm camera and default framing reach native Fit presentation") {
+        CRI072bSpriteFixture f;
+        int w=0,h=0;
+        REQUIRE(SDL_GetRendererOutputSize(f.native,&w,&h)==0);
+        Cri076d::camera_pixels(*f.run.renderer(),f.file.path,w,h,
+            [&](int x,int y,int r,int g,int b,int t){f.pixel(x,y,r,g,b,t);},
+            [&] {
+                REQUIRE(SDL_SetRenderDrawColor(f.native,255,0,255,255)==0);
+                REQUIRE(SDL_RenderClear(f.native)==0);
+            });
+    }
+}
