@@ -251,3 +251,134 @@ TEST_SUITE("EditorCRI044_RealmLoader") {
         CHECK(std::cerr.good());
     }
 }
+
+
+TEST_SUITE("CRI077e1") {
+    using namespace EditorCri;
+    TEST_CASE("Strict conversion reader preserves ordered authored structure and metadata") {
+        TempRealm f;
+        const std::string source=R"yaml(RealmFileVersion: 1.0
+Settings: {name: Ghost fixture}
+Entities:
+  - {id: 4294967297, name: Child, parent: 11, visible: false, display_order: 3, elements: {Sprite2D: {id: 4294967301, name: Ghost, visible: false, allows_duplication: false, display_order: 4, texture_path: Assets/Images/ghosts.png, pivot: {x: 0.25, y: 0.75}, sorting_layer: -2, future: [a, b]}}}
+  - {id: 11, name: Root, elements: {Transform: {id: 21, scale: {x: -2, y: 3, z: 1}}}}
+  - {id: 12, name: Camera, parent: null, elements: {Camera: {id: 22, active: true, projection_mode: Orthographic}}}
+)yaml";
+        const auto path=f.write(source);
+        auto result=read_authored_realm_for_conversion(path);
+        REQUIRE(result.document.has_value());
+        CHECK(result.error.empty());
+        auto& d=*result.document;
+        REQUIRE(d.file_version.has_value());CHECK(*d.file_version==1.0);
+        CHECK(d.name=="Ghost fixture");
+        REQUIRE(d.entities.size()==3);
+        const auto& child=d.entities[0];
+        CHECK(child.id==id(4294967297ULL));
+        CHECK(child.parent_id==id(11));
+        CHECK_FALSE(child.is_visible);
+        CHECK(child.display_order==3);
+        REQUIRE(child.elements.size()==1);
+        const auto& sprite=child.elements[0];
+        CHECK(sprite.id==id(4294967301ULL));
+        CHECK(sprite.owner_id==child.id);
+        CHECK(sprite.name=="Ghost");
+        CHECK(sprite.type_name=="Sprite2D");
+        CHECK_FALSE(sprite.is_visible);
+        CHECK_FALSE(sprite.allows_duplication);
+        CHECK(sprite.display_order==4);
+        CHECK_FALSE(sprite.data["id"]);
+        CHECK_FALSE(sprite.data["allows_duplication"]);
+        CHECK_FALSE(sprite.data["display_order"]);
+        CHECK_FALSE(sprite.data["visible"].as<bool>());
+        CHECK(sprite.data["texture_path"].as<std::string>()=="Assets/Images/ghosts.png");
+        CHECK(sprite.data["pivot"]["x"].as<float>()==.25f);
+        CHECK(sprite.data["sorting_layer"].as<int>()==-2);
+        CHECK(sprite.data["future"][1].as<std::string>()=="b");
+        REQUIRE(d.entities[1].child_ids.size()==1);
+        CHECK(d.entities[1].child_ids[0]==child.id);
+        CHECK(d.entities[1].elements[0].name=="Transform");
+        CHECK(d.entities[1].elements[0].data["scale"]["x"].as<int>()==-2);
+        CHECK(d.entities[2].id==id(12));
+        CHECK(d.main_camera_entity_id==id(12));
+        // Independent parses, no mutation of the source.
+        auto again=read_authored_realm_for_conversion(path);
+        REQUIRE(again.document.has_value());
+        d.entities[0].elements[0].data["future"][0]="changed";
+        CHECK(again.document->entities[0].elements[0].data["future"][0].as<std::string>()=="a");
+    }
+
+    TEST_CASE("Strict conversion reader distinguishes empty data from missing or invalid documents") {
+        TempRealm f;
+        auto missing=read_authored_realm_for_conversion(f.path());
+        CHECK_FALSE(missing.document.has_value());CHECK_FALSE(missing.error.empty());
+        auto empty=read_authored_realm_for_conversion(f.write("Entities: []"));
+        REQUIRE(empty.document.has_value());CHECK(empty.document->entities.empty());
+        CHECK_FALSE(empty.document->file_version.has_value());
+        CHECK_FALSE(empty.document->main_camera_entity_id.is_valid());
+        for(const auto* source : {"Entities: [", "Other: []", "Entities: {}",
+                "RealmFileVersion: 2.0\nEntities: []", "Settings: {name: [bad]}\nEntities: []",
+                "Entities: []\n---\nEntities: []", "Entities: []\nEntities: []"}) {
+            INFO(source);
+            auto result=read_authored_realm_for_conversion(f.write(source));
+            CHECK_FALSE(result.document.has_value());
+            CHECK_FALSE(result.error.empty());
+        }
+    }
+
+    TEST_CASE("Strict conversion reader rejects malformed records without salvaging siblings") {
+        TempRealm f;
+        for(const auto* source : {
+                "Entities: [{id: 1, name: Valid}, bad]",
+                "Entities: [{id: 1, name: Valid}, {id: 1, name: Duplicate}]",
+                "Entities: [{id: 0, name: Invalid}]",
+                "Entities: [{id: -1, name: Invalid}]",
+                "Entities: [{id: 18446744073709551616, name: Overflow}]",
+                "Entities: [{id: 1, name: Valid, visible: bad}]",
+                "Entities: [{id: 1, name: Valid, typo: 5}]",
+                "Entities: [{id: 1, name: Valid, elements: [bad]}]",
+                "Entities: [{id: 1, name: Valid, elements: {Transform: {id: 2}, Sprite2D: {id: 2}}}]",
+                "Entities: [{id: 1, name: Valid, elements: {Transform: {id: 2}, Transform: {id: 3}}}]",
+                "Entities: [{id: 1, name: Valid, elements: {Transform: {id: 2, id: 3}}}]",
+                "Entities: [{id: 1, name: Valid, elements: {Transform: {id: 2, allows_duplication: bad}}}]"}) {
+            INFO(source);
+            auto result=read_authored_realm_for_conversion(f.write(source));
+            CHECK_FALSE(result.document.has_value());
+            CHECK_FALSE(result.error.empty());
+        }
+        // Keep the established forgiving authoring contract independently.
+        auto permissive=load(f,"Entities: [{id: 1, name: Valid}, bad]");
+        REQUIRE(permissive.size()==1);CHECK(permissive[0].id==id(1));
+    }
+
+    TEST_CASE("Strict conversion reader rejects malformed missing and cyclic parents") {
+        TempRealm f;
+        for(const auto* source : {
+                "Entities: [{id: 11, name: Child, parent: bad}]",
+                "Entities: [{id: 11, name: Child, parent: 12}]",
+                "Entities: [{id: 11, name: Self, parent: 11}]",
+                "Entities: [{id: 11, name: A, parent: 12}, {id: 12, name: B, parent: 11}]",
+                "Entities: [{id: 11, name: A, parent: 12}, {id: 12, name: B, parent: 13}, {id: 13, name: C, parent: 12}]"}) {
+            INFO(source);
+            auto result=read_authored_realm_for_conversion(f.write(source));
+            CHECK_FALSE(result.document.has_value());
+            CHECK_FALSE(result.error.empty());
+        }
+    }
+
+    TEST_CASE("Strict conversion reader rejects ambiguous or malformed Camera selection") {
+        TempRealm f;
+        for(const auto* source : {
+                "Entities: [{id: 1, name: A, elements: {Camera: {id: 21, active: true}}}, {id: 2, name: B, elements: {Camera: {id: 22, active: true}}}]",
+                "Entities: [{id: 1, name: A, elements: {Camera: {id: 21, active: bad}}}]",
+                "Entities: [{id: 1, name: A, elements: {Camera: {id: 21}}}, {id: 2, name: B, elements: {Camera: {id: 21}}}]"}) {
+            INFO(source);
+            auto result=read_authored_realm_for_conversion(f.write(source));
+            CHECK_FALSE(result.document.has_value());
+            CHECK_FALSE(result.error.empty());
+        }
+        auto inactive=read_authored_realm_for_conversion(f.write(
+            "Entities: [{id: 1, name: A, elements: {Camera: {id: 21, active: false}}}]"));
+        REQUIRE(inactive.document.has_value());
+        CHECK_FALSE(inactive.document->main_camera_entity_id.is_valid());
+    }
+}

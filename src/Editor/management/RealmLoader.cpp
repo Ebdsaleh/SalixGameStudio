@@ -5,6 +5,10 @@
 #include <yaml-cpp/yaml.h>
 #include <Salix/core/SimpleGuid.h>
 #include <unordered_set>
+#include <unordered_map>
+#include <charconv>
+#include <stdexcept>
+#include <initializer_list>
 
 
 namespace Salix {
@@ -146,5 +150,137 @@ namespace Salix {
         }
 
         return archetypes;
+    }
+    namespace {
+        // Conversion must reject, never repair, an ambiguous record.
+        void require_mapping(const YAML::Node& node, const std::string& where,
+            std::initializer_list<const char*> allowed = {}) {
+            if (!node.IsMap()) throw std::runtime_error(where + ": expected map");
+            std::unordered_set<std::string> keys;
+            for (const auto& entry : node) {
+                if (!entry.first.IsScalar())
+                    throw std::runtime_error(where + ": non-scalar key");
+                const auto key = entry.first.as<std::string>();
+                if (key.empty() || !keys.insert(key).second)
+                    throw std::runtime_error(where + ": empty or duplicate key '" + key + "'");
+                if (allowed.size() != 0) {
+                    bool known = false;
+                    for (const char* field : allowed) if (key == field) known = true;
+                    if (!known) throw std::runtime_error(where + ": unsupported field '" + key + "'");
+                }
+            }
+        }
+
+        SimpleGuid read_decimal_id(const YAML::Node& node, const std::string& where, bool allow_zero) {
+            if (!node.IsScalar()) throw std::runtime_error(where + ": expected decimal ID");
+            const auto value = node.as<std::string>();
+            uint64_t number = 0;
+            const auto parsed = std::from_chars(value.data(), value.data() + value.size(), number, 10);
+            if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size() ||
+                (!allow_zero && number == 0))
+                throw std::runtime_error(where + ": invalid decimal ID");
+            return number == 0 ? SimpleGuid::invalid() : SimpleGuid::from_value(number);
+        }
+    }
+
+    AuthoredRealmReadResult read_authored_realm_for_conversion(const std::string& filepath) {
+        std::string where = "Realm";
+        try {
+            const auto documents = YAML::LoadAllFromFile(filepath);
+            if (documents.size() != 1) throw std::runtime_error("expected exactly one YAML document");
+            const auto& root = documents.front();
+            require_mapping(root, where, {"RealmFileVersion", "Settings", "Entities"});
+            AuthoredRealmDocument document;
+            if (const auto version = root["RealmFileVersion"]) {
+                where = "RealmFileVersion";
+                const auto value = version.as<double>();
+                if (value != 1.0) throw std::runtime_error("unsupported authored Realm version");
+                document.file_version = value;
+            }
+            if (const auto settings = root["Settings"]) {
+                where = "Settings";
+                require_mapping(settings, where, {"name"});
+                if (const auto name = settings["name"]) document.name = name.as<std::string>();
+            }
+            where = "Entities";
+            const auto entities = root["Entities"];
+            if (!entities || !entities.IsSequence())
+                throw std::runtime_error("expected entity sequence");
+            std::unordered_map<SimpleGuid, size_t> entity_indices;
+            std::unordered_set<SimpleGuid> element_ids;
+            for (const auto& node : entities) {
+                where = "Entities[" + std::to_string(document.entities.size()) + "]";
+                require_mapping(node, where, {"id", "name", "parent", "visible", "display_order", "elements"});
+                EntityArchetype entity;
+                entity.id = read_decimal_id(node["id"], where + ".id", false);
+                entity.name = node["name"].as<std::string>();
+                if (!entity_indices.emplace(entity.id, document.entities.size()).second)
+                    throw std::runtime_error("duplicate entity ID");
+                if (const auto parent = node["parent"]; parent && !parent.IsNull())
+                    entity.parent_id = read_decimal_id(parent, where + ".parent", true);
+                if (const auto visible = node["visible"]) entity.is_visible = visible.as<bool>();
+                if (const auto order = node["display_order"]) entity.display_order = order.as<int>();
+                if (const auto elements = node["elements"]) {
+                    const auto entity_where = where;
+                    require_mapping(elements, where + ".elements");
+                    for (const auto& entry : elements) {
+                        ElementArchetype element;
+                        element.type_name = entry.first.as<std::string>();
+                        where = entity_where + ".elements." + element.type_name;
+                        const auto data = entry.second;
+                        require_mapping(data, where);
+                        element.id = read_decimal_id(data["id"], where + ".id", false);
+                        if (!element_ids.insert(element.id).second)
+                            throw std::runtime_error("duplicate element ID");
+                        element.owner_id = entity.id;
+                        if (const auto name = data["name"]) element.name = name.as<std::string>();
+                        else element.name = element.type_name;
+                        if (const auto visible = data["visible"]) element.is_visible = visible.as<bool>();
+                        if (const auto duplicate = data["allows_duplication"])
+                            element.allows_duplication = duplicate.as<bool>();
+                        if (const auto order = data["display_order"]) element.display_order = order.as<int>();
+                        element.data = YAML::Clone(data);
+                        element.data.remove("id");
+                        element.data.remove("allows_duplication");
+                        element.data.remove("display_order");
+                        element.data["name"] = element.name;
+                        if (element.type_name == "Camera") {
+                            if (const auto active = data["active"]; active && active.as<bool>()) {
+                                if (document.main_camera_entity_id.is_valid())
+                                    throw std::runtime_error("multiple active Cameras");
+                                document.main_camera_entity_id = entity.id;
+                            }
+                        }
+                        entity.elements.push_back(std::move(element));
+                    }
+                }
+                document.entities.push_back(std::move(entity));
+            }
+
+            // Parent links are authoritative; reconstruct inverse child lists
+            // in source order. Do not use the preview's cycle repair policy.
+            for (const auto& child : document.entities) {
+                if (!child.parent_id.is_valid()) continue;
+                where = "Entity " + std::to_string(child.id.get_value()) + ".parent";
+                const auto parent = entity_indices.find(child.parent_id);
+                if (parent == entity_indices.end()) throw std::runtime_error("missing parent");
+                document.entities[parent->second].child_ids.push_back(child.id);
+            }
+            std::unordered_set<SimpleGuid> complete;
+            for (const auto& entity : document.entities) {
+                if (complete.count(entity.id)) continue;
+                std::unordered_set<SimpleGuid> path;
+                auto current = entity.id;
+                while (current.is_valid() && !complete.count(current)) {
+                    where = "Entity " + std::to_string(current.get_value()) + ".parent";
+                    if (!path.insert(current).second) throw std::runtime_error("cyclic parent hierarchy");
+                    current = document.entities[entity_indices.at(current)].parent_id;
+                }
+                complete.insert(path.begin(), path.end());
+            }
+            return {std::move(document), {}};
+        } catch (const std::exception& error) {
+            return {std::nullopt, where + ": " + error.what()};
+        }
     }
 } // namespace Salix

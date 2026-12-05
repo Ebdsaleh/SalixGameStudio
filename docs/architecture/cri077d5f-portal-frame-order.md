@@ -36,3 +36,12 @@ Resource teardown, invalid native ownership recovery, visual collider
 overlay policy and audit closure remain separate. Expected full
 1201 cases, focused 30 (prior d suites plus d5f). No fresh coverage.
 After acceptance proceed to authored Realm conversion contract.
+
+## Native acceptance — CRI077d5f
+
+5 December 2026 ERIDU Windows x64 Debug, b638a6fb. Both configurations
+and builds succeeded. Focused 30/30 cases, 1723/1723 assertions, 1171
+intentionally filtered. Full Editor 1201/1201 cases, 8256/8256 assertions,
+zero failed/skipped. +1 case and +185 assertions. Native frame-order
+rejection, replacement and recovery accepted within tested conditions.
+Proceed to authored Realm conversion. No fresh coverage or audit closure.

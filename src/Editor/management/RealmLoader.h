@@ -5,11 +5,30 @@
 #include <Editor/Archetypes.h>
 #include <vector>
 #include <string>
+#include <optional>
 
 namespace Salix {
 
     // This is the function DECLARATION.
     // It tells the compiler "this function exists somewhere."
     EDITOR_API std::vector<EntityArchetype> load_archetypes_from_file(const std::string& filepath);
+
+    // Strict conversion input; distinct from the permissive Editor preview
+    // reader above. A valid empty document is not a parse failure.
+    struct AuthoredRealmDocument {
+        std::optional<double> file_version;
+        std::string name;
+        std::vector<EntityArchetype> entities;
+        SimpleGuid main_camera_entity_id = SimpleGuid::invalid();
+    };
+
+    struct AuthoredRealmReadResult {
+        std::optional<AuthoredRealmDocument> document;
+        std::string error;
+    };
+
+    // Structural validation only. No live entities, reflection setters,
+    // asset loads, script lifecycle or output file writes.
+    EDITOR_API AuthoredRealmReadResult read_authored_realm_for_conversion(const std::string& filepath);
 
 } // namespace Salix
