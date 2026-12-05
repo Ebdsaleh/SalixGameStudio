@@ -72,3 +72,19 @@ report any unavailable save operation as a limitation, not success.
 Capture screenshot(s) and any actual defects. Stop rather than save
 nonfinite transforms. No new interfaces, main/tag change or audit
 closure. Return to CRI074a after smoke review.
+
+## Owner visual smoke report
+
+5 December 2026: owner verified eight of nine manual checks: dropdown
+appears, Isometric applies projection/rotation, Dimetric and Top-down
+apply expected angles, position/zoom preserved, manual edits work,
+RealmPortal shows correctly positioned active Camera, RealmDesigner
+navigation independent, Custom no-op. Owner supplied screenshots and
+confirmed no save feature exists yet. Actual save/reopen is therefore
+blocked, not failed or passed. Source review confirms EditorState File
+menu has New/Open TODOs and Exit, no Realm save, and EditorRealmManager
+has loading/snapshot but no save operation. Automated YAML export/reload
+evidence remains valid but is not end-to-end saving. Track authored
+persistence separately; no new save system in the renderer workstream.
+Visual acceptance based on owner report, not an independent native run.
+Proceed to CRI074a; no claim of Ghost Test or audit closure.
