@@ -112,6 +112,10 @@ namespace EditorCri {
         void restore_framebuffer_binding(GLint) override {}
         void draw_texture(ITexture*, const Rect&) override {}
         void draw_sprite(ITexture*, const Transform*, const Color&, SpriteFlip) override {}
+        int planar_sprite_calls=0;
+        void draw_planar_sprite(ITexture*, const PlanarSprite&, const PlanarRenderView&) override {
+            ++planar_sprite_calls;
+        }
         float ppu=100.0f;
         ImTextureID framebuffer_texture=0;
         std::vector<SpriteDraw> sprites;

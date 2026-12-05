@@ -9,6 +9,7 @@
 #include <Salix/rendering/ITexture.h>  // Need this to use our own renderer agnostic Texture.
 #include <Salix/window/IWindow.h>
 #include <Salix/rendering/ICamera.h>
+#include <Salix/rendering/PlanarSprite.h>
 #include <SDL.h>
 #include <cstdint>
 
@@ -18,14 +19,6 @@ typedef uint64_t ImTextureID;
 
 
 namespace Salix {
-
-    // A renderer agnostic enum for flipping a sprite.
-    enum class SpriteFlip {
-        None,
-        Horizontal,
-        Vertical,
-        Both
-    };
 
     class OpenGLRenderer; // Forward declaration
     class SDLRenderer;
@@ -59,5 +52,12 @@ namespace Salix {
         virtual void draw_texture(ITexture* texture, const Rect& dest_rect) = 0;
 
         virtual void draw_sprite(ITexture* texture, const Transform* transform, const Color& color, SpriteFlip flip) = 0;
+
+        // Resolved planar draw, in submission order, with straight-alpha blending.
+        // Caller sets a matching logical drawing region before submission.
+        // No Camera lookup, PPU conversion, viewport change or spatial depth.
+        // Invalid/unavailable input is rejected; legacy draw paths are separate.
+        virtual void draw_planar_sprite(ITexture* texture, const PlanarSprite& sprite,
+                                        const PlanarRenderView& view) = 0;
     };
 } // namespace Salix

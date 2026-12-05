@@ -69,6 +69,15 @@ public:
     }
 
 
+    int planar_sprite_calls = 0;
+    Salix::PlanarSprite last_planar_sprite{};
+    Salix::PlanarRenderView last_planar_view{};
+    void draw_planar_sprite(Salix::ITexture* texture, const Salix::PlanarSprite& sprite,
+                            const Salix::PlanarRenderView& view) override {
+        last_texture=texture; last_planar_sprite=sprite; last_planar_view=view;
+        ++planar_sprite_calls;
+    }
+
     bool initialize_result = true;
     bool initialized = false;
     int initialize_calls = 0;

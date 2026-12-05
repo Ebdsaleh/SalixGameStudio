@@ -49,6 +49,8 @@ namespace Salix{
             void draw_texture(ITexture* texture, const Rect& dest_rect) override;
 
             void draw_sprite(ITexture* texture, const Transform* transform, const Color& color, SpriteFlip flip) override; 
+            void draw_planar_sprite(ITexture* texture, const PlanarSprite& sprite,
+                                    const PlanarRenderView& view) override;
             // A method to access the IWindow-inherited object.
             IWindow* get_window() override;
 

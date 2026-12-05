@@ -642,3 +642,129 @@ TEST_SUITE("CRI072b") {
         f.pixel(f.cx-6,f.cy+4,0,0,0);
     }
 }
+
+#include <Salix/ecs/Entity.h>
+
+TEST_SUITE("CRI074b") {
+    using namespace Salix;
+    TEST_CASE("common renderer dispatch preserves resolved values separately from legacy calls") {
+        MockIRenderer renderer; MockITexture texture;
+        PlanarSprite sprite{glm::dmat2(2.0),{3,4},Color{1,.5f,0,1},SpriteFlip::Vertical};
+        PlanarRenderView view{glm::dmat2(10.0),{48,32},{96,64}};
+        IRenderer* common=&renderer;
+        common->draw_planar_sprite(&texture,sprite,view);
+        CHECK(renderer.planar_sprite_calls==1);
+        CHECK(renderer.draw_sprite_call_count==0);
+        CHECK(renderer.last_texture==&texture);
+        CHECK(renderer.last_planar_sprite.world_center==sprite.world_center);
+        CHECK(renderer.last_planar_sprite.flip==SpriteFlip::Vertical);
+        CHECK(renderer.last_planar_sprite.tint==sprite.tint);
+        CHECK(renderer.last_planar_view.logical_offset==view.logical_offset);
+    }
+
+    TEST_CASE("SDL resolved camera view draws asymmetric rotated sprite without legacy PPU") {
+        CRI072bSpriteFixture f;
+        Entity owner;
+        Camera camera;
+        camera.set_owner(&owner);
+        camera.set_projection_mode(ProjectionMode::Orthographic);
+        SDL_Rect region{};
+        SDL_RenderGetViewport(f.native,&region);
+        camera.set_orthographic_size(region.h/10.0f);
+        owner.get_transform()->set_position(1,1,10);
+        owner.get_transform()->set_rotation(0,0,90);
+        const auto view=resolve_planar_camera_view(camera,region.w,region.h);
+        REQUIRE(view);
+        const int x=f.cx+10,y=f.cy+10;
+        PlanarSprite sprite{glm::dmat2(glm::dvec2(2.4,0),glm::dvec2(0,1.6)),{2,2},Color{},SpriteFlip::None};
+        f.run.renderer()->set_pixels_per_unit(123.0f);
+        SUBCASE("normal") {
+            f.run.renderer()->draw_planar_sprite(f.texture.get(),sprite,*view);
+            f.pixel(x+4,y-6,255,0,0);
+            f.pixel(x+4,y+6,0,255,0);
+            f.pixel(x-4,y-6,0,0,255);
+            f.pixel(x-4,y+6,255,255,255);
+        }
+        SUBCASE("horizontal flip") {
+            sprite.flip=SpriteFlip::Horizontal;
+            f.run.renderer()->draw_planar_sprite(f.texture.get(),sprite,*view);
+            f.pixel(x+4,y-6,0,255,0);
+            f.pixel(x-4,y+6,0,0,255);
+        }
+        SUBCASE("alpha tint") {
+            sprite.tint=Color{1,0,1,.5f};
+            f.run.renderer()->draw_planar_sprite(f.texture.get(),sprite,*view);
+            f.pixel(x-4,y+6,128,0,128,2);
+        }
+        f.pixel(x-10,y,0,0,0);
+        SDL_Rect after{};
+        SDL_RenderGetViewport(f.native,&after);
+        CHECK(after.x==region.x); CHECK(after.y==region.y);
+        CHECK(after.w==region.w); CHECK(after.h==region.h);
+        CHECK(f.run.renderer()->get_pixels_per_unit()==doctest::Approx(123));
+    }
+
+    TEST_CASE("SDL planar submission rejects invalid data and preserves texture blend and clip") {
+        CRI072bSpriteFixture f;
+        SDL_Rect region{};
+        SDL_RenderGetViewport(f.native,&region);
+        PlanarRenderView view{glm::dmat2(glm::dvec2(10,0),glm::dvec2(0,-10)),{f.cx,f.cy},{region.w,region.h}};
+        PlanarSprite sprite{glm::dmat2(2.4),{0,0},Color{},SpriteFlip::None};
+        auto* raw=reinterpret_cast<SDL_Texture*>(f.texture->get_imgui_texture_id());
+        REQUIRE(raw);
+        REQUIRE(SDL_SetTextureBlendMode(raw,SDL_BLENDMODE_NONE)==0);
+        SDL_Rect clip{f.cx,f.cy,12,12};
+        REQUIRE(SDL_RenderSetClipRect(f.native,&clip)==0);
+        MockITexture foreign;
+        f.run.renderer()->draw_planar_sprite(&foreign,sprite,view);
+        auto bad=view; bad.logical_extent.x+=1;
+        f.run.renderer()->draw_planar_sprite(f.texture.get(),sprite,bad);
+        sprite.tint.a=std::numeric_limits<float>::quiet_NaN();
+        f.run.renderer()->draw_planar_sprite(f.texture.get(),sprite,view);
+        f.pixel(f.cx+5,f.cy+5,0,0,0);
+        sprite.tint=Color{};
+        f.run.renderer()->draw_planar_sprite(f.texture.get(),sprite,view);
+        f.pixel(f.cx+5,f.cy+5,255,255,255);
+        f.pixel(f.cx-5,f.cy-5,0,0,0);
+        SDL_BlendMode blend{};
+        REQUIRE(SDL_GetTextureBlendMode(raw,&blend)==0);
+        CHECK(blend==SDL_BLENDMODE_NONE);
+        SDL_Rect after{};
+        SDL_RenderGetClipRect(f.native,&after);
+        CHECK(after.x==clip.x); CHECK(after.y==clip.y);
+        CHECK(after.w==clip.w); CHECK(after.h==clip.h);
+    }
+}
+
+TEST_SUITE("CRI074b") {
+    using namespace Salix;
+    TEST_CASE("shared preparation rejects malformed geometry and separates image flips") {
+        PlanarRenderView view{glm::dmat2(glm::dvec2(10,0),glm::dvec2(0,-10)),
+                              {48,32},{96,64}};
+        PlanarSprite sprite{glm::dmat2(2.0),{1,2},Color{2,-1,.5f,1},SpriteFlip::Both};
+        auto prepared=planar_detail::prepare(sprite,view);
+        REQUIRE(prepared.has_value());
+        CHECK(prepared->center==glm::dvec2(58,12));
+        CHECK(prepared->corners[0]==glm::dvec2(48,2));
+        CHECK(prepared->corners[2]==glm::dvec2(68,22));
+        CHECK(prepared->flip_x); CHECK(prepared->flip_y);
+        CHECK(prepared->tint==Color(1,0,.5f,1));
+        sprite.flip=SpriteFlip::None;
+        auto unflipped=planar_detail::prepare(sprite,view);
+        REQUIRE(unflipped.has_value());
+        CHECK(unflipped->corners==prepared->corners);
+        sprite.flip=static_cast<SpriteFlip>(99);
+        CHECK_FALSE(planar_detail::prepare(sprite,view).has_value());
+        sprite.flip=SpriteFlip::None;
+        sprite.unit_to_world=glm::dmat2(0.0);
+        CHECK_FALSE(planar_detail::prepare(sprite,view).has_value());
+        sprite.unit_to_world=glm::dmat2(1.0);
+        sprite.world_center.x=std::numeric_limits<double>::infinity();
+        CHECK_FALSE(planar_detail::prepare(sprite,view).has_value());
+        sprite.world_center.x=std::numeric_limits<float>::max();
+        CHECK_FALSE(planar_detail::prepare(sprite,view).has_value());
+        sprite.world_center={0,0};
+        view.world_to_logical_linear=glm::dmat2(0.0);
+        CHECK_FALSE(planar_detail::prepare(sprite,view).has_value());
+    }
+}

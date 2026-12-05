@@ -931,6 +931,116 @@ namespace Salix {
 
 
     
+    void OpenGLRenderer::draw_planar_sprite(ITexture* texture, const PlanarSprite& sprite,
+                                            const PlanarRenderView& view) {
+        if (!texture || !pimpl->gl_context ||
+            SDL_GL_GetCurrentContext()!=pimpl->gl_context ||
+            !pimpl->texture_shader || !pimpl->texture_shader->ID || !pimpl->quad_vao)
+            return;
+        auto* typed=dynamic_cast<OpenGLTexture*>(texture);
+        if (!typed || !typed->get_id() || texture->get_width()<=0 ||
+            texture->get_height()<=0 || !glad_glIsTexture(typed->get_id())) return;
+        const auto q=planar_detail::prepare(sprite,view);
+        if (!q) return;
+        GLint viewport[4]{};
+        glad_glGetIntegerv(GL_VIEWPORT,viewport);
+        if (viewport[2]!=view.logical_extent.x || viewport[3]!=view.logical_extent.y) return;
+
+        // The existing centered quad and texture shader already agree on
+        // top-left image UV. Flip the centered unit coordinates (not the
+        // authored world geometry) to use the existing immutable quad.
+        const glm::dvec2 factor(2.0/view.logical_extent.x,-2.0/view.logical_extent.y);
+        const glm::dvec2 x=q->linear[0]*factor*(q->flip_x?-1.0:1.0);
+        const glm::dvec2 y=q->linear[1]*factor*(q->flip_y?-1.0:1.0);
+        const glm::dvec2 center=q->center*factor+glm::dvec2(-1,1);
+        for (auto v : {x,y,center}) {
+            if (!planar_detail::representable(v.x) || !planar_detail::representable(v.y))
+                return;
+        }
+        glm::mat4 model(1.0f);
+        model[0]=glm::vec4(static_cast<float>(x.x),static_cast<float>(x.y),0,0);
+        model[1]=glm::vec4(static_cast<float>(y.x),static_cast<float>(y.y),0,0);
+        model[3]=glm::vec4(static_cast<float>(center.x),static_cast<float>(center.y),0,1);
+        const glm::mat4 identity(1.0f);
+
+        const GLuint program=pimpl->texture_shader->ID;
+        const GLint model_loc=glad_glGetUniformLocation(program,"model");
+        const GLint view_loc=glad_glGetUniformLocation(program,"view");
+        const GLint proj_loc=glad_glGetUniformLocation(program,"projection");
+        const GLint tint_loc=glad_glGetUniformLocation(program,"tint_color");
+        const GLint sampler_loc=glad_glGetUniformLocation(program,"texture_sampler");
+        if (model_loc<0 || view_loc<0 || proj_loc<0 || tint_loc<0 || sampler_loc<0) return;
+
+        // Preserve the touched native state, including the existing texture
+        // shader uniforms (it may already be the caller's current program).
+        GLint previous_program=0,vao=0,active_unit=0,texture0=0,sampler0=0;
+        GLint polygon[2]{},src_rgb=0,dst_rgb=0,src_alpha=0,dst_alpha=0,eq_rgb=0,eq_alpha=0;
+        GLboolean depth_write=GL_TRUE;
+        const GLboolean depth=glad_glIsEnabled(GL_DEPTH_TEST);
+        const GLboolean cull=glad_glIsEnabled(GL_CULL_FACE);
+        const GLboolean blend=glad_glIsEnabledi(GL_BLEND,0);
+        glad_glGetBooleanv(GL_DEPTH_WRITEMASK,&depth_write);
+        glad_glGetIntegerv(GL_CURRENT_PROGRAM,&previous_program);
+        glad_glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&vao);
+        glad_glGetIntegerv(GL_ACTIVE_TEXTURE,&active_unit);
+        glad_glGetIntegerv(GL_POLYGON_MODE,polygon);
+        glad_glGetIntegeri_v(GL_BLEND_SRC_RGB,0,&src_rgb);
+        glad_glGetIntegeri_v(GL_BLEND_DST_RGB,0,&dst_rgb);
+        glad_glGetIntegeri_v(GL_BLEND_SRC_ALPHA,0,&src_alpha);
+        glad_glGetIntegeri_v(GL_BLEND_DST_ALPHA,0,&dst_alpha);
+        glad_glGetIntegeri_v(GL_BLEND_EQUATION_RGB,0,&eq_rgb);
+        glad_glGetIntegeri_v(GL_BLEND_EQUATION_ALPHA,0,&eq_alpha);
+        GLfloat old_model[16]{},old_view[16]{},old_proj[16]{},old_tint[4]{};
+        GLint old_sampler=0;
+        glad_glGetUniformfv(program,model_loc,old_model);
+        glad_glGetUniformfv(program,view_loc,old_view);
+        glad_glGetUniformfv(program,proj_loc,old_proj);
+        glad_glGetUniformfv(program,tint_loc,old_tint);
+        glad_glGetUniformiv(program,sampler_loc,&old_sampler);
+
+        glad_glActiveTexture(GL_TEXTURE0);
+        glad_glGetIntegerv(GL_TEXTURE_BINDING_2D,&texture0);
+        glad_glGetIntegerv(GL_SAMPLER_BINDING,&sampler0);
+        glad_glBindSampler(0,0);
+        glad_glDisable(GL_DEPTH_TEST);
+        glad_glDepthMask(GL_FALSE);
+        glad_glDisable(GL_CULL_FACE);
+        glad_glPolygonMode(GL_FRONT_AND_BACK,GL_FILL);
+        // The ordinary texture shader outputs only draw buffer zero.
+        glad_glEnablei(GL_BLEND,0);
+        glad_glBlendEquationSeparatei(0,GL_FUNC_ADD,GL_FUNC_ADD);
+        glad_glBlendFuncSeparatei(0,GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,
+                                  GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
+
+        glad_glUseProgram(program);
+        glad_glUniformMatrix4fv(model_loc,1,GL_FALSE,glm::value_ptr(model));
+        glad_glUniformMatrix4fv(view_loc,1,GL_FALSE,glm::value_ptr(identity));
+        glad_glUniformMatrix4fv(proj_loc,1,GL_FALSE,glm::value_ptr(identity));
+        glad_glUniform4f(tint_loc,q->tint.r,q->tint.g,q->tint.b,q->tint.a);
+        glad_glUniform1i(sampler_loc,0);
+        glad_glBindTexture(GL_TEXTURE_2D,typed->get_id());
+        glad_glBindVertexArray(pimpl->quad_vao);
+        glad_glDrawArrays(GL_TRIANGLES,0,6);
+
+        glad_glUniformMatrix4fv(model_loc,1,GL_FALSE,old_model);
+        glad_glUniformMatrix4fv(view_loc,1,GL_FALSE,old_view);
+        glad_glUniformMatrix4fv(proj_loc,1,GL_FALSE,old_proj);
+        glad_glUniform4fv(tint_loc,1,old_tint);
+        glad_glUniform1i(sampler_loc,old_sampler);
+        glad_glUseProgram(static_cast<GLuint>(previous_program));
+        glad_glBindVertexArray(static_cast<GLuint>(vao));
+        glad_glBindTexture(GL_TEXTURE_2D,static_cast<GLuint>(texture0));
+        glad_glBindSampler(0,static_cast<GLuint>(sampler0));
+        glad_glActiveTexture(static_cast<GLenum>(active_unit));
+        glad_glBlendFuncSeparatei(0,src_rgb,dst_rgb,src_alpha,dst_alpha);
+        glad_glBlendEquationSeparatei(0,eq_rgb,eq_alpha);
+        if (!blend) glad_glDisablei(GL_BLEND,0);
+        glad_glPolygonMode(GL_FRONT_AND_BACK,static_cast<GLenum>(polygon[0]));
+        if (cull) glad_glEnable(GL_CULL_FACE);
+        if (depth) glad_glEnable(GL_DEPTH_TEST);
+        glad_glDepthMask(depth_write);
+    }
+
     void OpenGLRenderer::draw_sprite(ITexture* texture, const Transform* transform,
                                  const Color& color, SpriteFlip flip) {
         if (!texture || !transform) return;

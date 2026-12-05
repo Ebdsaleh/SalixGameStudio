@@ -227,6 +227,51 @@ namespace Salix {
     }
           
 
+    void SDLRenderer::draw_planar_sprite(ITexture* texture, const PlanarSprite& sprite,
+                                         const PlanarRenderView& view) {
+        if (!pimpl->sdl_renderer || !texture) return;
+        auto* typed = dynamic_cast<SDLTexture*>(texture);
+        if (!typed || !typed->get_raw_texture() ||
+            texture->get_width() <= 0 || texture->get_height() <= 0) return;
+        const auto q = planar_detail::prepare(sprite,view);
+        if (!q) return;
+        auto* renderer = pimpl->sdl_renderer;
+        SDL_Rect viewport{};
+        SDL_RenderGetViewport(renderer,&viewport);
+        float sx=0,sy=0;
+        SDL_RenderGetScale(renderer,&sx,&sy);
+        // Direct matched-region operation only; pass-level Fit/DPI
+        // integration will reconcile SDL logical scaling separately.
+        if (sx != 1.0f || sy != 1.0f ||
+            viewport.w != view.logical_extent.x || viewport.h != view.logical_extent.y)
+            return;
+
+        const auto channel=[](float x) { return static_cast<Uint8>(std::lround(x*255.0f)); };
+        const SDL_Color tint{channel(q->tint.r),channel(q->tint.g),
+                             channel(q->tint.b),channel(q->tint.a)};
+        const SDL_FPoint uv[4]={{0,0},{1,0},{1,1},{0,1}};
+        SDL_Vertex vertices[4]{};
+        for (int i=0;i<4;++i) {
+            vertices[i].position={static_cast<float>(q->corners[i].x),
+                                  static_cast<float>(q->corners[i].y)};
+            vertices[i].color=tint;
+            vertices[i].tex_coord={q->flip_x ? 1.0f-uv[i].x : uv[i].x,
+                                   q->flip_y ? 1.0f-uv[i].y : uv[i].y};
+        }
+
+        auto* raw=typed->get_raw_texture();
+        SDL_BlendMode previous;
+        if (SDL_GetTextureBlendMode(raw,&previous)!=0 ||
+            SDL_SetTextureBlendMode(raw,SDL_BLENDMODE_BLEND)!=0) return;
+        const int indices[6]={0,1,2,0,2,3};
+        const int result=SDL_RenderGeometry(renderer,raw,vertices,4,indices,6);
+        SDL_SetTextureBlendMode(raw,previous);
+        if (result!=0 && !pimpl->reported_geometry_failure) {
+            std::cerr << "SDLRenderer: planar sprite draw failed: " << SDL_GetError() << '\n';
+            pimpl->reported_geometry_failure=true;
+        }
+    }
+
     void SDLRenderer::on_window_resize(int width, int height) {
     
         if (pimpl->sdl_renderer && width > 0 && height > 0) {

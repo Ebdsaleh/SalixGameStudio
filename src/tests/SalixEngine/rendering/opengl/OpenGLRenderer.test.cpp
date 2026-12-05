@@ -796,3 +796,92 @@ TEST_SUITE("CRI073f") {
         CHECK(sprite.get_model_matrix()==model);
     }
 }
+
+TEST_SUITE("CRI074b") {
+    using namespace Salix;
+    TEST_CASE("OpenGL resolved camera view draws asymmetric rotated sprite without active camera") {
+        CRI072dGLSpriteFixture f;
+        Entity owner;
+        Camera camera;
+        camera.set_owner(&owner);
+        camera.set_projection_mode(ProjectionMode::Orthographic);
+        camera.set_orthographic_size(f.height/10.0f);
+        owner.get_transform()->set_position(1,1,10);
+        owner.get_transform()->set_rotation(0,0,90);
+        const auto view=resolve_planar_camera_view(camera,f.width,f.height);
+        REQUIRE(view);
+        f.run.renderer.set_active_camera(nullptr);
+        f.run.renderer.set_pixels_per_unit(123);
+        IRenderer* common=&f.run.renderer;
+        const int x=f.cx+10,y=f.cy+10;
+        PlanarSprite sprite{glm::dmat2(glm::dvec2(2.4,0),glm::dvec2(0,1.6)),{2,2},Color{},SpriteFlip::None};
+        SUBCASE("normal") {
+            common->draw_planar_sprite(f.texture.get(),sprite,*view);
+            f.pixel(x+4,y-6,255,0,0);
+            f.pixel(x+4,y+6,0,255,0);
+            f.pixel(x-4,y-6,0,0,255);
+            f.pixel(x-4,y+6,255,255,255);
+        }
+        SUBCASE("horizontal flip") {
+            sprite.flip=SpriteFlip::Horizontal;
+            common->draw_planar_sprite(f.texture.get(),sprite,*view);
+            f.pixel(x+4,y-6,0,255,0);
+            f.pixel(x-4,y+6,0,0,255);
+        }
+        SUBCASE("alpha tint") {
+            sprite.tint=Color{1,0,1,.5f};
+            common->draw_planar_sprite(f.texture.get(),sprite,*view);
+            f.pixel(x-4,y+6,128,0,128,2);
+        }
+        f.pixel(x-10,y,0,0,0);
+        CHECK(f.run.renderer.get_active_camera()==nullptr);
+        CHECK(f.run.renderer.get_pixels_per_unit()==doctest::Approx(123));
+    }
+
+    TEST_CASE("OpenGL planar draw preserves caller depth blend culling and bindings") {
+        CRI072dGLSpriteFixture f;
+        const auto get=reinterpret_cast<PFNGLGETINTEGERVPROC>(SDL_GL_GetProcAddress("glGetIntegerv"));
+        const auto getb=reinterpret_cast<PFNGLGETBOOLEANVPROC>(SDL_GL_GetProcAddress("glGetBooleanv"));
+        const auto enabled=reinterpret_cast<PFNGLISENABLEDPROC>(SDL_GL_GetProcAddress("glIsEnabled"));
+        const auto enable=reinterpret_cast<PFNGLENABLEPROC>(SDL_GL_GetProcAddress("glEnable"));
+        const auto disable=reinterpret_cast<PFNGLDISABLEPROC>(SDL_GL_GetProcAddress("glDisable"));
+        const auto mask=reinterpret_cast<PFNGLDEPTHMASKPROC>(SDL_GL_GetProcAddress("glDepthMask"));
+        const auto active=reinterpret_cast<PFNGLACTIVETEXTUREPROC>(SDL_GL_GetProcAddress("glActiveTexture"));
+        const auto blend_func=reinterpret_cast<PFNGLBLENDFUNCSEPARATEPROC>(SDL_GL_GetProcAddress("glBlendFuncSeparate"));
+        REQUIRE(get); REQUIRE(getb); REQUIRE(enabled); REQUIRE(enable);
+        REQUIRE(disable); REQUIRE(mask); REQUIRE(active); REQUIRE(blend_func);
+        enable(GL_DEPTH_TEST); enable(GL_CULL_FACE); disable(GL_BLEND);
+        mask(GL_FALSE); active(GL_TEXTURE3);
+        blend_func(GL_ONE,GL_ZERO,GL_ZERO,GL_ONE);
+        GLint program=0,vao=0,framebuffer=0,viewport[4]{};
+        get(GL_CURRENT_PROGRAM,&program); get(GL_VERTEX_ARRAY_BINDING,&vao);
+        get(GL_DRAW_FRAMEBUFFER_BINDING,&framebuffer); get(GL_VIEWPORT,viewport);
+        PlanarRenderView view{glm::dmat2(glm::dvec2(10,0),glm::dvec2(0,-10)),{f.cx,f.cy},{f.width,f.height}};
+        PlanarSprite sprite{glm::dmat2(2.4),{0,0},Color{},SpriteFlip::None};
+        auto bad=view; bad.logical_extent.x+=1;
+        f.run.renderer.draw_planar_sprite(f.texture.get(),sprite,bad);
+        f.pixel(f.cx+5,f.cy+5,0,0,0);
+        f.run.renderer.draw_planar_sprite(f.texture.get(),sprite,view);
+        f.pixel(f.cx+5,f.cy+5,255,255,255);
+        CHECK(enabled(GL_DEPTH_TEST)==GL_TRUE);
+        CHECK(enabled(GL_CULL_FACE)==GL_TRUE);
+        CHECK(enabled(GL_BLEND)==GL_FALSE);
+        GLboolean depth_write=GL_TRUE; getb(GL_DEPTH_WRITEMASK,&depth_write);
+        CHECK(depth_write==GL_FALSE);
+        GLint value=0; get(GL_ACTIVE_TEXTURE,&value); CHECK(value==GL_TEXTURE3);
+        get(GL_BLEND_SRC_RGB,&value); CHECK(value==GL_ONE);
+        get(GL_BLEND_DST_RGB,&value); CHECK(value==GL_ZERO);
+        get(GL_BLEND_SRC_ALPHA,&value); CHECK(value==GL_ZERO);
+        get(GL_BLEND_DST_ALPHA,&value); CHECK(value==GL_ONE);
+        get(GL_CURRENT_PROGRAM,&value); CHECK(value==program);
+        get(GL_VERTEX_ARRAY_BINDING,&value); CHECK(value==vao);
+        get(GL_DRAW_FRAMEBUFFER_BINDING,&value); CHECK(value==framebuffer);
+        GLint after[4]{};get(GL_VIEWPORT,after);
+        for(int i=0;i<4;++i) CHECK(after[i]==viewport[i]);
+        CHECK(f.run.renderer.get_active_camera()==&f.camera);
+        // Restore fixture defaults before teardown.
+        mask(GL_TRUE); disable(GL_CULL_FACE); enable(GL_BLEND);
+        active(GL_TEXTURE0);
+        blend_func(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+    }
+}
