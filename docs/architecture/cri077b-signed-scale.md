@@ -34,3 +34,13 @@ git pull --ff-only && git log -1 --oneline && salix set-test Engine && salix con
 ```
 
 Expected 1486 cases (1481 + five).
+
+## Native acceptance
+
+5 December 2026 ERIDU Windows x64 Debug, HEAD be660239.
+Configure exit 0, Engine and affected test TUs rebuilt successfully.
+1486/1486 selected cases, 7908/7908 assertions, zero failures,
+7087 intentionally filtered, doctest SUCCESS. Five new cases and
+162 additional assertions relative to CRI077a. Accept signed scale
+including native SDL/OpenGL pixel regressions. MSB8028 persists.
+No fresh coverage or actual caller migration.

@@ -181,3 +181,12 @@ Recommend a bounded shared descriptor loader/Editor selection gate
 before normal runtime/Editor dispatch. No format policy approved
 or implemented by this note. CRI077b can proceed independently
 under existing signed-scale approval.
+
+## Owner approval — 5 December 2026
+
+Owner agreed YAML-first editable authoring, one typed ProjectConfig,
+JSON compatibility and eventual explicitly versioned binary deployment.
+CRI077b accepted. Implement metadata-only shared reader in CRI077p1;
+then connect Editor selection and runtime loading with compatibility
+tests. Realm format conversion, save/reopen, binary deployment and
+project settings UI are not implemented by this decision.

@@ -1,0 +1,207 @@
+#include <doctest.h>
+#include <Salix/management/ProjectDescriptor.h>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <atomic>
+
+namespace {
+    using namespace Salix;
+    namespace fs=std::filesystem;
+    struct DescriptorRoot {
+        fs::path root;
+        DescriptorRoot() {
+            static std::atomic<unsigned> seq{0};
+            do { root=fs::temp_directory_path()/("Salix_CRI077p1_"+std::to_string(++seq)); }
+            while (!fs::create_directory(root));
+        }
+        ~DescriptorRoot() { std::error_code ec; fs::remove_all(root,ec); }
+        fs::path write(const std::string& name,const std::string& content) {
+            const auto path=root/name;
+            std::ofstream out(path,std::ios::binary);
+            out<<content;
+            out.close();
+            REQUIRE(out.good());
+            return path;
+        }
+    };
+    const std::string yaml=R"(format_version: 1
+project_data:
+  project_name: Ghost Adventure
+  realms:
+    - name: Start
+      path: Assets/Realms/start.yaml
+  starting_realm: Start
+build_settings:
+  engine_version: "0.1.0"
+  game_dll_name: Ghost.dll
+rendering_settings:
+  version: 1
+  intent: Planar2D
+  logical_width: 640
+  logical_height: 480
+  pixels_per_unit: 80
+  presentation: Fit
+)";
+    std::string replace(std::string s,const std::string& old,const std::string& next) {
+        const auto i=s.find(old);
+        REQUIRE(i!=std::string::npos);
+        s.replace(i,old.size(),next);
+        return s;
+    }
+    fs::path repo_root() {
+        auto path=fs::current_path();
+        while (!path.empty()) {
+            if (fs::is_regular_file(path/"src/Sandbox/TestProject/TestProjectYaml.salixproj")) return path;
+            auto parent=path.parent_path();
+            if (parent==path) break;
+            path=parent;
+        }
+        return {};
+    }
+}
+
+TEST_SUITE("CRI077p1") {
+    using namespace Salix;
+    TEST_CASE("YAML descriptor loads typed settings without activating project") {
+        DescriptorRoot temp;
+        const auto cwd=fs::current_path(), global=g_project_root_path;
+        const auto file=temp.write("Ghost.salixproj",yaml);
+        ProjectConfig result;
+        std::string error="old";
+        REQUIRE(read_project_descriptor(file,result,error));
+        CHECK(error.empty());
+        CHECK(result.project_data.project_name=="Ghost Adventure");
+        CHECK(result.project_data.project_path==temp.root.string());
+        CHECK(result.project_data.project_file_name=="Ghost.salixproj");
+        REQUIRE(result.project_data.realms.size()==1);
+        CHECK(result.project_data.realms[0].path=="Assets/Realms/start.yaml");
+        CHECK(result.project_data.starting_realm=="Start");
+        CHECK(result.build_settings.game_dll_name=="Ghost.dll");
+        CHECK(result.rendering_settings.intent==ProjectRenderingIntent::Planar2D);
+        CHECK(result.rendering_settings.logical_width==640);
+        CHECK(result.rendering_settings.logical_height==480);
+        CHECK(result.rendering_settings.pixels_per_unit==80);
+        CHECK(fs::current_path()==cwd);
+        CHECK(g_project_root_path==global);
+        std::ifstream in(file,std::ios::binary);
+        std::ostringstream bytes; bytes<<in.rdbuf();
+        CHECK(bytes.str()==yaml);
+        CHECK_FALSE(fs::exists(temp.root/"Assets"));
+    }
+
+    TEST_CASE("Cereal JSON and YAML normalize to the same typed configuration") {
+        DescriptorRoot temp;
+        ProjectConfig from_yaml,from_json;
+        std::string error;
+        REQUIRE(read_project_descriptor(temp.write("Yaml.salixproj",yaml),from_yaml,error));
+        from_yaml.project_data.project_path="Stale absolute location";
+        from_yaml.project_data.project_file_name="Old.salixproj";
+        std::ostringstream out;
+        { cereal::JSONOutputArchive archive(out); archive(from_yaml); }
+        REQUIRE(read_project_descriptor(temp.write("Moved.salixproj",out.str()),from_json,error));
+        CHECK(from_json.project_data.project_path==temp.root.string());
+        CHECK(from_json.project_data.project_file_name=="Moved.salixproj");
+        CHECK(from_json.project_data.project_name==from_yaml.project_data.project_name);
+        CHECK(from_json.project_data.realms[0].name==from_yaml.project_data.realms[0].name);
+        CHECK(from_json.project_data.realms[0].path==from_yaml.project_data.realms[0].path);
+        CHECK(from_json.project_data.starting_realm==from_yaml.project_data.starting_realm);
+        CHECK(from_json.build_settings.engine_version==from_yaml.build_settings.engine_version);
+        CHECK(from_json.build_settings.game_dll_name==from_yaml.build_settings.game_dll_name);
+        CHECK(from_json.rendering_settings.intent==from_yaml.rendering_settings.intent);
+        CHECK(from_json.rendering_settings.logical_width==640);
+        CHECK(from_json.rendering_settings.logical_height==480);
+        CHECK(from_json.rendering_settings.pixels_per_unit==80);
+    }
+
+    TEST_CASE("actual historical Sandbox YAML and JSON descriptors remain untouched") {
+        const auto root=repo_root();
+        REQUIRE_FALSE(root.empty());
+        const auto dir=root/"src/Sandbox/TestProject";
+        for (const auto* name:{"TestProjectYaml.salixproj","TestProject.salixproj"}) {
+            ProjectConfig config;
+            std::string error;
+            REQUIRE(read_project_descriptor(dir/name,config,error));
+            CHECK(config.project_data.project_name=="TestProject");
+            CHECK(config.project_data.project_path==dir.string());
+            CHECK(config.project_data.project_file_name==name);
+            CHECK(config.project_data.starting_realm=="Default");
+            CHECK(config.rendering_settings.is_legacy_default());
+            CHECK(config.build_settings.game_dll_name=="TestProject.dll");
+            REQUIRE_FALSE(config.project_data.realms.empty());
+            CHECK(fs::is_regular_file(dir/config.project_data.realms.back().path));
+        }
+    }
+
+    TEST_CASE("unwrapped JSON is accepted with derived paths and legacy settings") {
+        DescriptorRoot temp;
+        auto file=temp.write("Direct.salixproj",R"({"project_data":{"project_name":"Direct","realms":[],"starting_realm":""},"build_settings":{"engine_version":"0.1.0","game_dll_name":""}})");
+        ProjectConfig config;
+        std::string error;
+        REQUIRE(read_project_descriptor(file,config,error));
+        CHECK(config.project_data.project_name=="Direct");
+        CHECK(config.project_data.realms.empty());
+        CHECK(config.project_data.project_file_name=="Direct.salixproj");
+        CHECK(config.rendering_settings.is_legacy_default());
+    }
+
+    TEST_CASE("malformed YAML and ambiguous aliases reject without changing output") {
+        DescriptorRoot temp;
+        ProjectConfig config;
+        config.project_data.project_name="Retain";
+        config.rendering_settings.intent=ProjectRenderingIntent::Spatial;
+        std::string error;
+        for (const auto& bad:std::vector<std::string>{
+            replace(yaml,"format_version: 1","format_version: 2"),
+            replace(yaml,"  starting_realm: Start","  starting_realm: Start\n  starting_scene: Start"),
+            replace(yaml,"  starting_realm: Start","  starting_realm: Missing"),
+            replace(yaml,"  project_name: Ghost Adventure","  project_name: A\n  project_name: B"),
+            replace(yaml,"  logical_width: 640","  logical_width: 0"),
+            replace(yaml,"  pixels_per_unit: 80","  pixels_per_unit: .inf"),
+            replace(yaml,"  presentation: Fit","  presentation: Stretch"),
+            replace(yaml,"  presentation: Fit",""),
+            replace(yaml,"Assets/Realms/start.yaml","../outside.yaml"),
+            replace(yaml,"Assets/Realms/start.yaml","C:/outside.yaml"),
+            yaml+"\n---\nother: value\n"}) {
+            CHECK_FALSE(read_project_descriptor(temp.write("Bad.salixproj",bad),config,error));
+            CHECK_FALSE(error.empty());
+            CHECK(config.project_data.project_name=="Retain");
+            CHECK(config.rendering_settings.intent==ProjectRenderingIntent::Spatial);
+        }
+    }
+
+    TEST_CASE("strict JSON never falls back to YAML and rejects duplicates and invalid types") {
+        DescriptorRoot temp;
+        ProjectConfig source,output;
+        std::string error;
+        REQUIRE(read_project_descriptor(temp.write("Source.salixproj",yaml),source,error));
+        std::ostringstream out;
+        { cereal::JSONOutputArchive archive(out); archive(source); }
+        const auto valid=out.str();
+        for (const auto& bad:std::vector<std::string>{
+            "{project_data: {}, build_settings: {}}",
+            valid+"garbage",
+            replace(valid,"\"logical_width\": 640","\"logical_width\": \"640\""),
+            replace(valid,"\"intent\": \"Planar2D\"","\"intent\": \"Unknown\""),
+            replace(valid,"\"logical_width\": 640","\"logical_width\": 640, \"logical_width\": 800"),
+            replace(valid,"\"starting_realm\": \"Start\"","\"starting_realm\": \"Start\", \"starting_scene\": \"Start\"")}) {
+            CHECK_FALSE(read_project_descriptor(temp.write("Bad.salixproj",bad),output,error));
+            CHECK_FALSE(error.empty());
+        }
+    }
+
+    TEST_CASE("missing directory oversized and binary descriptors fail without side effects") {
+        DescriptorRoot temp;
+        ProjectConfig output;
+        output.project_data.project_name="Keep";
+        std::string error;
+        for (const auto& file:{temp.root/"missing.salixproj",temp.root,
+             temp.write("Large.salixproj",std::string(1024*1024+1,'x')),
+             temp.write("Binary.salixproj",std::string("ab\0cd",5)),
+             temp.write("Empty.salixproj","")}) {
+            CHECK_FALSE(read_project_descriptor(file,output,error));
+            CHECK_FALSE(error.empty());
+            CHECK(output.project_data.project_name=="Keep");
+        }
+    }
+}
