@@ -22,3 +22,29 @@ No production behavior changes. Expected full Editor 1190 cases.
 Native validation pending. Next gate: native layering and picking
 agreement, then authored Realm conversion and Ghost Test.
 No new coverage or audit closure.
+
+## Native result — CRI077d4c
+
+5 December 2026, ERIDU Windows x64 Debug, d7730757. Pull, configure,
+compile and link succeeded. Focused: 18/19 cases, 571/572 assertions,
+1171 intentionally filtered. Full suite did not run because the
+focused command returned failure. Rotation and scale interaction
+passed; translation failed on the second equal 24-pixel step:
+first.x and last.x both 0.722892, origin (320,254), start (336,254).
+Do not accept d4c yet; d4b remains the accepted baseline.
+
+## CRI077d4c1 — Planar translation adapter correction
+
+Source review: vendored ImGuizmo HandleTranslation compares delta
+against mTranslationLastDelta for its boolean result but always writes
+the resulting matrix while dragging. Since the Designer supplies a
+fresh proxy at the current live position each frame, equal successive
+increments can yield false despite a changed XY position. The planar
+translation adapter now compares the actual input/output XY translation
+instead of relying on that boolean. Rotation, scale, Legacy and Spatial
+retain their existing gate; no vendor edit. Existing finite/identity/
+lock guards and property-specific no-op suppression still apply.
+Original failing assertion is retained; add world-distance expectations
+for both equal steps, reversal and stationary checks. No new test case.
+Expected focused 19 and full 1190; native rerun pending. No claim that
+other gesture/lifetime edge cases or coverage have been validated.

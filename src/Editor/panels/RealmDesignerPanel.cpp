@@ -729,10 +729,19 @@ namespace Salix {
     }
 
     // --- STEP 2: MANIPULATE THE LIVE TRANSFORM'S MATRIX ---
-    if (ImGuizmo::Manipulate(glm::value_ptr(camera_view), glm::value_ptr(camera_projection),
+    const glm::vec2 input_xy(entity_world_matrix[3]);
+    const bool manipulated=ImGuizmo::Manipulate(glm::value_ptr(camera_view), glm::value_ptr(camera_projection),
         effective_gizmo_operation(), planar && CurrentGizmoOperation==ImGuizmo::SCALE ? ImGuizmo::LOCAL : ImGuizmo::WORLD,
-        glm::value_ptr(entity_world_matrix))) {
-        
+        glm::value_ptr(entity_world_matrix));
+
+    // ImGuizmo's translation return value compares consecutive incremental
+    // deltas, not the input and output positions. Equal mouse steps can return
+    // false while still writing a new matrix. Consume the actual planar XY
+    // change; the existing writeback validates it and suppresses no-op events.
+    const bool changed=planar && CurrentGizmoOperation==ImGuizmo::TRANSLATE
+        ? glm::vec2(entity_world_matrix[3])!=input_xy
+        : manipulated;
+    if (changed) {
         apply_gizmo_matrix(entity_world_matrix);
     }
     

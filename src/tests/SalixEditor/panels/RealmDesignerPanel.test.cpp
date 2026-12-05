@@ -1814,19 +1814,31 @@ TEST_SUITE("CRI077d4c") {
         f.move(ImVec2(start.x+24,start.y));
         const auto first=t->get_position();
         CHECK(first.x>0);
+        const float world_step=24.f*10.f/f.v.f.panel.get_viewport_size().y;
+        CHECK(first.x==doctest::Approx(world_step).epsilon(.01));
         CHECK(first.y==doctest::Approx(0));
         CHECK(first.z==2);
         f.move(ImVec2(start.x+48,start.y));
         const auto last=t->get_position();
         CHECK(last.x>first.x);
+        CHECK(last.x==doctest::Approx(2*world_step).epsilon(.01));
         CHECK(last.y==doctest::Approx(0));
         CHECK(last.z==2);
         f.frame();
         CHECK(t->get_position()==last);
+        // A reversal during the same drag must also track the pointer.
+        f.move(ImVec2(start.x+24,start.y));
+        const auto reversed=t->get_position();
+        CHECK(reversed.x==doctest::Approx(first.x).epsilon(.01));
+        CHECK(reversed.x<last.x);
+        CHECK(reversed.y==doctest::Approx(0));
+        CHECK(reversed.z==2);
+        f.frame();
+        CHECK(t->get_position()==reversed);
         CHECK(t->get_rotation()==Vector3(0,0,25));
         CHECK(t->get_scale()==Vector3(-2,3,4));
-        f.finish_drag(origin,"position",last);
-        CHECK(t->get_position()==last);
+        f.finish_drag(origin,"position",reversed);
+        CHECK(t->get_position()==reversed);
         CHECK(t->get_rotation()==Vector3(0,0,25));
         CHECK(t->get_scale()==Vector3(-2,3,4));
     }
