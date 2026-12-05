@@ -36,6 +36,8 @@ namespace Salix {
 #ifdef SALIX_TESTS_ENABLED
             void apply_gizmo_matrix_for_testing(const glm::mat4& matrix);
             int get_gizmo_operation_for_testing() const;
+            int get_effective_gizmo_operation_for_testing() const;
+            void set_gizmo_operation_for_testing(int operation);
             bool has_incomplete_planar_content_for_testing() const;
             // Exercise and observe the same ImGuizmo instance used by this DLL.
             void begin_gizmo_frame_for_testing();

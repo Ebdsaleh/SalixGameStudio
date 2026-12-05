@@ -25,3 +25,13 @@ Four new tests: pivot/offset/flip, rotated reflected quad, stable
 overlap/visibility/clipping/rejection, collider fallback and outside
 clicks. Expected full Editor 1181 cases. Native validation pending.
 No coverage or audit closure.
+
+## Native acceptance — CRI077d4a
+
+5 December 2026 ERIDU Windows x64 Debug, a3d0a4c5. Both build
+stages configured and succeeded. Focused CRI077d4a,CRI077d3,CRI077d2a:
+10/10 cases, 380/380 assertions, 1171 intentionally filtered.
+Full Editor: 1181/1181 cases, 6913/6913 assertions, zero failed/skipped.
++4 cases, +36 assertions. Native matched-view comparison retained.
+Accept bounded geometric picking. No new coverage. Standalone
+configure log is the earlier 18:17 run; current build confirms configure.

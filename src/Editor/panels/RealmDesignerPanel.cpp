@@ -99,6 +99,10 @@ namespace Salix {
         EntityArchetype* get_selected_archetype();
         void handle_gizmos_for_archetype(EditorCamera* camera);
         void apply_gizmo_matrix(const glm::mat4& matrix);
+        bool planar_gizmo_mode() const;
+        ImGuizmo::OPERATION effective_gizmo_operation() const;
+        void apply_planar_gizmo(Transform& transform, const EntityArchetype& owner,
+                                const glm::mat4& matrix, SimpleGuid transform_id);
         std::optional<glm::mat4> get_world_matrix(const EntityArchetype& archetype);
         std::optional<glm::mat4> get_picking_box(const EntityArchetype& archetype, const ElementArchetype& collider, glm::vec3& half_extents);
         bool planar_authoring_incomplete = false;
@@ -557,6 +561,136 @@ namespace Salix {
     */
 
     // NEW: The complete implementation for the Archetype gizmo handler.
+    bool RealmDesignerPanel::Pimpl::planar_gizmo_mode() const {
+        return context && context->editor_camera &&
+            context->editor_camera->is_planar_authoring_mode() &&
+            context->project_config.rendering_settings.intent == ProjectRenderingIntent::Planar2D;
+    }
+
+    ImGuizmo::OPERATION RealmDesignerPanel::Pimpl::effective_gizmo_operation() const {
+        if (!planar_gizmo_mode()) return CurrentGizmoOperation;
+        if (CurrentGizmoOperation == ImGuizmo::TRANSLATE)
+            return ImGuizmo::TRANSLATE_X | ImGuizmo::TRANSLATE_Y;
+        if (CurrentGizmoOperation == ImGuizmo::ROTATE) return ImGuizmo::ROTATE_Z;
+        return ImGuizmo::SCALE_X | ImGuizmo::SCALE_Y;
+    }
+
+    namespace {
+        bool finite_gizmo_matrix(const glm::mat4& matrix) {
+            for (int c=0;c<4;++c) for(int r=0;r<4;++r)
+                if (!std::isfinite(matrix[c][r])) return false;
+            return true;
+        }
+
+        bool finite_gizmo_vector(const Vector3& v) {
+            return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+        }
+
+        // A proxy avoids decomposing the signed/sheared live model in ImGuizmo.
+        // Translation is world XY; rotation and scale are local authored axes
+        // under an orientation-preserving XY similarity parent only.
+        struct PlanarGizmoProxy {
+            glm::mat4 matrix{1.0f};
+            glm::dmat2 parent_xy{1.0};
+        };
+
+        std::optional<PlanarGizmoProxy> planar_gizmo_proxy(const Transform& transform,
+                                                            ImGuizmo::OPERATION operation) {
+            const auto world=transform.get_model_matrix();
+            if (!finite_gizmo_matrix(world) || !finite_gizmo_vector(transform.get_position()) ||
+                !finite_gizmo_vector(transform.get_rotation()) || !finite_gizmo_vector(transform.get_scale()))
+                return std::nullopt;
+            PlanarGizmoProxy proxy;
+            proxy.matrix[3]=world[3];
+            double parent_angle=0;
+            if (const auto* parent=transform.get_parent()) {
+                const auto p=parent->get_model_matrix();
+                if (!finite_gizmo_matrix(p)) return std::nullopt;
+                // XY changes must not affect local/world Z through a tilted parent.
+                for (int i=0;i<2;++i) {
+                    const auto axis=glm::dvec3(p[i]);
+                    if (std::abs(axis.z)>1e-6*glm::length(axis)) return std::nullopt;
+                }
+                const auto z=glm::dvec3(p[2]);
+                if (glm::length(glm::dvec2(z))>1e-6*glm::length(z) || z.z==0) return std::nullopt;
+                proxy.parent_xy=glm::dmat2(glm::dvec2(p[0]),glm::dvec2(p[1]));
+                const double det=glm::determinant(proxy.parent_xy);
+                const double x=glm::length(proxy.parent_xy[0]), y=glm::length(proxy.parent_xy[1]);
+                if (!std::isfinite(det) || x<=0 || y<=0 || std::abs(det)<=1e-6*x*y) return std::nullopt;
+                if (operation!=ImGuizmo::TRANSLATE) {
+                    if (det<=0 || std::abs(x-y)>1e-5*(std::max)(x,y) ||
+                        std::abs(glm::dot(proxy.parent_xy[0],proxy.parent_xy[1]))>1e-5*x*y)
+                        return std::nullopt;
+                    parent_angle=std::atan2(proxy.parent_xy[0].y,proxy.parent_xy[0].x);
+                }
+            }
+            if (operation!=ImGuizmo::TRANSLATE) {
+                const auto& r=transform.get_rotation();
+                const auto& s=transform.get_scale();
+                // Never silently flatten an authored tilt or revive a zero axis.
+                if (std::abs(std::remainder(r.x,360.f))>1e-5f ||
+                    std::abs(std::remainder(r.y,360.f))>1e-5f ||
+                    std::abs(s.x)<1e-6f || std::abs(s.y)<1e-6f) return std::nullopt;
+                const double angle=parent_angle+glm::radians(double(std::remainder(r.z,360.f)));
+                const float co=float(std::cos(angle)), si=float(std::sin(angle));
+                // Positive proxy axes; authored signs are preserved on writeback.
+                proxy.matrix[0]=glm::vec4(co,si,0,0)*std::abs(s.x);
+                proxy.matrix[1]=glm::vec4(-si,co,0,0)*std::abs(s.y);
+            }
+            return proxy;
+        }
+    }
+
+    void RealmDesignerPanel::Pimpl::apply_planar_gizmo(Transform& transform,
+        const EntityArchetype& owner, const glm::mat4& matrix, SimpleGuid transform_id) {
+        if (!transform_id.is_valid() || !finite_gizmo_matrix(matrix) ||
+            context->is_editing_property || !owner.is_visible) return;
+        const auto proxy=planar_gizmo_proxy(transform,CurrentGizmoOperation);
+        if (!proxy) return;
+        const char* property=nullptr;
+        Vector3 value;
+        if (CurrentGizmoOperation==ImGuizmo::TRANSLATE) {
+            const glm::dvec2 delta=glm::dvec2(matrix[3])-glm::dvec2(proxy->matrix[3]);
+            const glm::dvec2 local=glm::inverse(proxy->parent_xy)*delta;
+            value=transform.get_position();
+            value.x+=float(local.x);value.y+=float(local.y);
+            if (!finite_gizmo_vector(value) || value==transform.get_position()) return;
+            transform.set_position(value);
+            property="position";
+        } else {
+            const glm::dvec2 x(matrix[0]), y(matrix[1]);
+            const double lx=glm::length(x), ly=glm::length(y);
+            if (lx<1e-6 || ly<1e-6 || std::abs(matrix[0].z)>1e-5*lx ||
+                std::abs(matrix[1].z)>1e-5*ly ||
+                glm::determinant(glm::dmat2(x,y))<=0 ||
+                std::abs(glm::dot(x,y))>1e-5*lx*ly) return;
+            const glm::dvec2 old_x(proxy->matrix[0]), old_y(proxy->matrix[1]);
+            if (CurrentGizmoOperation==ImGuizmo::ROTATE) {
+                const double angle=std::atan2(old_x.x*x.y-old_x.y*x.x,glm::dot(old_x,x));
+                value=transform.get_rotation();
+                value.z+=float(glm::degrees(angle));
+                if (!finite_gizmo_vector(value) || value==transform.get_rotation()) return;
+                transform.set_rotation(value);
+                property="rotation";
+            } else if (CurrentGizmoOperation==ImGuizmo::SCALE) {
+                // Reject rotation/reflection in a scale edit; preserve authored
+                // reflection signs and the untouched Z magnitude.
+                const double rx=glm::dot(x,old_x)/glm::dot(old_x,old_x);
+                const double ry=glm::dot(y,old_y)/glm::dot(old_y,old_y);
+                if (rx<=0 || ry<=0 || glm::length(x-rx*old_x)>1e-5*lx ||
+                    glm::length(y-ry*old_y)>1e-5*ly) return;
+                value=transform.get_scale();
+                value.x*=float(rx);value.y*=float(ry);
+                if (!finite_gizmo_vector(value) || std::abs(value.x)<1e-6f ||
+                    std::abs(value.y)<1e-6f || value==transform.get_scale()) return;
+                transform.set_scale(value);
+                property="scale";
+            }
+        }
+        if (property) context->event_manager->dispatch(std::make_unique<PropertyValueChangedEvent>(
+            owner.id,transform_id,"Transform",property,value));
+    }
+
     void RealmDesignerPanel::Pimpl::handle_gizmos_for_archetype(EditorCamera* camera) {
     EntityArchetype* selected_archetype = get_selected_archetype();
     if (is_locked || !selected_archetype || !context->preview_realm || !camera) return;
@@ -578,11 +712,26 @@ namespace Salix {
     const glm::mat4& camera_view = camera->get_view_matrix();
     const glm::mat4& camera_projection = camera->get_projection_matrix();
 
-    // Get the full world matrix from the LIVE transform to give to the gizmo
+    // Use an independent positive-axis proxy for explicit planar edits.
     glm::mat4 entity_world_matrix = live_transform->get_model_matrix();
+    const bool planar=planar_gizmo_mode();
+    if (planar) {
+        if (context->is_editing_property || live_entity->is_purged() ||
+            !live_entity->is_visible() || !selected_archetype->is_visible ||
+            !selected_archetype->get_primary_transform_id().is_valid()) return;
+        const auto proxy=planar_gizmo_proxy(*live_transform,CurrentGizmoOperation);
+        if (!proxy) {
+            ImGui::GetWindowDrawList()->AddText(ImVec2(viewport_min.x+8,viewport_min.y+24),
+                IM_COL32(255,190,80,255),"Planar gizmo unavailable - use spatial mode or Inspector");
+            return;
+        }
+        entity_world_matrix=proxy->matrix;
+    }
 
     // --- STEP 2: MANIPULATE THE LIVE TRANSFORM'S MATRIX ---
-    if (ImGuizmo::Manipulate(glm::value_ptr(camera_view), glm::value_ptr(camera_projection), CurrentGizmoOperation, ImGuizmo::WORLD, glm::value_ptr(entity_world_matrix))) {
+    if (ImGuizmo::Manipulate(glm::value_ptr(camera_view), glm::value_ptr(camera_projection),
+        effective_gizmo_operation(), planar && CurrentGizmoOperation==ImGuizmo::SCALE ? ImGuizmo::LOCAL : ImGuizmo::WORLD,
+        glm::value_ptr(entity_world_matrix))) {
         
         apply_gizmo_matrix(entity_world_matrix);
     }
@@ -603,6 +752,14 @@ namespace Salix {
         if (!live_entity) return;
         auto* live_transform = live_entity->get_transform();
         if (!live_transform) return;
+        if (planar_gizmo_mode()) {
+            if (live_entity->is_purged() || !live_entity->is_visible()) return;
+            const auto id=selected_archetype->get_primary_transform_id();
+            const auto* authored=selected_archetype->get_element_by_id(id);
+            if (!authored || authored->type_name!="Transform" || live_transform->get_id()!=id) return;
+            apply_planar_gizmo(*live_transform,*selected_archetype,matrix,id);
+            return;
+        }
         // Decompose the newly manipulated world matrix
         glm::vec3 new_world_pos, new_world_rot_deg, new_world_scale;
         ImGuizmo::DecomposeMatrixToComponents(glm::value_ptr(matrix), glm::value_ptr(new_world_pos), glm::value_ptr(new_world_rot_deg), glm::value_ptr(new_world_scale));
@@ -652,6 +809,11 @@ namespace Salix {
 #ifdef SALIX_TESTS_ENABLED
     void RealmDesignerPanel::apply_gizmo_matrix_for_testing(const glm::mat4& matrix) { pimpl->apply_gizmo_matrix(matrix); }
     int RealmDesignerPanel::get_gizmo_operation_for_testing() const { return static_cast<int>(pimpl->CurrentGizmoOperation); }
+    int RealmDesignerPanel::get_effective_gizmo_operation_for_testing() const { return static_cast<int>(pimpl->effective_gizmo_operation()); }
+    void RealmDesignerPanel::set_gizmo_operation_for_testing(int operation) {
+        if (operation==ImGuizmo::TRANSLATE || operation==ImGuizmo::ROTATE || operation==ImGuizmo::SCALE)
+            pimpl->CurrentGizmoOperation=static_cast<ImGuizmo::OPERATION>(operation);
+    }
     void RealmDesignerPanel::begin_gizmo_frame_for_testing() { ImGuizmo::BeginFrame(); }
     void RealmDesignerPanel::reset_gizmo_for_testing() { ImGuizmo::Enable(false); ImGuizmo::Enable(true); }
     bool RealmDesignerPanel::is_gizmo_over_for_testing() const { return ImGuizmo::IsOver(); }

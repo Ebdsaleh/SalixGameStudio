@@ -1627,3 +1627,117 @@ TEST_SUITE("CRI077d4a") {
         p.pick(0,0);CHECK_FALSE(p.selected().is_valid());
     }
 }
+
+
+namespace {
+using namespace EditorCri;
+struct PlanarGizmoFixture : GizmoFixture {
+    PlanarGizmoFixture() {
+        v.f.c.ctx.project_config.rendering_settings.intent=ProjectRenderingIntent::Planar2D;
+        v.camera.set_planar_authoring_mode(true);
+        REQUIRE(v.camera.is_planar_authoring_mode());
+    }
+    void operation(ImGuizmo::OPERATION op) {v.f.panel.set_gizmo_operation_for_testing(op);}
+    void submit(const glm::mat4& matrix) {v.f.panel.apply_gizmo_matrix_for_testing(matrix);}
+    void check_event(const char* name,const Vector3& value) {
+        v.f.c.events.process_queue();
+        REQUIRE(listener.values.size()==1);
+        REQUIRE(listener.values.count(name)==1);
+        CHECK(std::get<Vector3>(listener.values.at(name))==value);
+        CHECK(listener.owner==id(11));
+        CHECK(listener.component==id(1011));
+    }
+};
+}
+TEST_SUITE("CRI077d4b") {
+    TEST_CASE("Planar gizmo masks restrict axes and spatial escape restores full operations") {
+        PlanarGizmoFixture f;
+        CHECK(f.v.f.panel.get_effective_gizmo_operation_for_testing()==(ImGuizmo::TRANSLATE_X|ImGuizmo::TRANSLATE_Y));
+        f.operation(ImGuizmo::ROTATE);
+        CHECK(f.v.f.panel.get_effective_gizmo_operation_for_testing()==ImGuizmo::ROTATE_Z);
+        f.operation(ImGuizmo::SCALE);
+        CHECK(f.v.f.panel.get_effective_gizmo_operation_for_testing()==(ImGuizmo::SCALE_X|ImGuizmo::SCALE_Y));
+        f.v.camera.set_projection_mode(ProjectionMode::Perspective);
+        CHECK(f.v.f.panel.get_effective_gizmo_operation_for_testing()==ImGuizmo::SCALE);
+    }
+
+    TEST_CASE("Planar translation preserves authored Z, tilt and signed scale and emits position only") {
+        PlanarGizmoFixture f;
+        auto* t=f.transform();
+        t->set_position(1,2,3);t->set_rotation(10,20,30);t->set_scale(-2,3,4);
+        auto m=glm::translate(glm::mat4(1),glm::vec3(5,6,99));
+        f.submit(m);
+        CHECK(t->get_position()==Vector3(5,6,3));
+        CHECK(t->get_rotation()==Vector3(10,20,30));
+        CHECK(t->get_scale()==Vector3(-2,3,4));
+        f.check_event("position",Vector3(5,6,3));
+    }
+
+    TEST_CASE("Planar translation maps world XY through a signed nonuniform parent") {
+        PlanarGizmoFixture f;
+        f.v.f.add(12);
+        auto* parent=f.v.f.live(12);
+        REQUIRE(parent);
+        f.v.f.live(11)->set_parent(parent);
+        parent->get_transform()->set_position(10,20,30);
+        parent->get_transform()->set_scale(-2,4,3);
+        f.transform()->set_position(1,2,3);
+        const auto before=f.transform()->get_world_position();
+        f.submit(glm::translate(glm::mat4(1),glm::vec3(before.x+4,before.y+8,100)));
+        CHECK(f.transform()->get_position()==Vector3(-1,4,3));
+        f.check_event("position",Vector3(-1,4,3));
+    }
+
+    TEST_CASE("Planar Z rotation uses a positive proxy without losing authored reflection") {
+        PlanarGizmoFixture f;f.operation(ImGuizmo::ROTATE);
+        auto* t=f.transform();t->set_position(1,2,3);t->set_scale(-2,3,4);
+        auto m=glm::rotate(glm::mat4(1),glm::radians(45.f),glm::vec3(0,0,1));
+        m=glm::scale(m,glm::vec3(2,3,9));
+        f.submit(m);
+        CHECK(t->get_rotation().z==doctest::Approx(45));
+        CHECK(t->get_rotation().x==0);CHECK(t->get_rotation().y==0);
+        CHECK(t->get_position()==Vector3(1,2,3));CHECK(t->get_scale()==Vector3(-2,3,4));
+        f.check_event("rotation",t->get_rotation());
+    }
+
+    TEST_CASE("Planar XY scale preserves signed axes and Z and emits scale only") {
+        PlanarGizmoFixture f;f.operation(ImGuizmo::SCALE);
+        auto* t=f.transform();t->set_position(1,2,3);t->set_rotation(0,0,30);t->set_scale(-2,3,-4);
+        auto m=glm::rotate(glm::mat4(1),glm::radians(30.f),glm::vec3(0,0,1));
+        m=glm::scale(m,glm::vec3(4,6,100));
+        f.submit(m);
+        CHECK(t->get_scale().x==doctest::Approx(-4));CHECK(t->get_scale().y==doctest::Approx(6));
+        CHECK(t->get_scale().z==-4);
+        CHECK(t->get_position()==Vector3(1,2,3));CHECK(t->get_rotation()==Vector3(0,0,30));
+        f.check_event("scale",t->get_scale());
+    }
+
+    TEST_CASE("Planar gizmo rejects unsafe candidate or unavailable authored edit without events") {
+        PlanarGizmoFixture f;
+        auto* t=f.transform();
+        f.operation(ImGuizmo::SCALE);
+        f.submit(glm::scale(glm::mat4(1),glm::vec3(0,2,1)));
+        CHECK(t->get_scale()==Vector3(1,1,1));CHECK(f.v.f.c.events.is_queue_empty());
+        f.operation(ImGuizmo::ROTATE);t->set_rotation(15,0,0);
+        f.submit(glm::rotate(glm::mat4(1),glm::radians(45.f),glm::vec3(0,0,1)));
+        CHECK(t->get_rotation()==Vector3(15,0,0));CHECK(f.v.f.c.events.is_queue_empty());
+        t->set_rotation(0,0,0);
+        f.v.f.add(12);REQUIRE(f.v.f.live(12));
+        f.v.f.live(11)->set_parent(f.v.f.live(12));
+        f.v.f.live(12)->get_transform()->set_scale(2,3,1);
+        f.submit(glm::rotate(glm::mat4(1),glm::radians(45.f),glm::vec3(0,0,1)));
+        CHECK(t->get_rotation()==Vector3(0,0,0));
+        f.operation(ImGuizmo::TRANSLATE);
+        f.v.f.live(12)->get_transform()->set_scale(0,3,1);
+        const auto before=t->get_position();
+        f.apply(5,6,7);CHECK(t->get_position()==before);
+        CHECK(f.v.f.c.events.is_queue_empty());
+        f.v.f.live(12)->get_transform()->set_scale(1,1,1);
+        f.v.f.c.ctx.is_editing_property=true;
+        f.apply(5,6,7);CHECK(t->get_position()==before);
+        f.v.f.c.ctx.is_editing_property=false;
+        f.v.f.c.ctx.editor_realm_manager->get_archetype(id(11))->elements.clear();
+        f.apply(5,6,7);CHECK(t->get_position()==before);
+        CHECK(f.v.f.c.events.is_queue_empty());
+    }
+}
