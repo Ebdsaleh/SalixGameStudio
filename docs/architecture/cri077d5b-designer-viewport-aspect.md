@@ -24,3 +24,13 @@ failure handling, fractional image dimensions, render/GUI frame ordering,
 or depth policy. Native texture alpha and out-of-range Z parity remain
 separate. Native validation pending; expected full 1193 cases, focused
 22 with six prior suites. No new coverage or audit closure.
+
+## Native acceptance — CRI077d5b
+
+5 December 2026 ERIDU Windows x64 Debug, 30b5469c. Pull, both CMake
+configurations and both builds succeeded. Focused: 22/22 cases,
+805/805 assertions, 1171 intentionally filtered. Full Editor:
+1193/1193 cases, 7338/7338 assertions, zero failed/skipped. +2 cases
+and +28 assertions relative to d5a. Accept aspect ownership correction
+within tested transitions. Separate configure log is earlier 18:17 run.
+No new coverage or audit closure.

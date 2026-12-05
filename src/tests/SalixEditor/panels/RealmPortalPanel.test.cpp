@@ -785,3 +785,183 @@ TEST_SUITE("CRI077d5a") {
         renderer.delete_framebuffer(designer.get_framebuffer_id());
     }
 }
+
+
+TEST_SUITE("CRI077d5c") {
+    TEST_CASE("Native planar texture alpha, tint multiplication and flips preserve geometric selection") {
+        using namespace Salix;
+        using namespace EditorCri;
+        namespace fs=std::filesystem;
+        const auto shaders=cri077d_shaders();
+        TempRealm temp;
+        ScopedWorkingDir working(temp);
+        fs::create_directories("Assets/Shaders");
+        fs::copy(shaders,"Assets/Shaders",fs::copy_options::recursive);
+        Cri077dSDL sdl;
+        REQUIRE(sdl.ready);
+        OpenGLRenderer renderer;
+        WindowConfig config;
+        config.title="CRI077d5c Texture alpha";config.width=128;config.height=96;
+        REQUIRE(renderer.initialize(config));
+        const auto read=reinterpret_cast<PFNGLREADPIXELSPROC>(SDL_GL_GetProcAddress("glReadPixels"));
+        REQUIRE(read);
+
+        // Solid opaque white texels isolate layer and tint-alpha composition.
+        const auto image=fs::absolute("White.bmp");
+        std::unique_ptr<SDL_Surface,decltype(&SDL_FreeSurface)> surface(
+            SDL_CreateRGBSurfaceWithFormat(0,8,8,32,SDL_PIXELFORMAT_RGBA32),SDL_FreeSurface);
+        REQUIRE(surface);
+        REQUIRE(SDL_FillRect(surface.get(),nullptr,SDL_MapRGBA(surface->format,255,255,255,255))==0);
+        REQUIRE(SDL_SaveBMP(surface.get(),image.string().c_str())==0);
+
+        // A generated 8x8 RGBA PNG, white RGB throughout, with alpha
+        // quadrants (top-left, top-right, bottom-left, bottom-right):
+        // 0, 128, 255, 64. Embed the lossless fixture to avoid new
+        // dependencies, external assets or BMP alpha ambiguity.
+        const unsigned char png[]={
+            0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0x00,0x00,0x00,0x0d,
+            0x49,0x48,0x44,0x52,0x00,0x00,0x00,0x08,0x00,0x00,0x00,0x08,
+            0x08,0x06,0x00,0x00,0x00,0xc4,0x0f,0xbe,0x8b,0x00,0x00,0x00,
+            0x23,0x49,0x44,0x41,0x54,0x78,0x9c,0x63,0xfc,0xff,0xff,0x3f,
+            0x03,0x1a,0x68,0x40,0xe6,0x30,0xa1,0xcb,0xa2,0x03,0xca,0x15,
+            0xb0,0x30,0x30,0x30,0xa0,0x3b,0xc2,0x91,0xce,0x6e,0x00,0x00,
+            0x2f,0x6a,0x04,0xcf,0xda,0xe5,0x35,0x9d,0x00,0x00,0x00,0x00,
+            0x49,0x45,0x4e,0x44,0xae,0x42,0x60,0x82
+        };
+        const auto alpha_image=fs::absolute("AlphaQuadrants.png");
+        {
+            std::ofstream out(alpha_image,std::ios::binary);
+            out.write(reinterpret_cast<const char*>(png),sizeof(png));
+            out.close();
+            REQUIRE(out.good());
+        }
+
+        AssetManager assets;
+        assets.initialize(&renderer);
+        PanelContext c;
+        c.init.renderer=&renderer;
+        c.ctx.renderer=&renderer;
+        c.ctx.asset_manager=&assets;
+        c.ctx.grid_settings.snap_enabled=false;
+        auto& settings=c.ctx.project_config.rendering_settings;
+        settings.intent=ProjectRenderingIntent::Planar2D;
+        settings.logical_width=128;settings.logical_height=72;settings.pixels_per_unit=10;
+        EditorCamera editor_camera;
+        editor_camera.initialize(&c.ctx);
+        editor_camera.set_planar_authoring_mode(true);
+        REQUIRE(editor_camera.is_planar_authoring_mode());
+        editor_camera.focus_on(glm::vec3(20,20,0));
+        editor_camera.set_viewport_size(1280,720);
+        editor_camera.set_orthographic_size(7.2f);
+        c.ctx.editor_camera=&editor_camera;
+        RealmDesignerPanel designer;
+        RealmPortalPanel portal;
+        designer.initialize(&c.ctx);
+        REQUIRE(c.ctx.preview_realm);
+        c.ctx.active_realm=c.ctx.preview_realm.get();
+        auto& realm=*c.ctx.preview_realm;
+        portal.initialize(&c.ctx);
+        REQUIRE(designer.get_framebuffer_id()!=0);
+        REQUIRE(portal.get_framebuffer_id()!=0);
+        REQUIRE(designer.get_framebuffer_id()!=portal.get_framebuffer_id());
+
+        const auto add=[&](uint64_t n,float z,int layer,const Color& tint) {
+            // Author identity for picking, and explicitly create the live
+            // fixture as in the existing PlanarPickingFixture.
+            auto a=entity(n,"Layered sprite");
+            auto t=element("Transform",1000+n,"{position: {x: 20,y: 20,z: 0}, rotation: {x: 0,y: 0,z: 0}, scale: {x: 1,y: 1,z: 1}}");
+            t.owner_id=a.id;t.data["position"]["z"]=z;a.elements.push_back(t);
+            auto e=element("Sprite2D",2000+n,"{name: Sprite2D}");
+            e.owner_id=a.id;a.elements.push_back(e);
+            c.ctx.editor_realm_manager->add_entity(a);
+            auto* sprite=add_textured_sprite(realm,assets,n,image.string().c_str());
+            sprite->use_entity_rotation=false;
+            sprite->get_owner()->get_transform()->set_position(20,20,z);
+            sprite->set_sorting_layer(layer);
+            sprite->color=tint;
+            auto* box=sprite->get_owner()->get_element<BoxCollider>();
+            REQUIRE(box);box->set_visibility(false);
+            return sprite;
+        };
+        auto* green=add(21,2,0,Color(0,1,0,1));
+        auto* blue=add(23,-3,5,Color(0,0,1,1));
+        blue->load_texture(&assets,alpha_image.string().c_str());
+        REQUIRE(blue->get_texture());
+        REQUIRE(blue->get_texture()!=green->get_texture());
+        CHECK(blue->get_texture()->get_width()==8);
+        CHECK(blue->get_texture()->get_height()==8);
+        auto* camera=realm.create_entity(id(11),"Gameplay camera")->add_element<Camera>();
+        REQUIRE(camera);
+        camera->get_owner()->get_transform()->set_position(20,20,10);
+        camera->set_projection_mode(ProjectionMode::Orthographic);
+        camera->set_orthographic_size(7.2f);
+        camera->set_viewport_size(100,100);
+        realm.set_active_camera_entity(id(11));
+        auto* box=camera->get_owner()->get_element<BoxCollider>();
+        REQUIRE(box);box->set_visibility(false);
+        const auto gameplay_projection=camera->get_projection_matrix();
+        const auto editor_projection=editor_camera.get_projection_matrix();
+        renderer.set_pixels_per_unit(23);
+
+        using RGB=std::array<unsigned char,3>;
+        const auto sample=[&](uint32_t target,int x,int y) {
+            renderer.begin_render_pass(target);
+            std::array<unsigned char,4> pixel{};
+            read(x,y,1,1,GL_RGBA,GL_UNSIGNED_BYTE,pixel.data());
+            renderer.end_render_pass();
+            return RGB{pixel[0],pixel[1],pixel[2]};
+        };
+        const auto check_rgb=[](const char* label,const RGB& actual,const RGB& expected) {
+            INFO(label);
+            INFO("actual RGB = (" << int(actual[0]) << "," << int(actual[1]) << "," << int(actual[2])
+                 << "), expected RGB = (" << int(expected[0]) << "," << int(expected[1]) << "," << int(expected[2]) << ")");
+            for(int channel=0;channel<3;++channel) {
+                CAPTURE(channel);
+                CHECK(std::abs(int(actual[channel])-int(expected[channel]))<=2);
+            }
+        };
+        const int alphas[]={0,128,255,64};
+        for (float tint_alpha : {1.f,.5f}) {
+            CAPTURE(tint_alpha);
+            blue->color=Color(0,0,1,tint_alpha);
+            for (int flip=0;flip<4;++flip) {
+                CAPTURE(flip);
+                blue->flip_h=(flip&1)!=0;
+                blue->flip_v=(flip&2)!=0;
+                designer.on_render();
+                REQUIRE_FALSE(designer.has_incomplete_planar_content_for_testing());
+                portal.on_render();
+                REQUIRE(portal.has_planar_frame_for_testing());
+                for(int q=0;q<4;++q) {
+                    CAPTURE(q);
+                    const int x=(q&1)?660:620;
+                    const int y=(q&2)?340:380;
+                    const int a=static_cast<int>(std::lround(alphas[q^flip]*tint_alpha));
+                    const RGB expected{0,static_cast<unsigned char>(255-a),static_cast<unsigned char>(a)};
+                    const auto d=sample(designer.get_framebuffer_id(),x,y);
+                    const auto p=sample(portal.get_framebuffer_id(),x,y);
+                    check_rgb("Designer vs expected",d,expected);
+                    check_rgb("Portal vs expected",p,expected);
+                    check_rgb("Designer vs Portal",d,p);
+                    // Texture alpha does not alter geometric selection.
+                    // Even a fully transparent texel belongs to the top quad.
+                    designer.pick_at_for_testing(ImVec2(20+x+.5f,30+720-y-.5f),
+                        ImVec2(20,30),ImVec2(1300,750),false);
+                    CHECK(c.ctx.selected_entity_id==id(23));
+                    CHECK(c.ctx.selected_entity==blue->get_owner());
+                }
+                check_rgb("Designer background",sample(designer.get_framebuffer_id(),590,360),RGB{26,26,51});
+                check_rgb("Portal background",sample(portal.get_framebuffer_id(),590,360),RGB{0,0,0});
+                CHECK(renderer.get_pixels_per_unit()==23);
+                CHECK(renderer.get_current_framebuffer_binding()==0);
+                CHECK(renderer.get_active_camera()==&editor_camera);
+                CHECK(camera->get_projection_matrix()==gameplay_projection);
+                CHECK(editor_camera.get_projection_matrix()==editor_projection);
+                CHECK(realm.get_main_camera_entity_id()==id(11));
+            }
+        }
+        renderer.set_active_camera(nullptr);
+        renderer.delete_framebuffer(portal.get_framebuffer_id());
+        renderer.delete_framebuffer(designer.get_framebuffer_id());
+    }
+}
