@@ -40,3 +40,15 @@ existing Editor startup/frame regression actually exercises new path.
 EditorContext value layout grows; rebuild application and both suites.
 No new virtual interface, no rendering dispatch changes.
 Native Windows validation pending, no fresh coverage.
+
+## Native validation — 5 December 2026
+
+Owner supplied Windows x64 Debug console tail: Engine selected regression
+1556/1556 cases, 8234/8234 assertions, 7027 filtered, SUCCESS.
+Entire Editor suite 1163/1163 cases, 6341/6341 assertions, no filtered
+cases, SUCCESS. Combined 2719 cases / 14575 assertions, zero failures.
+Editor configure 17:02:54.32–17:02:55.72 exit 0; Editor test TUs
+including EditorState.test.cpp rebuilt and linked. Log begins mid-Engine
+run; HEAD and initial application build not visible, but new Launcher
+and Editor acceptance/rejection output observed. Accept CRI077p2a
+regression at expected be83d48d, not a manual GUI smoke or fresh coverage.

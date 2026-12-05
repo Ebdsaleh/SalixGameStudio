@@ -14,6 +14,7 @@ namespace Salix {
     class AssetManager;
     struct InitContext;
     struct ProjectRenderingSettings;
+    class ProjectConfig;
 
     // Added SALIX_API to the class declaration.
     class SALIX_API ProjectManager {
@@ -47,6 +48,10 @@ namespace Salix {
             // way for the engine to open a game.
             bool load_project(const std::string& project_path);
             Project* load_project_from_file(const std::string& project_path);
+            // Normal GameState startup: shared validated descriptor and
+            // existing runtime Realm format. Returns a Project with shells,
+            // not a ready runtime session.
+            Project* load_runtime_project_from_file(const std::string& project_path);
             Project* get_active_project();
             void set_active_project(const std::string& project_name);
             const std::string get_project_to_load() const;
@@ -56,6 +61,7 @@ namespace Salix {
             
 
         private:
+            Project* activate_loaded_config(const ProjectConfig& config);
         bool create_new_external_project_impl(const std::string& project_path,const std::string& project_name,
                 const ProjectRenderingSettings* settings);
             struct Pimpl;

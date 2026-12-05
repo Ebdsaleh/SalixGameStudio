@@ -101,7 +101,7 @@ namespace Salix {
 
             std::cout << "[GameState] Loading project from " << project_file_path << std::endl;
 
-            Project* current_project = pending_manager->load_project_from_file(project_file_path.string());
+            Project* current_project = pending_manager->load_runtime_project_from_file(project_file_path.string());
 
             if (!current_project) {
                 std::cerr << "[GameState] FATAL: Could not load project from file.\n";

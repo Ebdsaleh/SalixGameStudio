@@ -6,6 +6,7 @@
 #include <Salix/assets/AssetManager.h>
 #include <Salix/management/ProjectConfig.h>
 #include <Salix/management/ProjectManager.h>
+#include <Salix/management/Project.h>
 #include <Salix/ecs/Realm.h>
 #include <Salix/ecs/Entity.h>
 #include <Salix/ecs/Sprite2D.h>
@@ -197,7 +198,7 @@ TEST_SUITE("CRI061") {
         ErrorCapture errors;
         CHECK_NOTHROW(state->on_enter(context));
         CHECK(errors.str().find("Could not load project from file") != std::string::npos);
-        CHECK(errors.str().find("Path does not exist") != std::string::npos);
+        CHECK(errors.str().find("Project descriptor is not a regular file") != std::string::npos);
         CHECK_NOTHROW(state->update(0.016f));
         CHECK_NOTHROW(state->render(nullptr));
         CHECK_NOTHROW(state->on_exit());
@@ -261,8 +262,8 @@ TEST_SUITE("CRI062") {
             output.close();
             REQUIRE(output.good());
         }
-        // Valid descriptor, deliberately missing starting realm. The existing
-        // Default shell is present; startup must not create replacement content.
+        // Syntactically valid descriptor with invalid starting Realm reference.
+        // Shared validation must reject before native activation.
         Salix::ProjectConfig config;
         config.project_data.project_path = project_root.string();
         config.project_data.project_file_name = descriptor.filename().string();
@@ -302,8 +303,8 @@ TEST_SUITE("CRI062") {
         REQUIRE(state != nullptr);
         ErrorCapture errors;
         CHECK_NOTHROW(state->on_enter(context));
-        CHECK(errors.str().find("Could not select starting realm") != std::string::npos);
-        CHECK(errors.str().find("Could not load project from file") == std::string::npos);
+        CHECK(errors.str().find("Unknown starting realm") != std::string::npos);
+        CHECK(errors.str().find("Could not load project from file") != std::string::npos);
         CHECK_NOTHROW(state->update(0.016f));
         CHECK_NOTHROW(state->render(nullptr));
         CHECK_NOTHROW(state->on_exit());
@@ -626,5 +627,151 @@ TEST_SUITE("CRI065") {
         }
         CHECK(renderer.draw_sprite_call_count == 2);
         CHECK(cri064_read_bytes(file) == before);
+    }
+}
+
+namespace {
+    std::string cri077p2b_yaml(const char* name="__CRI077p2b_NoPlugin__") {
+        return std::string("format_version: 1\n"
+            "project_data:\n"
+            "  project_name: ")+name+"\n"
+            "  project_path: StaleLocation\n"
+            "  realms: [{name: Start, path: Assets/Realms/Nested/Level.realm}]\n"
+            "  starting_realm: Start\n"
+            "build_settings: {engine_version: '0.1.0', game_dll_name: IgnoredLegacyPolicy.dll}\n"
+            "rendering_settings: {version: 1, intent: Planar2D, logical_width: 640, logical_height: 480, pixels_per_unit: 80, presentation: Fit}\n";
+    }
+
+    void cri077p2b_write(const std::filesystem::path& file,const std::string& content) {
+        std::filesystem::create_directories(file.parent_path());
+        std::ofstream out(file,std::ios::binary);
+        out<<content;
+        out.close();
+        REQUIRE(out.good());
+    }
+}
+
+TEST_SUITE("CRI077p2b") {
+    TEST_CASE("Runtime manager consumes YAML metadata and retains typed rendering settings") {
+        IsolatedStartupDirectory directory;
+        write_cri065_sprite_realm(directory);
+        const auto descriptor=directory.descriptor();
+        const auto bytes=cri077p2b_yaml();
+        cri077p2b_write(descriptor,bytes);
+        const auto old_root=Salix::g_project_root_path;
+        StartupEngineStub engine;
+        CRI065TextureRenderer renderer;
+        Salix::AssetManager assets;
+        assets.initialize(&renderer);
+        Salix::InitContext context{};
+        context.engine=&engine;
+        context.asset_manager=&assets;
+        context.renderer=&renderer;
+        context.engine_mode=Salix::EngineMode::Game;
+        Salix::ProjectManager manager;
+        manager.initialize(context);
+        auto* project=manager.load_runtime_project_from_file(descriptor.string());
+        REQUIRE(project);
+        CHECK(project==manager.get_active_project());
+        CHECK(std::filesystem::path(project->get_path()).lexically_normal()==descriptor.parent_path().lexically_normal());
+        CHECK(project->get_name()=="__CRI077p2b_NoPlugin__");
+        CHECK(project->get_starting_realm()=="Start");
+        CHECK(project->get_realm_paths().at("Start")=="Assets/Realms/Nested/Level.realm");
+        CHECK(project->get_rendering_settings().intent==Salix::ProjectRenderingIntent::Planar2D);
+        CHECK(project->get_rendering_settings().logical_width==640);
+        CHECK(project->get_rendering_settings().logical_height==480);
+        CHECK(project->get_rendering_settings().pixels_per_unit==80);
+        CHECK(project->get_game_dll_name()=="__CRI077p2b_NoPlugin__.dll");
+        CHECK(renderer.attempts==0);
+        CHECK(Salix::g_project_root_path==old_root);
+        CHECK(cri064_read_bytes(descriptor)==bytes);
+        auto* realms=project->get_realm_manager();
+        REQUIRE(realms);
+        cri077p2b_write(descriptor,cri077p2b_yaml("../outside"));
+        CHECK(manager.load_runtime_project_from_file(descriptor.string())==nullptr);
+        CHECK(manager.get_active_project()==project);
+        CHECK(project->get_realm_manager()==realms);
+        manager.shutdown();
+    }
+
+    TEST_CASE("GameState opens YAML descriptor and submits actual saved runtime sprites") {
+        IsolatedStartupDirectory directory;
+        write_cri065_sprite_realm(directory);
+        const auto descriptor=directory.descriptor();
+        const auto realm_file=descriptor.parent_path()/"Assets/Realms/Nested/Level.realm";
+        const auto bytes=cri077p2b_yaml();
+        cri077p2b_write(descriptor,bytes);
+        const auto realm_before=cri064_read_bytes(realm_file);
+        const auto root_before=Salix::g_project_root_path;
+        StartupEngineStub engine;
+        CRI065TextureRenderer renderer;
+        Salix::AssetManager assets;
+        assets.initialize(&renderer);
+        Salix::ProjectManager selection;
+        selection.set_project_to_load(descriptor.string());
+        Salix::InitContext context{};
+        context.engine=&engine;
+        context.asset_manager=&assets;
+        context.renderer=&renderer;
+        context.project_manager=&selection;
+        context.engine_mode=Salix::EngineMode::Game;
+        std::unique_ptr<Salix::IAppState> state(create_game_state(Salix::AppStateType::Game));
+        REQUIRE(state);
+        OutputCapture064 output;
+        state->on_enter(context);
+        CHECK(output.str().find("Starting Realm instantiated.")!=std::string::npos);
+        CHECK(Salix::g_project_root_path==descriptor.parent_path().lexically_normal());
+        CHECK(renderer.attempts==2);
+        state->update(.016f);
+        state->render(&renderer);
+        // Metadata only: later integration activates the planar pass.
+        CHECK(renderer.draw_sprite_call_count==2);
+        state->on_exit();
+        CHECK(Salix::g_project_root_path==root_before);
+        CHECK(selection.get_active_project()==nullptr);
+        CHECK(cri064_read_bytes(descriptor)==bytes);
+        CHECK(cri064_read_bytes(realm_file)==realm_before);
+    }
+
+    TEST_CASE("GameState rejects authored or malformed Realm before native activation and preserves files") {
+        IsolatedStartupDirectory directory;
+        const auto descriptor=directory.descriptor();
+        const auto realm_file=descriptor.parent_path()/"Assets/Realms/Nested/Level.realm";
+        const auto bytes=cri077p2b_yaml();
+        cri077p2b_write(descriptor,bytes);
+        std::string authored;
+        SUBCASE("block YAML") { authored="Entities: [{name: Ghost, id: 11}]\n"; }
+        SUBCASE("JSON-shaped authored data") { authored=R"({"Entities":[]})"; }
+        SUBCASE("malformed runtime envelope") { authored=R"({"value0":{"name":"Start","path":"Level.realm","entities":{}}})"; }
+        cri077p2b_write(realm_file,authored);
+        const auto root_before=Salix::g_project_root_path;
+        StartupEngineStub engine;
+        CRI065TextureRenderer renderer;
+        Salix::AssetManager assets;
+        assets.initialize(&renderer);
+        Salix::ProjectManager selection;
+        selection.set_project_to_load(descriptor.string());
+        Salix::InitContext context{};
+        context.engine=&engine;
+        context.asset_manager=&assets;
+        context.renderer=&renderer;
+        context.project_manager=&selection;
+        context.engine_mode=Salix::EngineMode::Game;
+        std::unique_ptr<Salix::IAppState> state(create_game_state(Salix::AppStateType::Game));
+        REQUIRE(state);
+        ErrorCapture errors;
+        OutputCapture064 output;
+        state->on_enter(context);
+        CHECK(errors.str().find("Could not load starting realm")!=std::string::npos);
+        CHECK(output.str().find("Project: Loading game script DLL")==std::string::npos);
+        CHECK(output.str().find("Starting Realm instantiated.")==std::string::npos);
+        CHECK(Salix::g_project_root_path==root_before);
+        state->update(.016f);
+        state->render(&renderer);
+        CHECK(renderer.attempts==0);
+        CHECK(renderer.draw_sprite_call_count==0);
+        state->on_exit();
+        CHECK(cri064_read_bytes(descriptor)==bytes);
+        CHECK(cri064_read_bytes(realm_file)==authored);
     }
 }

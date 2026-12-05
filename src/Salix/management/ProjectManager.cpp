@@ -10,6 +10,7 @@
 #include <Salix/management/Project.h>
 #include <Salix/management/FileManager.h>
 #include <Salix/management/ProjectConfig.h>
+#include <Salix/management/ProjectDescriptor.h>
 #include <Salix/management/RealmData.h>
 #include <Salix/core/InitContext.h>
 #include <filesystem>  
@@ -414,6 +415,77 @@ namespace Salix {
         }
         project_file_is.close(); // Close the file stream after deserialization
 
+        return activate_loaded_config(loaded_config);
+    }
+
+    Project* ProjectManager::load_runtime_project_from_file(const std::string& project_file_path) {
+        namespace fs=std::filesystem;
+        namespace rj=CEREAL_RAPIDJSON_NAMESPACE;
+        ProjectConfig config;
+        std::string error;
+        if (!read_project_descriptor(project_file_path,config,error)) {
+            std::cerr << "ProjectManager Error: Failed to deserialize project config from '"
+                      << project_file_path << "': " << error << '\n';
+            return nullptr;
+        }
+
+        const auto& data=config.project_data;
+        // Project still derives a DLL basename from its name. Do not
+        // widen that legacy policy to descriptor-selected native paths.
+        if (data.project_name=="." || data.project_name==".." ||
+            data.project_name.find_first_of("/\\:<>|\"?*")!=std::string::npos) {
+            std::cerr << "ProjectManager Error: Invalid runtime project name for legacy DLL basename.\n";
+            return nullptr;
+        }
+        for (unsigned char ch:data.project_name) {
+            if (ch<32 || ch==127) {
+                std::cerr << "ProjectManager Error: Invalid control character in runtime project name.\n";
+                return nullptr;
+            }
+        }
+
+        fs::path starting_file;
+        for (const auto& realm:data.realms) {
+            if (realm.name==data.starting_realm) {
+                starting_file=(fs::path(data.project_path)/realm.path).lexically_normal();
+                break;
+            }
+        }
+
+        // Preflight the existing runtime document format before Project
+        // initialization can load native code. Do not deserialize Entities
+        // twice or perform their lifecycle here. Actual Cereal loading and
+        // on_load remain in GameState; this is not a native trust boundary.
+        std::error_code ec;
+        if (starting_file.empty() || !fs::is_regular_file(starting_file,ec)) {
+            std::cerr << "ProjectManager Error: Could not load starting realm: missing regular file.\n";
+            return nullptr;
+        }
+        std::ifstream realm(starting_file,std::ios::binary);
+        if (!realm.is_open()) {
+            std::cerr << "ProjectManager Error: Could not load starting realm: cannot open file.\n";
+            return nullptr;
+        }
+        rj::IStreamWrapper stream(realm);
+        rj::Document doc;
+        doc.ParseStream<rj::kParseFullPrecisionFlag|rj::kParseValidateEncodingFlag>(stream);
+        if (realm.bad() || doc.HasParseError() || !doc.IsObject() ||
+            !doc.HasMember("value0") || !doc["value0"].IsObject()) {
+            std::cerr << "ProjectManager Error: Could not load starting realm: expected Cereal JSON runtime Realm; authored YAML conversion is not supported.\n";
+            return nullptr;
+        }
+        const auto& body=doc["value0"];
+        if (!body.HasMember("name") || !body["name"].IsString() ||
+            !body.HasMember("path") || !body["path"].IsString() ||
+            !body.HasMember("entities") || !body["entities"].IsArray()) {
+            std::cerr << "ProjectManager Error: Could not load starting realm: invalid runtime Realm document shape.\n";
+            return nullptr;
+        }
+        realm.close();
+        return activate_loaded_config(config);
+    }
+
+    Project* ProjectManager::activate_loaded_config(const ProjectConfig& loaded_config) {
         if (pimpl->active_project) {
             pimpl->active_project->shutdown(); // Shutdown current project if any
         }

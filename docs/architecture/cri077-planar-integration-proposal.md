@@ -196,3 +196,34 @@ Editor selection/declared authored Realm and a subsequent runtime
 descriptor integration gate. Legacy JSON pointing to an old scene is
 metadata-readable but cannot be edited as YAML; choose the historical
 YAML descriptor for that project. No hardcoded fallback or conversion.
+
+CRI077p2a native selected Engine and full Editor regressions accepted
+(expected be83d48d, console head omitted). CRI077p2b migrates actual
+GameState startup to shared reader and selected-root metadata without
+converting authored YAML Realm data or changing native DLL resolution.
+Legacy ProjectManager callers remain on their existing JSON contract.
+
+## Deferred feature — Save Realm as Draft (owner request, 5 December 2026)
+
+Provide an Editor File > Save Realm as Draft action to export current
+authored Realm content as readable YAML. This is separate from saving
+project settings (.salixproj) and from generating runtime Realm data.
+Useful for student experimentation, Git diff/review, external editing
+and AI-assisted authoring. Current .salixproj and Realm content are
+already separate data models/files; current authored YAML and Cereal
+runtime .realm are not interchangeable. No final extension policy for
+.rlm/.realm/.relm is decided here.
+
+Recommended design for later review: export authored archetypes, not
+transient simulation objects; preserve stable Entity/Element IDs,
+hierarchy, ordering, visibility, camera selection, reflected property
+values, unknown authored properties where supported, relative asset
+references. Use deterministic, versioned YAML; validate a roundtrip
+before offering import. Save a distinct draft copy without replacing
+the original, silently changing the starting Realm or clearing its dirty
+state. Provide explicit import/preview/diff and apply after validation;
+reject invalid IDs, broken hierarchy and unsupported data rather than
+silently dropping edits. No automatic script execution or native module
+activation. Draft path, extension, version/history policy, merge
+semantics and final menu/API names remain undecided. Drafts are not
+compiled runtime exports. User asked to record, not implement now.
