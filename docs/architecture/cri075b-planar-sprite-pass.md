@@ -41,3 +41,16 @@ git pull --ff-only && git log -1 --oneline && salix set-test Engine && salix con
 Expected 1071 cases. Next: confirm inheritance policy and explicit
 pass selection/presentation, migrate callers deliberately. No Ghost
 Test or audit closure. Main and tags unchanged.
+
+## Native acceptance
+
+5 December 2026 ERIDU, HEAD test/origin/test 4c4368ea. Engine scope,
+CMake configure exit 0; IRenderer.test.cpp, PlanarSpritePass.test.cpp
+and OpenGLRenderer.test.cpp compiled and linked. 1071/1071 cases,
+5626/5626 assertions, zero failures, 7461 intentionally filtered,
+doctest SUCCESS. Seven new tests and 186 additional assertions.
+Native authored Realm scenarios passed on both backends in matched
+regions. MSB8028 persists. No fresh coverage measurement.
+Existing runtime/Editor dispatch unchanged. Inheritance and explicit
+pass selection remain decision gates. Proceed to independent Fit
+rounding/input foundation (CRI076a) before caller integration.
