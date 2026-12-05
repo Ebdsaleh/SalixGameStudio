@@ -15,6 +15,7 @@
 #include <Salix/rendering/IRenderer.h>
 #include <Salix/rendering/IRenderer3D.h>
 #include <Salix/rendering/IRenderTargetProvider.h>
+#include <Salix/rendering/PlanarSpritePass.h>
 #include <Salix/rendering/opengl/OpenGLRenderer.h>
 #include <Salix/ecs/Realm.h>
 #include <Salix/ecs/Entity.h>
@@ -90,7 +91,9 @@ namespace Salix {
         void apply_gizmo_matrix(const glm::mat4& matrix);
         std::optional<glm::mat4> get_world_matrix(const EntityArchetype& archetype);
         std::optional<glm::mat4> get_picking_box(const EntityArchetype& archetype, const ElementArchetype& collider, glm::vec3& half_extents);
+        bool planar_authoring_incomplete = false;
         void draw_scene(IRenderer3D* renderer);
+        void draw_planar_authoring_sprites(Realm& realm, IRenderer3D& renderer);
         void draw_test_cube(IRenderer3D* renderer);
         void draw_lock_button();
         void draw_gizmo_toolbar();
@@ -126,6 +129,7 @@ namespace Salix {
     void RealmDesignerPanel::initialize(EditorContext* context) {
 
         pimpl->context = context;
+        pimpl->planar_authoring_incomplete = false;
 
         if (!pimpl->context || !pimpl->context->init_context || !pimpl->context->init_context->renderer) {
             std::cerr << "RealmDesignerPanel Error: Renderer is not available, cannot create framebuffer!" << std::endl;
@@ -377,8 +381,16 @@ namespace Salix {
                 ImTextureID tex_id = renderer->get_framebuffer_texture_id(pimpl->framebuffer_id);
                 if (tex_id != 0) {
                     ImGui::Image(tex_id, pimpl->viewport_size, ImVec2(0, 1), ImVec2(1, 0));
+                    const auto image_min = ImGui::GetItemRectMin();
                     // This single call now handles everything.
                     pimpl->handle_input();
+                    if (pimpl->context->project_config.rendering_settings.intent == ProjectRenderingIntent::Planar2D &&
+                        pimpl->planar_authoring_incomplete) {
+                        // Overlay the notice rather than changing the image's input rectangle.
+                        ImGui::GetWindowDrawList()->AddText(
+                            ImVec2(image_min.x + 8, image_min.y + 8),
+                            IM_COL32(255, 210, 80, 255), "Planar content incomplete - check Realm Portal");
+                    }
                 }
             }
         }
@@ -770,6 +782,7 @@ namespace Salix {
 
 
     void RealmDesignerPanel::on_render() {
+        pimpl->planar_authoring_incomplete = false;
         if (!pimpl->is_visible || !pimpl->context || !pimpl->context->renderer || !pimpl->context->editor_camera || pimpl->framebuffer_id == 0) {
             return;
         }
@@ -813,6 +826,12 @@ namespace Salix {
         
 
         if (!active_realm) return;
+
+        if (context->project_config.rendering_settings.intent == ProjectRenderingIntent::Planar2D) {
+            // Explicit authoring representation, not a gameplay pass or fallback.
+            draw_planar_authoring_sprites(*active_realm, *renderer);
+            return;
+        }
 
         // --- STEP 1: COLLECT all visible sprites into a render queue ---
         std::vector<RenderJob> render_queue;
@@ -889,6 +908,68 @@ namespace Salix {
         }
     }
  
+
+    void RealmDesignerPanel::Pimpl::draw_planar_authoring_sprites(Realm& realm, IRenderer3D& renderer) {
+        const auto& settings = context->project_config.rendering_settings;
+        if (!settings.is_valid()) {
+            planar_authoring_incomplete = true;
+            return;
+        }
+        // The Designer intentionally edits a sprite subset with spatial
+        // overlays. Unsupported content remains editable, not silently
+        // accepted as a compatible gameplay Realm.
+        planar_authoring_incomplete = !realm_has_only_planar_renderables(realm);
+        struct Job {
+            ITexture* texture;
+            glm::mat4 model;
+            Color color;
+            int layer;
+        };
+        std::vector<Job> jobs;
+        for (auto* entity : realm.get_entities()) {
+            if (!entity || entity->is_purged() || !entity->is_visible()) continue;
+            auto* transform = entity->get_transform();
+            for (auto* element : entity->get_elements_by_type_name("Sprite2D")) {
+                auto* sprite = dynamic_cast<Sprite2D*>(element);
+                if (!sprite || !sprite->is_visible()) continue;
+                if (typeid(*sprite) != typeid(Sprite2D) || !transform || sprite->get_owner() != entity) {
+                    planar_authoring_incomplete = true;
+                    continue;
+                }
+                const auto resolved = resolve_planar_sprite(*sprite, *transform, settings.pixels_per_unit);
+                if (!resolved) {
+                    planar_authoring_incomplete = true;
+                    continue;
+                }
+                const auto& r = *resolved;
+                // Adapt a centered resolved XY quad to the existing
+                // spatial authoring camera. Reflect about its center for
+                // UV flips; never reapply the pivot after reflection.
+                // Preserve the owner's world Z for editing overlays only.
+                const double sx = (r.flip == SpriteFlip::Horizontal || r.flip == SpriteFlip::Both) ? -1.0 : 1.0;
+                const double sy = (r.flip == SpriteFlip::Vertical || r.flip == SpriteFlip::Both) ? -1.0 : 1.0;
+                glm::mat4 model(1.0f);
+                model[0] = glm::vec4(glm::vec2(r.unit_to_world[0] * sx), 0, 0);
+                model[1] = glm::vec4(glm::vec2(r.unit_to_world[1] * sy), 0, 0);
+                model[3] = glm::vec4(glm::vec2(r.world_center), transform->get_model_matrix()[3].z, 1);
+                const auto clamp = [](float value) { return (std::clamp)(value, 0.0f, 1.0f); };
+                jobs.push_back({sprite->get_texture(), model,
+                    Color{clamp(r.tint.r), clamp(r.tint.g), clamp(r.tint.b), clamp(r.tint.a)},
+                    sprite->get_sorting_layer()});
+            }
+        }
+        std::stable_sort(jobs.begin(), jobs.end(), [](const Job& a, const Job& b) {
+            return a.layer < b.layer;
+        });
+        for (const auto& job : jobs)
+            renderer.draw_sprite(job.texture, job.model, job.color);
+    }
+
+#ifdef SALIX_TESTS_ENABLED
+    bool RealmDesignerPanel::has_incomplete_planar_content_for_testing() const {
+        return pimpl->planar_authoring_incomplete;
+    }
+#endif
 
     void RealmDesignerPanel::on_event(IEvent& event) {
         if (!pimpl->context || !pimpl->context->init_context) return;

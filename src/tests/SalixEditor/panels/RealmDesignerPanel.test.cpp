@@ -1354,3 +1354,128 @@ TEST_SUITE("CRI071g") {
         CHECK(v.f.c.renderer.ends == 1);
     }
 }
+
+
+#include <Salix/ecs/RenderableElement.h>
+namespace {
+    struct Cri077d2Unsupported final : Salix::RenderableElement {
+        const char* get_class_name() const override {return "OtherRenderable";}
+        void on_load(const Salix::InitContext&) override {}
+        void render(Salix::IRenderer*) override {}
+    };
+}
+TEST_SUITE("CRI077d2") {
+    TEST_CASE("Planar Designer uses descriptor density and top-left pivot with centered UV reflection") {
+        DesignerSprites v;
+        auto& ctx=v.viewport.f.c.ctx;
+        auto& renderer=v.viewport.f.c.renderer;
+        auto& settings=ctx.project_config.rendering_settings;
+        settings.intent=Salix::ProjectRenderingIntent::Planar2D;
+        settings.pixels_per_unit=20;
+        renderer.ppu=100;
+        auto* s=v.sprite(21,"a.png");
+        auto* t=s->get_owner()->get_transform();
+        t->set_position(3,4,5);
+        t->set_scale(2,3,1);
+        s->use_entity_rotation=false;
+        s->pivot=Salix::Vector2(0,0);
+        s->offset=Salix::Vector2(1,-1);
+        s->color=Salix::Color(.2f,.3f,.4f,.5f);
+        const auto projection=v.viewport.camera.get_projection_matrix();
+        v.render();
+        REQUIRE(v.draws().size()==1);
+        const auto m=v.draws()[0].matrix;
+        CHECK(m[0][0]==doctest::Approx(8));
+        CHECK(m[1][1]==doctest::Approx(6));
+        CHECK(m[3][0]==doctest::Approx(9));
+        CHECK(m[3][1]==doctest::Approx(-2));
+        CHECK(m[3][2]==doctest::Approx(5));
+        CHECK(v.draws()[0].color==s->color);
+        v.draws().clear();
+        s->flip_h=true;s->flip_v=true;
+        v.render();
+        REQUIRE(v.draws().size()==1);
+        const auto& flipped=v.draws()[0].matrix;
+        CHECK(flipped[0]==-m[0]);
+        CHECK(flipped[1]==-m[1]);
+        CHECK(flipped[3]==m[3]);
+        CHECK(renderer.ppu==100);
+        CHECK(renderer.planar_sprite_calls==0);
+        CHECK(renderer.camera==&v.viewport.camera);
+        CHECK(v.viewport.camera.get_projection_matrix()==projection);
+        CHECK_FALSE(v.viewport.f.panel.has_incomplete_planar_content_for_testing());
+    }
+
+    TEST_CASE("Planar Designer retains authored hierarchy scale and stable sprite order") {
+        DesignerSprites v;
+        auto& ctx=v.viewport.f.c.ctx;
+        ctx.project_config.rendering_settings.intent=Salix::ProjectRenderingIntent::Planar2D;
+        ctx.project_config.rendering_settings.pixels_per_unit=40;
+        auto* parent=ctx.preview_realm->create_entity(EditorCri::id(11),"Parent");
+        auto* a=v.sprite(21,"a.png");
+        auto* b=v.sprite(22,"b.png");
+        auto* c=v.sprite(23,"c.png");
+        a->get_owner()->set_parent(parent);
+        parent->get_transform()->set_scale(-2,3,1);
+        a->get_owner()->get_transform()->set_scale(2,2,1);
+        a->use_entity_rotation=false;
+        a->sorting_layer=3;b->sorting_layer=-1;c->sorting_layer=3;
+        v.render();
+        REQUIRE(v.draws().size()==3);
+        CHECK(v.draws()[0].texture==b->get_texture());
+        CHECK(v.draws()[1].texture==a->get_texture());
+        CHECK(v.draws()[2].texture==c->get_texture());
+        CHECK(v.draws()[1].matrix[0][0]==doctest::Approx(-8));
+        CHECK(v.draws()[1].matrix[1][1]==doctest::Approx(6));
+        CHECK_FALSE(v.viewport.f.panel.has_incomplete_planar_content_for_testing());
+    }
+
+    TEST_CASE("Planar Designer reports invalid content and retains editable valid sprites") {
+        DesignerSprites v;
+        auto& ctx=v.viewport.f.c.ctx;
+        auto& settings=ctx.project_config.rendering_settings;
+        settings.intent=Salix::ProjectRenderingIntent::Planar2D;
+        auto* good=v.sprite(21,"good.png");
+        auto* bad=v.sprite(22,"bad.png");
+        bad->pivot=Salix::Vector2(-1,0);
+        auto* unsupported=ctx.preview_realm->create_entity("Other")->add_element<Cri077d2Unsupported>();
+        REQUIRE(unsupported);
+        v.render();
+        REQUIRE(v.draws().size()==1);
+        CHECK(v.draws()[0].texture==good->get_texture());
+        CHECK(v.viewport.f.panel.has_incomplete_planar_content_for_testing());
+        bad->pivot=Salix::Vector2(.5f,.5f);
+        unsupported->set_visibility(false);
+        v.draws().clear();
+        v.render();
+        CHECK(v.draws().size()==2);
+        CHECK_FALSE(v.viewport.f.panel.has_incomplete_planar_content_for_testing());
+        settings.pixels_per_unit=0;
+        v.draws().clear();
+        v.render();
+        CHECK(v.draws().empty());
+        CHECK(v.viewport.f.panel.has_incomplete_planar_content_for_testing());
+        CHECK(v.viewport.f.c.renderer.ppu==100);
+    }
+
+    TEST_CASE("Legacy and Spatial Designer keep their existing renderer-density geometry") {
+        DesignerSprites v;
+        auto& settings=v.viewport.f.c.ctx.project_config.rendering_settings;
+        settings.intent=Salix::ProjectRenderingIntent::Legacy;
+        SUBCASE("Legacy") {settings.intent=Salix::ProjectRenderingIntent::Legacy;}
+        SUBCASE("Spatial") {settings.intent=Salix::ProjectRenderingIntent::Spatial;}
+        settings.pixels_per_unit=20;
+        auto* s=v.sprite(21,"a.png");
+        s->get_owner()->get_transform()->set_scale(2,3,1);
+        s->use_entity_rotation=false;
+        s->pivot=Salix::Vector2(0,0);
+        v.render();
+        REQUIRE(v.draws().size()==1);
+        const auto& m=v.draws()[0].matrix;
+        CHECK(m[0][0]==doctest::Approx(.8));
+        CHECK(m[1][1]==doctest::Approx(.4));
+        CHECK(m[3][0]==doctest::Approx(.4));
+        CHECK(m[3][1]==doctest::Approx(.2));
+        CHECK_FALSE(v.viewport.f.panel.has_incomplete_planar_content_for_testing());
+    }
+}

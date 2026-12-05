@@ -51,3 +51,13 @@ Add a separate Planar2D EditorState integration case proving rejection
 without disrupting Designer/GUI, without deleting prior assertions
 or bypassing native checks. No production changes in CRI077d1a.
 Expected 1167 full Editor cases; native rerun pending. No new coverage.
+
+## Native acceptance of CRI077d1 / CRI077d1a
+
+5 December 2026 ERIDU Windows x64 Debug, fbbb2d0a. Incremental
+CMake configure/generate and Editor test build passed; full suite
+1167/1167 cases, 6465/6465 assertions, zero failures or skipped.
+All prior eleven assertion failures resolved with fixture-only changes.
+Separate configure output supplied is from the earlier 18:17 run;
+this rerun's configure success is in the build transcript itself.
+No fresh coverage. Proceed to Designer authoring representation.
