@@ -22,6 +22,8 @@
 #include <Editor/reflection/ui/TypeDrawer.h>
 #include <Salix/reflection/ui/TypeDrawerLive.h>
 #include <Salix/ecs/Camera.h>
+#include <Salix/ecs/CameraPresets.h>
+#include <Salix/reflection/EnumRegistry.h>
 #include <Salix/ecs/Realm.h>
 #include <Salix/ecs/Sprite2D.h>
 #include <Salix/ecs/Element.h>
@@ -49,6 +51,7 @@ namespace Salix {
         void handle_box_collider_resize_button(ElementArchetype* box_collider_archetype, const ElementArchetype* source_renderable);
         std::pair<int, int> texture_dimensions(const ElementArchetype& source) const;
         void handle_camera_activation(const ElementArchetype& archetype, const PropertyHandle& handle);
+        bool apply_camera_preset(SimpleGuid owner, SimpleGuid camera, CameraPreset preset);
         void queue_visibility(SimpleGuid owner, bool visible);
         void queue_collider_resize(SimpleGuid owner, SimpleGuid collider, SimpleGuid source);
     };
@@ -219,6 +222,63 @@ namespace Salix {
 
 
 
+    bool ScryingMirrorPanel::Pimpl::apply_camera_preset(SimpleGuid owner_id, SimpleGuid camera_id, CameraPreset preset) {
+        const auto settings = get_camera_preset(preset);
+        if (!settings || !context || context->data_mode != EditorDataMode::Yaml ||
+            !context->editor_realm_manager || !context->event_manager) return false;
+        auto* owner = context->editor_realm_manager->get_archetype(owner_id);
+        if (!owner) return false;
+        auto* camera = owner->get_element_by_id(camera_id);
+        auto* transform = owner->get_element_by_id(owner->get_primary_transform_id());
+        if (!camera || camera->type_name != "Camera" || !transform ||
+            transform->type_name != "Transform" ||
+            !camera->data.IsMap() || !transform->data.IsMap()) return false;
+
+        // Use the reflected properties, even if an older authored map omitted
+        // them. Resolve and validate both handles before changing either node.
+        const auto make_handle = [](ElementArchetype& element, const char* name,
+                                     PropertyType type) -> std::unique_ptr<PropertyHandleYaml> {
+            const auto* info = ByteMirror::get_type_info_by_name(element.type_name);
+            if (!info) return nullptr;
+            for (const auto& property : ByteMirror::get_all_properties_for_type(info)) {
+                if (property.name == name && property.type == type &&
+                    !property.is_read_only && property.set_data) {
+                    return std::make_unique<PropertyHandleYaml>(property, &element.data);
+                }
+            }
+            return nullptr;
+        };
+        auto projection = make_handle(*camera, "projection_mode", PropertyType::EnumClass);
+        auto rotation = make_handle(*transform, "rotation", PropertyType::Vector3);
+        if (!projection || !rotation) return false;
+        const auto* enum_type = projection->get_contained_type_info();
+        if (!enum_type || !enum_type->type_index.has_value() ||
+            *enum_type->type_index != std::type_index(typeid(ProjectionMode))) return false;
+        const auto* values = EnumRegistry::get_enum_data_as_ptr(*enum_type->type_index);
+        const int mode = static_cast<int>(settings->projection);
+        if (!values || values->get_name(mode) == "Unknown") return false;
+
+        const PropertyValue mode_value = mode;
+        const PropertyValue rotation_value = Vector3(settings->local_rotation);
+        // Like normal inspector widgets, write the authored values first.
+        // WorldTree deliberately preserves the enum name rather than writing
+        // the integer event payload over it. RealmDesigner consumes the event
+        // to update the matching live Element through ByteMirror.
+        projection->set_value(mode_value);
+        rotation->set_value(rotation_value);
+        context->event_manager->dispatch(std::make_unique<PropertyValueChangedEvent>(
+            owner_id, camera_id, "Camera", "projection_mode", mode_value));
+        context->event_manager->dispatch(std::make_unique<PropertyValueChangedEvent>(
+            owner_id, transform->id, "Transform", "rotation", rotation_value));
+        return true;
+    }
+
+#ifdef SALIX_TESTS_ENABLED
+    bool ScryingMirrorPanel::apply_camera_preset_for_testing(SimpleGuid owner, SimpleGuid camera, CameraPreset preset) {
+        return pimpl->apply_camera_preset(owner, camera, preset);
+    }
+#endif
+
     void ScryingMirrorPanel::Pimpl::queue_collider_resize(SimpleGuid owner, SimpleGuid collider, SimpleGuid source) {
         if (!context || !context->editor_realm_manager) return;
         std::weak_ptr<int> lifetime = callback_lifetime;
@@ -315,6 +375,31 @@ namespace Salix {
                         continue;
                     }
                     if (ImGui::CollapsingHeader(StringUtils::convert_from_pascal_case(type_info->name).c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
+                        if (element_archetype->type_name == "Camera") {
+                            // One-shot choices: no persistent preset identity and
+                            // no automatic reapplication after manual editing.
+                            if (ImGui::BeginCombo("Camera preset", "Apply preset...")) {
+                                const struct { const char* name; CameraPreset preset; } choices[] = {
+                                    {"Perspective", CameraPreset::Perspective},
+                                    {"Orthographic", CameraPreset::Orthographic},
+                                    {"Isometric", CameraPreset::Isometric},
+                                    {"Dimetric (2:1)", CameraPreset::Dimetric2To1},
+                                    {"Top-down", CameraPreset::TopDown},
+                                    {"Side-scrolling", CameraPreset::SideScrolling},
+                                    {"First-person", CameraPreset::FirstPerson},
+                                    {"Third-person", CameraPreset::ThirdPerson},
+                                    {"Custom (keep current)", CameraPreset::Custom}
+                                };
+                                for (const auto& choice : choices) {
+                                    if (ImGui::Selectable(choice.name)) {
+                                        pimpl->apply_camera_preset(selected_archetype->id,
+                                            element_archetype->id, choice.preset);
+                                    }
+                                }
+                                ImGui::EndCombo();
+                            }
+                            ImGui::TextWrapped("Sets projection and Entity local rotation only. Position and zoom stay editable.");
+                        }
                         auto handles = PropertyHandleFactory::create_handles_for_element_archetype(element_archetype);
                         
                         // Sort the handles based on the display_order of their underlying property

@@ -623,3 +623,138 @@ TEST_SUITE("EditorCRI025_ScryingMirrorPanel") {
         CHECK(size.y==doctest::Approx(.4));
     }
 }
+
+#include <Salix/ecs/CameraPresets.h>
+#include <Salix/reflection/EnumRegistry.h>
+#include <Salix/serialization/YamlConverters.h>
+#include <Editor/panels/WorldTreePanel.h>
+#include <Editor/panels/RealmDesignerPanel.h>
+#include <Editor/management/RealmLoader.h>
+
+namespace {
+using namespace EditorCri;
+struct PresetInspectorFixture {
+    MirrorFixture f;
+    WorldTreePanel tree;
+    RealmDesignerPanel designer;
+    PresetInspectorFixture() {
+        EnumRegistry::register_all_enums();
+        f.c.ctx.editor_realm_manager->load_realm_from_file(f.file.write(
+            "Entities: [{name: Rig, id: 11, elements: {"
+            "Transform: {id: 12, allows_duplication: false, position: {x: 3, y: 5, z: 7}, rotation: {x: 0, y: 0, z: 0}, scale: {x: 1, y: 1, z: 1}}, "
+            "Camera: {id: 21, projection_mode: Perspective, orthographic_size: 24, active: true}}}]"));
+        tree.initialize(&f.c.ctx);
+        designer.initialize(&f.c.ctx);
+        REQUIRE(f.c.ctx.preview_realm);
+        auto* live = f.c.ctx.preview_realm->create_entity(id(11), "Rig");
+        REQUIRE(live);
+        live->get_transform()->set_id(id(12));
+        live->get_transform()->set_position(3,5,7);
+        auto* c = live->add_element<Camera>();
+        REQUIRE(c);
+        c->set_id(id(21));
+        c->set_orthographic_size(24);
+        f.c.ctx.preview_realm->set_active_camera_entity(id(11));
+        f.c.events.process_queue();
+        f.select_element(21,11);
+    }
+    EntityArchetype* owner() { return f.c.ctx.editor_realm_manager->get_archetype(id(11)); }
+    ElementArchetype* authored_camera() { return owner()->get_element_by_id(id(21)); }
+    ElementArchetype* authored_transform() { return owner()->get_element_by_id(id(12)); }
+    Entity* live() { return f.c.ctx.preview_realm->get_entity_by_id(id(11)); }
+    bool apply(CameraPreset preset) { return f.panel.apply_camera_preset_for_testing(id(11),id(21),preset); }
+};
+}
+TEST_SUITE("EditorCRI074p_ScryingMirrorPanel") {
+    using namespace EditorCri;
+    TEST_CASE("preset updates named YAML enum and rotation then preview and dirty state") {
+        PresetInspectorFixture x;
+        CHECK_FALSE(x.f.c.ctx.editor_realm_manager->is_dirty());
+        REQUIRE(x.apply(CameraPreset::Isometric));
+        CHECK(x.authored_camera()->data["projection_mode"].as<std::string>() == "Orthographic");
+        auto r = x.authored_transform()->data["rotation"].as<Vector3>();
+        CHECK(r.x == doctest::Approx(-35.2643897f));
+        CHECK(r.y == doctest::Approx(45));
+        CHECK(r.z == 0);
+        CHECK(x.live()->get_element<Camera>()->get_projection_mode() == ProjectionMode::Perspective);
+        x.f.c.events.process_queue();
+        auto* c = x.live()->get_element<Camera>();
+        CHECK(c->get_projection_mode() == ProjectionMode::Orthographic);
+        CHECK(x.live()->get_transform()->get_rotation() == r);
+        CHECK(x.live()->get_transform()->get_position() == Vector3(3,5,7));
+        CHECK(c->get_orthographic_size() == doctest::Approx(24));
+        CHECK(c->get_is_active());
+        CHECK(x.authored_camera()->data["orthographic_size"].as<float>() == 24);
+        CHECK(x.f.c.ctx.editor_realm_manager->is_dirty());
+        CHECK(x.authored_camera()->state == ArchetypeState::Modified);
+        CHECK(x.authored_transform()->state == ArchetypeState::Modified);
+    }
+
+    TEST_CASE("returning to initial preset restores clean snapshot") {
+        PresetInspectorFixture x;
+        REQUIRE(x.apply(CameraPreset::Dimetric2To1));
+        x.f.c.events.process_queue();
+        REQUIRE(x.apply(CameraPreset::Perspective));
+        x.f.c.events.process_queue();
+        CHECK_FALSE(x.f.c.ctx.editor_realm_manager->is_dirty());
+        CHECK(x.owner()->state == ArchetypeState::UnModified);
+        CHECK(x.live()->get_transform()->get_rotation() == Vector3(0,0,0));
+    }
+
+    TEST_CASE("custom invalid and wrong selection leave authored and preview state intact") {
+        PresetInspectorFixture x;
+        CHECK_FALSE(x.apply(CameraPreset::Custom));
+        CHECK_FALSE(x.apply(static_cast<CameraPreset>(99)));
+        CHECK_FALSE(x.f.panel.apply_camera_preset_for_testing(id(99),id(21),CameraPreset::Isometric));
+        CHECK_FALSE(x.f.panel.apply_camera_preset_for_testing(id(11),id(12),CameraPreset::Isometric));
+        CHECK(x.f.c.events.is_queue_empty());
+        CHECK_FALSE(x.f.c.ctx.editor_realm_manager->is_dirty());
+        CHECK(x.live()->get_element<Camera>()->get_projection_mode() == ProjectionMode::Perspective);
+    }
+
+    TEST_CASE("missing transform or live inspector mode rejects preset without partial edits") {
+        PresetInspectorFixture x;
+        x.f.c.ctx.data_mode = EditorDataMode::Live;
+        CHECK_FALSE(x.apply(CameraPreset::Isometric));
+        x.f.c.ctx.data_mode = EditorDataMode::Yaml;
+        x.authored_transform()->type_name = "Other";
+        CHECK_FALSE(x.apply(CameraPreset::Isometric));
+        CHECK(x.authored_camera()->data["projection_mode"].as<std::string>() == "Perspective");
+        CHECK(x.f.c.events.is_queue_empty());
+    }
+
+    TEST_CASE("preset authored fields survive YAML export and real RealmLoader reload") {
+        PresetInspectorFixture x;
+        REQUIRE(x.apply(CameraPreset::Dimetric2To1));
+        x.f.c.events.process_queue();
+        YAML::Node out;
+        YAML::Node entity;
+        entity["id"] = 11;
+        entity["name"] = "Rig";
+        for (auto& elem : x.owner()->elements) {
+            YAML::Node data = YAML::Clone(elem.data);
+            data["id"] = elem.id.get_value();
+            entity["elements"][elem.type_name] = data;
+        }
+        out["Entities"].push_back(entity);
+        TempRealm saved;
+        auto loaded = load_archetypes_from_file(saved.write(YAML::Dump(out)));
+        REQUIRE(loaded.size() == 1);
+        auto* c = loaded[0].get_element_by_id(id(21));
+        auto* t = loaded[0].get_element_by_id(id(12));
+        REQUIRE(c);
+        REQUIRE(t);
+        CHECK(c->data["projection_mode"].as<std::string>() == "Orthographic");
+        CHECK(t->data["rotation"].as<Vector3>() == Vector3(-30,45,0));
+        CHECK(c->data["orthographic_size"].as<float>() == 24);
+    }
+
+    TEST_CASE("camera selector renders without automatically applying any preset") {
+        GuiFrame gui;
+        PresetInspectorFixture x;
+        CHECK(gui.draw([&]{x.f.panel.content();}) > 0);
+        CHECK(gui.draw([&]{x.f.panel.content();}) > 0);
+        CHECK(x.f.c.events.is_queue_empty());
+        CHECK_FALSE(x.f.c.ctx.editor_realm_manager->is_dirty());
+    }
+}

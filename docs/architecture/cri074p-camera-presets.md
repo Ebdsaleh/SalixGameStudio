@@ -44,3 +44,13 @@ measurement. Existing renderer ABI untouched; main/tag unchanged.
 After native acceptance, add the Editor preset selector as a bounded
 follow-up and return to CRI074a validated planar view resolution.
 SGS-ARCH-003 remains in remediation; unrelated findings queued.
+
+## Native acceptance
+
+ERIDU console and configure logs, 5 December 2026: fast-forward
+a77ff673..531c3c2a (HEAD test, origin/test), Engine scope, CMake
+configure exit 0, CameraPresets.test.cpp compiled, Debug test executable
+linked. Combined focused regression 850/850 cases, 3763/3763 assertions,
+zero failures, 7640 intentionally filtered, doctest SUCCESS. Eight new
+cases and 98 assertions over CRI073g. MSB8028 persists. No fresh coverage
+measurement. Proceed to Scrying Mirror integration.

@@ -12,6 +12,7 @@
 namespace Salix {
 
     class PropertyHandle;
+    enum class CameraPreset;
     struct TypeInfo;
     class EDITOR_API ScryingMirrorPanel : public LockablePanel {
     
@@ -26,6 +27,7 @@ namespace Salix {
 #ifdef SALIX_TESTS_ENABLED
         SimpleGuid get_selected_entity_id_for_testing() const;
         void queue_visibility_for_testing(SimpleGuid owner, bool visible);
+        bool apply_camera_preset_for_testing(SimpleGuid owner, SimpleGuid camera, CameraPreset preset);
         void queue_collider_resize_for_testing(SimpleGuid owner, SimpleGuid collider, SimpleGuid source);
         SimpleGuid get_selected_element_id_for_testing() const;
         void select_media_for_testing(PropertyHandle& handle, ElementArchetype* element, const TypeInfo* type);
