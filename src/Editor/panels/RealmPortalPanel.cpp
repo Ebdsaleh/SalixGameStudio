@@ -32,6 +32,8 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <iostream>
 #include <memory>
+#include <cmath>
+#include <limits>
 #include <thread>
 #include <SDL.h>
 
@@ -167,30 +169,38 @@ namespace Salix {
                 ImGui::BeginDisabled(); // Disable all interactive widgets below this point
             }
 
-            ImVec2 new_size = ImGui::GetContentRegionAvail();
-            if (new_size.x > 0 && new_size.y > 0 &&
-                ((int)new_size.x != (int)pimpl->viewport_size.x ||
-                (int)new_size.y != (int)pimpl->viewport_size.y)) {
+            const ImVec2 available = ImGui::GetContentRegionAvail();
+            const double max_dimension = (std::numeric_limits<int>::max)();
+            bool viewport_available = std::isfinite(available.x) && std::isfinite(available.y) &&
+                available.x >= 1 && available.y >= 1 &&
+                available.x <= max_dimension && available.y <= max_dimension;
+            if (viewport_available) {
+                const int width = static_cast<int>(available.x);
+                const int height = static_cast<int>(available.y);
+                if (pimpl->framebuffer_id == 0 || width != pimpl->viewport_size.x ||
+                    height != pimpl->viewport_size.y) {
+                    const auto replacement = renderer->create_framebuffer(width, height);
+                    if (replacement == 0) {
+                        viewport_available = false;
+                    } else {
+                        if (pimpl->framebuffer_id != 0 && pimpl->framebuffer_id != replacement)
+                            renderer->delete_framebuffer(pimpl->framebuffer_id);
+                        pimpl->framebuffer_id = replacement;
+                        pimpl->viewport_size = ImVec2(static_cast<float>(width), static_cast<float>(height));
+                        pimpl->planar_frame_ready = false;
 
-                if (pimpl->framebuffer_id != 0)
-                    renderer->delete_framebuffer(pimpl->framebuffer_id);
-
-                pimpl->framebuffer_id = renderer->create_framebuffer(
-                    (int)new_size.x, (int)new_size.y);
-                pimpl->viewport_size = new_size;
-                pimpl->planar_frame_ready = false;
-
-                // A planar Camera's logical canvas is descriptor-owned, not panel-owned.
-                if (pimpl->context && pimpl->context->main_camera &&
-                    pimpl->context->project_config.rendering_settings.intent != ProjectRenderingIntent::Planar2D) {
-                    pimpl->context->main_camera->set_viewport_size(
-                    (int)new_size.x, (int)new_size.y
-                    );
+                        // A planar Camera's logical canvas is descriptor-owned, not panel-owned.
+                        if (pimpl->context->main_camera &&
+                            pimpl->context->project_config.rendering_settings.intent != ProjectRenderingIntent::Planar2D)
+                            pimpl->context->main_camera->set_viewport_size(width, height);
+                    }
                 }
             }
 
             const bool planar = pimpl->context->project_config.rendering_settings.intent == ProjectRenderingIntent::Planar2D;
-            if (planar && !pimpl->planar_frame_ready) {
+            if (!viewport_available) {
+                ImGui::TextUnformatted("Portal viewport unavailable");
+            } else if (planar && !pimpl->planar_frame_ready) {
                 ImGui::TextUnformatted("Planar preview unavailable");
             } else if (pimpl->framebuffer_id != 0) {
                 ImTextureID tex_id = renderer->get_framebuffer_texture_id(pimpl->framebuffer_id);

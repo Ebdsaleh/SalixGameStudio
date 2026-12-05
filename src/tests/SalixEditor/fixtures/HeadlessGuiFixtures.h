@@ -139,7 +139,8 @@ namespace EditorCri {
         void draw_line(const glm::vec3& a,const glm::vec3& b,const Color& color) override { ++lines; line_draws.push_back({a,b,color}); }
         ICamera* camera=nullptr;
         uint32_t create_framebuffer(int w,int h) override { ++creates;width=w;height=h;return result; }
-        void delete_framebuffer(uint32_t) override { ++deletes; }
+        std::vector<uint32_t> deleted_framebuffers;
+        void delete_framebuffer(uint32_t id) override { ++deletes; deleted_framebuffers.push_back(id); }
         ImTextureID get_framebuffer_texture_id(uint32_t) override { return framebuffer_texture; }
         void begin_render_pass(uint32_t id) override { ++begins;last_id=id; }
         void end_render_pass() override { ++ends; }

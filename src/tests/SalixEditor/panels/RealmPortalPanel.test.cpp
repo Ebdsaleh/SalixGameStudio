@@ -100,7 +100,7 @@ TEST_SUITE("EditorCRI006_RealmPortalPanel") {
     }
 
     TEST_CASE("CRI006 RealmPortalPanel: viewport update recreates framebuffer for new size") {
-        GuiFrame g; PortalFixture f; for(int i=0;i<2;++i)g.frame([&]{ImGui::SetNextWindowSize(ImVec2(500,400),ImGuiCond_Always); f.panel.on_gui_update();}); CHECK(f.c.renderer.deletes>=1); CHECK(f.c.renderer.creates>=2); CHECK(f.panel.get_viewport_size().x<1280); CHECK(f.panel.get_viewport_size().y<720);
+        GuiFrame g; PortalFixture f; f.c.renderer.result=74; for(int i=0;i<2;++i)g.frame([&]{ImGui::SetNextWindowSize(ImVec2(500,400),ImGuiCond_Always); f.panel.on_gui_update();}); CHECK(f.c.renderer.deletes>=1); CHECK(f.c.renderer.creates>=2); CHECK(f.panel.get_viewport_size().x<1280); CHECK(f.panel.get_viewport_size().y<720);
     }
 
     TEST_CASE("CRI006 RealmPortalPanel: viewport resize updates selected camera projection") {
@@ -963,5 +963,96 @@ TEST_SUITE("CRI077d5c") {
         renderer.set_active_camera(nullptr);
         renderer.delete_framebuffer(portal.get_framebuffer_id());
         renderer.delete_framebuffer(designer.get_framebuffer_id());
+    }
+}
+
+
+TEST_SUITE("CRI077d5d") {
+    TEST_CASE("Portal preserves old target and gameplay projection on failed resize and retries") {
+        using namespace EditorCri;
+        GuiFrame gui;PortalFixture f;
+        auto& r=f.c.renderer;
+        auto* camera=f.add_camera(11);REQUIRE(camera);
+        f.select(11);f.c.ctx.main_camera=camera;
+        camera->set_viewport_size(100,100);
+        r.result=74;r.framebuffer_texture=ImTextureID(77);
+        const auto frame=[&](int width,int height){gui.frame([&]{
+            ImGui::SetNextWindowPos(ImVec2(20,20),ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2(float(width),float(height)),ImGuiCond_Always);
+            f.panel.on_gui_update();
+        });};
+        const auto image_drawn=[]{
+            auto* data=ImGui::GetDrawData();
+            if (!data) return false;
+            for(int i=0;i<data->CmdListsCount;++i)
+                for(const auto& cmd:data->CmdLists[i]->CmdBuffer)
+                    if(cmd.GetTexID()==ImTextureID(77))return true;
+            return false;
+        };
+        frame(600,400);frame(600,400);
+        REQUIRE(f.panel.get_framebuffer_id()==74);
+        REQUIRE(image_drawn());
+        const auto size=f.panel.get_viewport_size();
+        const auto projection=camera->get_projection_matrix();
+        const auto creates=r.creates;
+        const auto deletes=r.deletes;
+        r.result=0;
+        frame(800,300);
+        CHECK(r.creates==creates+1);
+        CHECK(r.deletes==deletes);
+        CHECK(f.panel.get_framebuffer_id()==74);
+        CHECK(f.panel.get_viewport_size().x==size.x);
+        CHECK(f.panel.get_viewport_size().y==size.y);
+        CHECK(camera->get_projection_matrix()==projection);
+        CHECK_FALSE(image_drawn());
+        CHECK(gui.current->StyleVarStack.Size==0);
+        frame(800,300);
+        CHECK(r.creates==creates+2);
+        CHECK(r.deletes==deletes);
+        r.result=75;
+        frame(800,300);
+        CHECK(r.creates==creates+3);
+        CHECK(r.deletes==deletes+1);
+        REQUIRE_FALSE(r.deleted_framebuffers.empty());
+        CHECK(r.deleted_framebuffers.back()==74);
+        CHECK(f.panel.get_framebuffer_id()==75);
+        CHECK(image_drawn());
+        CHECK(f.panel.get_viewport_size().x==r.width);
+        CHECK(f.panel.get_viewport_size().y==r.height);
+        CHECK(camera->get_projection_matrix()!=projection);
+        frame(800,300);
+        CHECK(r.creates==creates+3);
+    }
+
+    TEST_CASE("Planar Portal retries initial allocation without changing gameplay projection") {
+        using namespace EditorCri;
+        GuiFrame gui;PanelContext c;Realm realm;
+        c.ctx.active_realm=&realm;
+        c.ctx.project_config.rendering_settings.intent=ProjectRenderingIntent::Planar2D;
+        auto* camera=realm.create_entity(id(11),"Camera")->add_element<Camera>();
+        REQUIRE(camera);
+        c.ctx.main_camera=camera;
+        camera->set_viewport_size(100,100);
+        const auto projection=camera->get_projection_matrix();
+        c.renderer.result=0;
+        RealmPortalPanel panel;panel.initialize(&c.ctx);
+        REQUIRE(panel.get_framebuffer_id()==0);
+        const auto frame=[&]{gui.frame([&]{
+            ImGui::SetNextWindowPos(ImVec2(20,20),ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2(600,400),ImGuiCond_Always);
+            panel.on_gui_update();
+        });};
+        frame();
+        CHECK(panel.get_framebuffer_id()==0);
+        CHECK(c.renderer.creates==2);
+        CHECK(c.renderer.deletes==0);
+        CHECK(camera->get_projection_matrix()==projection);
+        c.renderer.result=74;
+        frame();
+        CHECK(panel.get_framebuffer_id()==74);
+        CHECK(c.renderer.creates==3);
+        CHECK(c.renderer.deletes==0);
+        CHECK(camera->get_projection_matrix()==projection);
+        CHECK_FALSE(panel.has_planar_frame_for_testing());
     }
 }

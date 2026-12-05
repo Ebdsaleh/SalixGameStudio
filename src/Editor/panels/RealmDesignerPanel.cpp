@@ -1,5 +1,7 @@
 #include <utility>
 #include <algorithm>
+#include <cmath>
+#include <limits>
 // Editor/panels/RealmDesignerPanel.cpp
 #include <Salix/serialization/YamlConverters.h>
 #include <Editor/panels/RealmDesignerPanel.h>
@@ -113,7 +115,7 @@ namespace Salix {
         void draw_test_cube(IRenderer3D* renderer);
         void draw_lock_button();
         void draw_gizmo_toolbar();
-        void update_viewport(IRenderTargetProvider* renderer);
+        bool update_viewport(IRenderTargetProvider* renderer);
         // void handle_gizmos_for_live_entity(EditorCamera* camera, Entity* selected_entity);
         void handle_input();
         void handle_mouse_picking(const ImVec2& viewport_min, const ImVec2& viewport_max);
@@ -391,7 +393,11 @@ namespace Salix {
             
 
             pimpl->update_camera_and_buttons();
-            pimpl->update_viewport(renderer);
+            if (!pimpl->update_viewport(renderer)) {
+                pimpl->context->editor_camera->set_mouse_inside_scene(false);
+                ImGui::TextUnformatted("Designer viewport unavailable");
+                return;
+            }
 
             if (pimpl->framebuffer_id != 0) {
                 ImTextureID tex_id = renderer->get_framebuffer_texture_id(pimpl->framebuffer_id);
@@ -447,17 +453,28 @@ namespace Salix {
     }
 
 
-    void RealmDesignerPanel::Pimpl::update_viewport(IRenderTargetProvider* renderer) {
-        ImVec2 new_size = ImGui::GetContentRegionAvail();
-        if (new_size.x > 0 && new_size.y > 0 && 
-                (new_size.x != viewport_size.x || new_size.y != viewport_size.y)) {
-            if (framebuffer_id != 0)
-                renderer->delete_framebuffer(framebuffer_id);
-            framebuffer_id = renderer->create_framebuffer((int)new_size.x, (int)new_size.y);
-            viewport_size = new_size;
-            if (context->editor_camera)
-                context->editor_camera->set_viewport_size((int)new_size.x, (int)new_size.y);
-        }
+    bool RealmDesignerPanel::Pimpl::update_viewport(IRenderTargetProvider* renderer) {
+        const ImVec2 available = ImGui::GetContentRegionAvail();
+        const double max_dimension = (std::numeric_limits<int>::max)();
+        if (!std::isfinite(available.x) || !std::isfinite(available.y) ||
+            available.x < 1 || available.y < 1 ||
+            available.x > max_dimension || available.y > max_dimension) return false;
+        const int width = static_cast<int>(available.x);
+        const int height = static_cast<int>(available.y);
+        if (framebuffer_id != 0 && width == viewport_size.x && height == viewport_size.y)
+            return true;
+
+        // Do not discard the last usable target or publish a new camera aspect
+        // until allocation succeeds. Unchanged requested size can retry.
+        const auto replacement = renderer->create_framebuffer(width, height);
+        if (replacement == 0) return false;
+        if (framebuffer_id != 0 && framebuffer_id != replacement)
+            renderer->delete_framebuffer(framebuffer_id);
+        framebuffer_id = replacement;
+        viewport_size = ImVec2(static_cast<float>(width), static_cast<float>(height));
+        if (context->editor_camera)
+            context->editor_camera->set_viewport_size(width, height);
+        return true;
     }
 
 

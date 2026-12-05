@@ -23,3 +23,13 @@ does not change picking to per-texel alpha, test texture filtering
 edges, out-of-range Z, adversarial GL state or FBO failure recovery.
 No production or vendor changes. Native validation pending.
 Expected focused 23 and full 1194 test cases. No fresh coverage.
+
+## Native acceptance — CRI077d5c
+
+5 December 2026 ERIDU Windows x64 Debug, bdfd2e96. Pull,
+configuration and Editor test build succeeded. Focused 23/23 cases,
+1294/1294 assertions, 1171 intentionally filtered. Full Editor
+1194/1194 cases, 7827/7827 assertions, zero failed/skipped. +1 case
+and +489 assertions relative to d5b. Native PNG load, all eight
+flip/tint frames, interior RGB and geometric picking accepted.
+No fresh coverage or audit closure.

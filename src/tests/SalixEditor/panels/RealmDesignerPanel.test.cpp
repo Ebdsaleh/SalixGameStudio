@@ -141,7 +141,7 @@ struct DesignerViewportFixture {
 
 TEST_SUITE("EditorCRI007_RealmDesignerPanel") {
     TEST_CASE("CRI007 RealmDesignerPanel: viewport resize recreates framebuffer with positive dimensions") {
-        DesignerViewportFixture v; v.frame(); CHECK(v.f.c.renderer.deletes>=1); CHECK(v.f.c.renderer.creates>=2); CHECK(v.f.panel.get_viewport_size().x>0); CHECK(v.f.panel.get_viewport_size().x<1280);
+        DesignerViewportFixture v; v.f.c.renderer.result=74; v.frame(); CHECK(v.f.c.renderer.deletes>=1); CHECK(v.f.c.renderer.creates>=2); CHECK(v.f.panel.get_viewport_size().x>0); CHECK(v.f.panel.get_viewport_size().x<1280);
     }
 
     TEST_CASE("CRI007 RealmDesignerPanel: second viewport size changes camera projection") {
@@ -1941,5 +1941,77 @@ TEST_SUITE("CRI077d5b") {
         CHECK(after[0][0]!=before[0][0]);
         v.camera.on_event(wide);
         CHECK(v.camera.get_projection_matrix()==after);
+    }
+}
+
+
+TEST_SUITE("CRI077d5d") {
+    TEST_CASE("Designer preserves the old target and projection during failed resize, then retries") {
+        using namespace EditorCri;
+        DesignerViewportFixture v;
+        auto& r=v.f.c.renderer;
+        v.f.c.ctx.project_config.rendering_settings.intent=ProjectRenderingIntent::Planar2D;
+        v.camera.set_planar_authoring_mode(true);
+        REQUIRE(v.camera.is_planar_authoring_mode());
+        r.result=74;r.framebuffer_texture=ImTextureID(77);
+        v.frame();v.frame();
+        REQUIRE(v.f.panel.get_framebuffer_id()==74);
+        REQUIRE(contains_designer_texture(77));
+        const auto size=v.f.panel.get_viewport_size();
+        const auto projection=v.camera.get_projection_matrix();
+        const auto creates=r.creates;
+        const auto deletes=r.deletes;
+        r.result=0;
+        EntitySelectedEvent::block_selection=true;
+        v.frame(800,300);
+        CHECK(r.creates==creates+1);
+        CHECK(r.deletes==deletes);
+        CHECK(v.f.panel.get_framebuffer_id()==74);
+        CHECK(v.f.panel.get_viewport_size().x==size.x);
+        CHECK(v.f.panel.get_viewport_size().y==size.y);
+        CHECK(v.camera.get_projection_matrix()==projection);
+        CHECK_FALSE(contains_designer_texture(77));
+        CHECK_FALSE(EntitySelectedEvent::block_selection);
+        CHECK(v.gui.current->StyleVarStack.Size==0);
+        v.frame(800,300);
+        CHECK(r.creates==creates+2);
+        CHECK(r.deletes==deletes);
+        r.result=75;
+        v.frame(800,300);
+        CHECK(r.creates==creates+3);
+        CHECK(r.deletes==deletes+1);
+        REQUIRE_FALSE(r.deleted_framebuffers.empty());
+        CHECK(r.deleted_framebuffers.back()==74);
+        CHECK(v.f.panel.get_framebuffer_id()==75);
+        CHECK(contains_designer_texture(77));
+        const auto after=v.f.panel.get_viewport_size();
+        CHECK(after.x==r.width);
+        CHECK(after.y==r.height);
+        CHECK(v.camera.get_projection_matrix()!=projection);
+        v.frame(800,300);
+        CHECK(r.creates==creates+3);
+    }
+
+    TEST_CASE("Designer retries a missing initial framebuffer without requiring a window resize") {
+        using namespace EditorCri;
+        GuiFrame gui;PanelContext c;EditorCamera cam;RealmDesignerPanel panel;
+        cam.initialize(&c.ctx);c.ctx.editor_camera=&cam;
+        c.renderer.result=0;
+        panel.initialize(&c.ctx);
+        REQUIRE(panel.get_framebuffer_id()==0);
+        const auto frame=[&]{gui.frame([&]{
+            ImGui::SetNextWindowPos(ImVec2(20,20),ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2(600,400),ImGuiCond_Always);
+            panel.on_gui_update();
+        });};
+        frame();
+        CHECK(panel.get_framebuffer_id()==0);
+        CHECK(c.renderer.creates==2);
+        CHECK(c.renderer.deletes==0);
+        c.renderer.result=74;
+        frame();
+        CHECK(panel.get_framebuffer_id()==74);
+        CHECK(c.renderer.creates==3);
+        CHECK(c.renderer.deletes==0);
     }
 }
