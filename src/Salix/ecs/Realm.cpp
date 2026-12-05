@@ -378,6 +378,130 @@ namespace Salix {
         }
     }
 
+    namespace {
+        struct RealmParentLink {
+            uint64_t child_id = 0;
+            uint64_t parent_id = 0;
+            template<class Archive>
+            void serialize(Archive& archive) {
+                archive(cereal::make_nvp("child_id", child_id),
+                        cereal::make_nvp("parent_id", parent_id));
+            }
+        };
+        struct RealmHierarchy {
+            int version = 1;
+            std::vector<RealmParentLink> links;
+            template<class Archive>
+            void serialize(Archive& archive) {
+                archive(cereal::make_nvp("version", version),
+                        cereal::make_nvp("links", links));
+            }
+        };
+        struct ResolvedParentLink { Entity* child; Entity* parent; };
+
+        // Optional at the Realm level only. Do not catch errors in a present
+        // payload; the vendored Cereal reader differentiates missing NVP.
+        template<class Record>
+        bool read_optional_extension(cereal::JSONInputArchive& archive,
+                                     const char* name, Record& record) {
+            archive.setNextName(name);
+            try {
+                archive.startNode();
+            } catch (const cereal::Exception& e) {
+                if (std::string(e.what()) ==
+                    "JSON Parsing failed - provided NVP (" + std::string(name) + ") not found")
+                    return false;
+                throw;
+            }
+            if (!archive.getNodeName())
+                throw cereal::Exception("Realm extension must be a nonempty object");
+            record.serialize(archive);
+            archive.finishNode();
+            return true;
+        }
+
+        std::vector<ResolvedParentLink> resolve_hierarchy(
+            const std::vector<std::unique_ptr<Entity>>& entities,
+            const RealmHierarchy& hierarchy) {
+            if (hierarchy.version != 1)
+                throw cereal::Exception("Unsupported Realm hierarchy version");
+            std::unordered_map<uint64_t, Entity*> owners;
+            for (const auto& entity : entities) {
+                if (!entity) continue;
+                const auto inserted = owners.emplace(entity->get_id().get_value(), entity.get());
+                if (!inserted.second) inserted.first->second = nullptr;
+            }
+            const auto resolve = [&](uint64_t id) {
+                auto it = owners.find(id);
+                if (!id || it == owners.end() || !it->second)
+                    throw cereal::Exception("Missing or ambiguous Realm hierarchy endpoint");
+                return it->second;
+            };
+            std::unordered_set<Entity*> checked;
+            const auto require_transform = [&](Entity* entity) {
+                if (!checked.insert(entity).second) return;
+                size_t count = 0;
+                for (auto* element : entity->get_all_elements())
+                    if (dynamic_cast<Transform*>(element)) ++count;
+                if (count != 1)
+                    throw cereal::Exception("Realm hierarchy endpoint requires exactly one Transform");
+            };
+            std::vector<ResolvedParentLink> links;
+            std::unordered_map<Entity*, Entity*> parents;
+            for (const auto& record : hierarchy.links) {
+                auto* child = resolve(record.child_id);
+                auto* parent = resolve(record.parent_id);
+                if (child == parent || !parents.emplace(child, parent).second)
+                    throw cereal::Exception("Self-parent or duplicate Realm hierarchy edge");
+                require_transform(child);
+                require_transform(parent);
+                links.push_back({child, parent});
+            }
+            // Bounded iterative validation before touching any link.
+            for (const auto& link : links) {
+                auto* current = link.child;
+                size_t depth = 0;
+                std::unordered_set<Entity*> visited;
+                while (parents.count(current)) {
+                    if (!visited.insert(current).second || ++depth > 256)
+                        throw cereal::Exception("Cyclic or excessively deep Realm hierarchy");
+                    current = parents.at(current);
+                }
+            }
+            return links;
+        }
+
+        RealmHierarchy capture_hierarchy(const std::vector<std::unique_ptr<Entity>>& entities) {
+            RealmHierarchy hierarchy;
+            std::unordered_set<Entity*> members;
+            for (const auto& entity : entities) if (entity) members.insert(entity.get());
+            std::unordered_set<Entity*> listed;
+            for (const auto& entity : entities) {
+                if (!entity) continue;
+                // Serialize actual sibling order, not just the entity vector order.
+                for (auto* child : entity->get_children()) {
+                    if (!members.count(child) || child->get_parent() != entity.get() ||
+                        !listed.insert(child).second)
+                        throw cereal::Exception("Inconsistent or external Realm child link");
+                    hierarchy.links.push_back({child->get_id().get_value(), entity->get_id().get_value()});
+                }
+            }
+            for (const auto& entity : entities) {
+                if (!entity) continue;
+                auto* parent = entity->get_parent();
+                if (parent && (!members.count(parent) || !listed.count(entity.get())))
+                    throw cereal::Exception("Inconsistent or external Realm parent link");
+                auto* transform = entity->get_element<Transform>();
+                auto* expected = parent ? parent->get_element<Transform>() : nullptr;
+                if ((parent && (!transform || !expected)) ||
+                    (transform && transform->get_parent() != expected))
+                    throw cereal::Exception("Entity and Transform hierarchy disagree");
+            }
+            if (!hierarchy.links.empty()) (void)resolve_hierarchy(entities, hierarchy);
+            return hierarchy;
+        }
+    }
+
     // Serialization
     template <class Archive>
     void Realm::serialize(Archive& archive) {
@@ -391,26 +515,25 @@ namespace Salix {
             auto visibility = capture_visibility(pimpl->entities);
             if (!visibility.empty())
                 archive(cereal::make_nvp("realm_visibility", visibility));
+            auto hierarchy = capture_hierarchy(pimpl->entities);
+            if (!hierarchy.links.empty())
+                archive(cereal::make_nvp("realm_hierarchy", hierarchy));
         } else if constexpr (std::is_same_v<Archive, cereal::JSONInputArchive>) {
-            // Only an absent extension is legacy. Malformed present
-            // metadata must fail, not silently restore visible defaults.
-            archive.setNextName("realm_visibility");
-            try {
-                archive.startNode();
-            } catch (const cereal::Exception& e) {
-                if (std::string(e.what()) ==
-                    "JSON Parsing failed - provided NVP (realm_visibility) not found") return;
-                throw;
-            }
-            if (!archive.getNodeName())
-                throw cereal::Exception("Realm visibility must be a nonempty object");
             RealmVisibility visibility;
-            visibility.serialize(archive);
-            archive.finishNode();
-            const auto targets = resolve_visibility_targets(pimpl->entities, visibility);
-            // Do not invoke lifecycle until all metadata is validated.
+            RealmHierarchy hierarchy;
+            const bool has_visibility = read_optional_extension(archive, "realm_visibility", visibility);
+            const bool has_hierarchy = read_optional_extension(archive, "realm_hierarchy", hierarchy);
+            const auto targets = has_visibility
+                ? resolve_visibility_targets(pimpl->entities, visibility) : VisibilityTargets{};
+            const auto links = has_hierarchy
+                ? resolve_hierarchy(pimpl->entities, hierarchy) : std::vector<ResolvedParentLink>{};
+            // Cereal replaced the constructor-created elements. Rebuild all
+            // caches and owner pointers before attaching any archive edge.
+            for (auto& entity : pimpl->entities)
+                if (entity) entity->prepare_loaded_elements();
             for (auto* entity : targets.entities) entity->set_visible(false);
             for (auto* element : targets.elements) element->set_visibility(false);
+            for (const auto& link : links) link.child->restore_parent_link(link.parent);
         }
     }
 

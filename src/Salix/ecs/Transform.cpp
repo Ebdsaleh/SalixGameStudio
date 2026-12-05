@@ -73,6 +73,12 @@ namespace Salix {
     }
     
 
+    void Transform::restore_parent_link(Transform* parent) {
+        // Only called for a fresh, validated deserialized hierarchy.
+        parent->add_child(this);
+        pimpl->parent = parent;
+    }
+
     // Test Code
     void Transform::set_parent(Transform* new_parent) {
         // Prevent invalid operations

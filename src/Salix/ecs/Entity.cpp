@@ -71,34 +71,38 @@ namespace Salix {
 
     // A useful method for re-loading textures and setting Renderable elements to
     // their loaded textures width and height.
-    void Entity::on_load(const InitContext& new_context) {
-        pimpl->context = new_context;
-        // Reset runtime caches before populating them
+    void Entity::prepare_loaded_elements() {
         pimpl->transform = nullptr;
+        pimpl->box_collider = nullptr;
         pimpl->renderable_elements.clear();
-
-        // For each element that was just deserialized...
         for (auto& element : pimpl->all_elements) {
-            if(element) {
-                // 1. Re-establish the owner link
-                element->set_owner(this);
-
-                // 2. Re-populate the cached raw pointers
-                if (auto* t = dynamic_cast<Transform*>(element.get())) {
-                    pimpl->transform = t;
-                }
-                if (auto* r = dynamic_cast<RenderableElement*>(element.get())) {
-                    pimpl->renderable_elements.push_back(r);
-                }
-                // 3. Call the element's one-time setup function. This is where
-                // PlayerMovement or any ScriptElement will get its pointer to the Transform.
-                element->initialize();
-                // 4. Tell the element to load its own assets
-                element->on_load(pimpl->context);
-            }
+            if (!element) continue;
+            element->set_owner(this);
+            if (auto* t = dynamic_cast<Transform*>(element.get())) pimpl->transform = t;
+            if (auto* b = dynamic_cast<BoxCollider*>(element.get())) pimpl->box_collider = b;
+            if (auto* r = dynamic_cast<RenderableElement*>(element.get()))
+                pimpl->renderable_elements.push_back(r);
         }
     }
-    
+
+    void Entity::restore_parent_link(Entity* parent) {
+        // Both endpoints and the complete graph have already been checked.
+        // Preserve local translation, Euler rotation and signed scale exactly.
+        pimpl->transform->restore_parent_link(parent->pimpl->transform);
+        parent->add_child(this);
+        pimpl->parent = parent;
+    }
+
+    void Entity::on_load(const InitContext& new_context) {
+        pimpl->context = new_context;
+        prepare_loaded_elements();
+        for (auto& element : pimpl->all_elements) {
+            if (!element) continue;
+            element->initialize();
+            element->on_load(pimpl->context);
+        }
+    }
+
     void Entity::set_visible(bool visible) {
         pimpl->is_visible = visible;
     }

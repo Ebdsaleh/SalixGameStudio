@@ -28,3 +28,13 @@ malformed/version/duplicate/missing metadata and ambiguous save.
 Native Engine and Editor regressions pending. No fresh coverage or
 audit closure. Next slice: local-preserving runtime hierarchy restore
 before lifecycle callbacks; then staged export and verified reload.
+
+## Native regression evidence — CRI077e4a
+
+Submitted console tail: full Engine 8591/8591 cases, 28892/28892 assertions;
+Editor 1221/1221, 8663/8663; Game 20/20, 549/549. All zero failed/skipped.
+Total 9832 cases and 38104 assertions. Engine count is consistent with
++4 cases over the previous 8587. The submitted console starts mid-run:
+no local commit pin, build summaries or focused-run summary included.
+Full-suite success recorded; commit-specific acceptance remains provisional
+until focused evidence and revision are supplied. No fresh coverage.

@@ -142,6 +142,10 @@ namespace Salix {
             // --- The Cereal Friendship ---
             // This gives the Cereal library permission to access our private serialize method.
             friend class cereal::access;
+            friend class Realm;
+            // Archive restore only: rebuild caches without lifecycle, then link local TRS.
+            void prepare_loaded_elements();
+            void restore_parent_link(Entity* parent);
 
             template<class Archive>
             void serialize(Archive& archive);

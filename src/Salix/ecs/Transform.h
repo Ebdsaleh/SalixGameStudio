@@ -77,6 +77,9 @@ namespace Salix {
             struct Pimpl;
             std::unique_ptr<Pimpl>pimpl;
             friend class cereal::access;
+            friend class Entity;
+            // Restore a validated archive edge without matrix decomposition.
+            void restore_parent_link(Transform* parent);
             template <class Archive>
             void serialize(Archive& archive);
             // Private methods called by set_parent and the destructor

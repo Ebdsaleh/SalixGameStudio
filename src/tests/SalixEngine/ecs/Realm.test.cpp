@@ -1937,3 +1937,179 @@ TEST_SUITE("CRI077e4a") {
         CHECK_FALSE(loaded->get_entities()[0]->get_element<Sprite2D>()->is_visible());
     }
 }
+
+
+TEST_SUITE("CRI077e4b") {
+    using namespace Salix;
+    TEST_CASE("Runtime hierarchy roundtrip preserves authored signed local TRS and sibling order") {
+        Batch7047RealmFile file("CRI077e4bHierarchy");
+        const auto path=file.root/"hierarchy.realm";
+        Realm source("Hierarchy",path.string());
+        auto* child=source.create_entity(SimpleGuid::from_value(4294967401ULL),"Child");
+        auto* sibling=source.create_entity(SimpleGuid::from_value(4294967402ULL),"Sibling");
+        auto* grandchild=source.create_entity(SimpleGuid::from_value(4294967403ULL),"Grandchild");
+        auto* root=source.create_entity(SimpleGuid::from_value(4294967404ULL),"Root");
+        // Explicit sibling order differs from Realm insertion order.
+        sibling->set_parent(root);child->set_parent(root);grandchild->set_parent(child);
+        root->get_transform()->set_position(5,7,2);
+        root->get_transform()->set_rotation(0,0,25);
+        root->get_transform()->set_scale(-2,3,1);
+        child->get_transform()->set_position(2,-1,4);
+        child->get_transform()->set_rotation(0,0,-35);
+        child->get_transform()->set_scale(4,-5,2);
+        grandchild->get_transform()->set_position(-3,2,1);
+        grandchild->get_transform()->set_rotation(0,0,10);
+        grandchild->get_transform()->set_scale(-1,2,1);
+        sibling->set_visible(false);
+        child->get_transform()->set_visibility(false);
+        auto* camera=sibling->add_element<Camera>();
+        camera->set_projection_mode(ProjectionMode::Orthographic);
+        source.set_active_camera_entity(sibling->get_id());
+        REQUIRE(source.save_to_file(path.string()));
+        CHECK(cri077e4a_read(path).find("\"realm_hierarchy\"")!=std::string::npos);
+        const auto verify=[&](Realm& loaded) {
+            const auto originals=source.get_entities(), restored=loaded.get_entities();
+            REQUIRE(restored.size()==originals.size());
+            for(size_t i=0;i<originals.size();++i) {
+                auto* a=originals[i];auto* b=restored[i];
+                CHECK(b->get_id()==a->get_id());CHECK(b->get_name()==a->get_name());
+                CHECK(b->is_visible()==a->is_visible());
+                REQUIRE(b->get_transform());
+                auto* at=a->get_transform();auto* bt=b->get_transform();
+                CHECK(bt->get_id()==at->get_id());CHECK(bt->get_owner()==b);
+                CHECK(bt->is_visible()==at->is_visible());
+                CHECK(bt->get_position()==at->get_position());
+                CHECK(bt->get_rotation()==at->get_rotation());
+                CHECK(bt->get_scale()==at->get_scale());
+                if(a->get_parent()) {
+                    REQUIRE(b->get_parent());
+                    CHECK(b->get_parent()->get_id()==a->get_parent()->get_id());
+                    CHECK(bt->get_parent()==b->get_parent()->get_transform());
+                } else {
+                    CHECK(b->get_parent()==nullptr);CHECK(bt->get_parent()==nullptr);
+                }
+                REQUIRE(b->get_children().size()==a->get_children().size());
+                REQUIRE(bt->get_children().size()==b->get_children().size());
+                for(size_t j=0;j<a->get_children().size();++j) {
+                    CHECK(b->get_children()[j]->get_id()==a->get_children()[j]->get_id());
+                    CHECK(bt->get_children()[j]==b->get_children()[j]->get_transform());
+                }
+                const auto am=at->get_model_matrix(),bm=bt->get_model_matrix();
+                for(int col=0;col<4;++col) for(int row=0;row<4;++row)
+                    CHECK(bm[col][row]==doctest::Approx(am[col][row]));
+            }
+            CHECK(loaded.get_main_camera_entity_id()==sibling->get_id());
+            REQUIRE(restored[1]->get_element<Camera>());
+            CHECK(loaded.get_active_camera()==restored[1]->get_element<Camera>());
+            CHECK(restored[1]->get_element<Camera>()->get_transform()==restored[1]->get_transform());
+        };
+        auto loaded=Realm::load_from_file(path.string(),InitContext{});
+        REQUIRE(loaded);verify(*loaded);
+        REQUIRE(loaded->save_to_file(path.string()));
+        auto again=Realm::load_from_file(path.string(),InitContext{});
+        REQUIRE(again);verify(*again);
+        // Public reparenting still preserves world position for a simple
+        // nonsheared example; existing Transform suites cover the full API.
+        Realm flat;
+        auto* a=flat.create_entity("A");auto* b=flat.create_entity("B");
+        a->get_transform()->set_position(2,0,0);
+        b->get_transform()->set_position(10,0,0);
+        a->set_parent(b);
+        CHECK(a->get_transform()->get_world_position().x==doctest::Approx(2));
+        CHECK(a->get_transform()->get_position().x==doctest::Approx(-8));
+    }
+
+    TEST_CASE("Hierarchy-only and legacy flat runtime JSON both load") {
+        Batch7047RealmFile file("CRI077e4bLegacy");
+        const auto path=file.root/"legacy.realm";
+        Realm source;
+        auto* a=source.create_entity("A");auto* b=source.create_entity("B");
+        REQUIRE(source.save_to_file(path.string()));
+        const auto flat=cri077e4a_read(path);
+        CHECK(flat.find("\"realm_hierarchy\"")==std::string::npos);
+        CHECK(flat.find("\"realm_visibility\"")==std::string::npos);
+        auto loaded=Realm::load_from_file(path.string(),InitContext{});
+        REQUIRE(loaded);
+        REQUIRE(loaded->get_entities().size()==2);
+        for(auto* e:loaded->get_entities()) {
+            CHECK(e->is_root());CHECK(e->get_children().empty());
+            REQUIRE(e->get_transform());CHECK(e->get_transform()->get_parent()==nullptr);
+        }
+        a->set_parent(b);a->get_transform()->set_scale(-2,3,1);
+        REQUIRE(source.save_to_file(path.string()));
+        CHECK(cri077e4a_read(path).find("\"realm_visibility\"")==std::string::npos);
+        loaded=Realm::load_from_file(path.string(),InitContext{});
+        REQUIRE(loaded);REQUIRE(loaded->get_entities().size()==2);
+        CHECK(loaded->get_entities()[0]->get_parent()==loaded->get_entities()[1]);
+        CHECK(loaded->get_entities()[0]->get_transform()->get_scale()==Vector3(-2,3,1));
+    }
+
+    TEST_CASE("Malformed hierarchy references reject the entire runtime Realm") {
+        Batch7047RealmFile file("CRI077e4bInvalid");
+        const auto path=file.root/"invalid.realm";
+        Realm source;
+        auto* a=source.create_entity(SimpleGuid::from_value(880000011ULL),"A");
+        auto* b=source.create_entity(SimpleGuid::from_value(880000012ULL),"B");
+        a->set_parent(b);
+        REQUIRE(source.save_to_file(path.string()));
+        const auto valid=cri077e4a_read(path);
+        const auto start=valid.find("\"realm_hierarchy\"");
+        REQUIRE(start!=std::string::npos);
+        const auto prefix=valid.substr(0,start),suffix=valid.substr(start);
+        const auto reject=[&](const std::string& value) {
+            cri077e4a_write(path,prefix+value);
+            CHECK(Realm::load_from_file(path.string(),InitContext{})==nullptr);
+        };
+        reject(cri077e4a_replace(suffix,"\"version\": 1","\"version\": 2"));
+        reject(cri077e4a_replace(suffix,"\"links\"","\"missing_links\""));
+        reject(cri077e4a_replace(suffix,"\"parent_id\": 880000012","\"parent_id\": 880000013"));
+        reject(cri077e4a_replace(suffix,"\"parent_id\": 880000012","\"parent_id\": 880000011"));
+        reject(cri077e4a_replace(suffix,"\"child_id\": 880000011","\"child_id\": 0"));
+        reject("\"realm_hierarchy\": {\"version\":1,\"links\":[{\"child_id\":880000011,\"parent_id\":880000012},{\"child_id\":880000012,\"parent_id\":880000011}]}\n    }\n}");
+        reject("\"realm_hierarchy\": {\"version\":1,\"links\":[{\"child_id\":880000011,\"parent_id\":880000012},{\"child_id\":880000011,\"parent_id\":880000012}]}\n    }\n}");
+        reject("\"realm_hierarchy\": []\n    }\n}");
+        cri077e4a_write(path,valid);
+        auto loaded=Realm::load_from_file(path.string(),InitContext{});
+        REQUIRE(loaded);CHECK(loaded->get_entities()[0]->get_parent()==loaded->get_entities()[1]);
+    }
+
+    TEST_CASE("Runtime hierarchy save rejects external and inconsistent graph edges") {
+        Batch7047RealmFile file("CRI077e4bExternal");
+        const auto path=file.root/"external.realm";
+        Realm source;
+        Entity external;
+        auto* a=source.create_entity("A");auto* b=source.create_entity("B");
+        a->set_parent(&external);
+        CHECK_FALSE(source.save_to_file(path.string()));
+        a->set_parent(nullptr);
+        a->get_transform()->set_parent(b->get_transform());
+        CHECK_FALSE(source.save_to_file(path.string()));
+        a->get_transform()->set_parent(nullptr);
+        b->add_child(a);
+        CHECK_FALSE(source.save_to_file(path.string()));
+        b->remove_child(a);
+        a->set_parent(b);
+        const auto id=b->get_id();b->set_id(a->get_id());
+        CHECK_FALSE(source.save_to_file(path.string()));
+        b->set_id(id);
+        REQUIRE(source.save_to_file(path.string()));
+        REQUIRE(Realm::load_from_file(path.string(),InitContext{}));
+    }
+
+    TEST_CASE("Runtime hierarchy depth limit matches authored conversion") {
+        Batch7047RealmFile file("CRI077e4bDepth");
+        const auto path=file.root/"deep.realm";
+        Realm source;
+        auto* previous=source.create_entity("Root");
+        for(int i=0;i<256;++i) {
+            auto* next=source.create_entity("Child");
+            next->set_parent(previous);previous=next;
+        }
+        REQUIRE(source.save_to_file(path.string()));
+        auto loaded=Realm::load_from_file(path.string(),InitContext{});
+        REQUIRE(loaded);REQUIRE(loaded->get_entities().size()==257);
+        CHECK(loaded->get_entities().back()->get_parent()==loaded->get_entities()[255]);
+        auto* too_deep=source.create_entity("Too deep");too_deep->set_parent(previous);
+        CHECK_FALSE(source.save_to_file(path.string()));
+    }
+}
