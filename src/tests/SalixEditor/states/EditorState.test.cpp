@@ -159,7 +159,7 @@ struct StartupFixture {
     IconProbe icons;
     StateFixture f;
     std::filesystem::path previous_root=Salix::g_project_root_path;
-    StartupFixture() {
+    explicit StartupFixture(const char* rendering_intent="Planar2D") {
         f.gui.icons=&icons; f.init.icon_manager=&icons; f.init.window=&window;
         f.init.app_config=&app; f.init.renderer=&renderer;
         f.init.renderer_type=RendererType::OpenGL;
@@ -174,7 +174,7 @@ struct StartupFixture {
                     "  realms: [{name: Start, path: Assets/Realms/start.yaml}]\n"
                     "  starting_realm: Start\n"
                     "build_settings: {engine_version: '0.1.0', game_dll_name: NeverLoad.dll}\n"
-                    "rendering_settings: {version: 1, intent: Planar2D, logical_width: 640, logical_height: 480, pixels_per_unit: 80, presentation: Fit}\n";
+                    "rendering_settings: {version: 1, intent: "<<rendering_intent<<", logical_width: 640, logical_height: 480, pixels_per_unit: 80, presentation: Fit}\n";
         descriptor.close();
         REQUIRE(descriptor.good());
         std::ofstream out(root/"Assets"/"Realms"/"start.yaml");
@@ -236,7 +236,7 @@ namespace {
 using namespace EditorCri;
 struct FrameFixture {
     GuiFrame gui; StartupFixture startup;
-    FrameFixture(){ImGui::GetIO().ConfigFlags|=ImGuiConfigFlags_DockingEnable; startup.enter(); REQUIRE(context()); context()->grid_settings.snap_enabled=false;}
+    explicit FrameFixture(const char* rendering_intent="Planar2D"):startup(rendering_intent){ImGui::GetIO().ConfigFlags|=ImGuiConfigFlags_DockingEnable; startup.enter(); REQUIRE(context()); context()->grid_settings.snap_enabled=false;}
     EditorContext* context(){return startup.f.state.get_context_for_testing();}
     void frame(){gui.frame([&]{startup.f.state.update(.016f);});}
 };
@@ -256,7 +256,11 @@ TEST_SUITE("EditorCRI009_EditorState") {
     }
 
     TEST_CASE("CRI009 EditorState: render invokes two balanced passes then GUI and depth clear") {
-        FrameFixture f; f.frame(); f.startup.f.state.render(&f.startup.renderer); CHECK(f.startup.renderer.begins==2); CHECK(f.startup.renderer.ends==2); CHECK(f.startup.renderer.clears==3); CHECK(f.startup.renderer.depth_clears==1); CHECK(f.startup.f.gui.renders==1); CHECK(f.startup.f.gui.platforms==1);
+        // Both nonplanar modes retain the existing headless render contract.
+        const char* intent="Legacy";
+        SUBCASE("Legacy") {intent="Legacy";}
+        SUBCASE("Spatial") {intent="Spatial";}
+        FrameFixture f(intent); f.frame(); f.startup.f.state.render(&f.startup.renderer); CHECK(f.startup.renderer.begins==2); CHECK(f.startup.renderer.ends==2); CHECK(f.startup.renderer.clears==3); CHECK(f.startup.renderer.depth_clears==1); CHECK(f.startup.f.gui.renders==1); CHECK(f.startup.f.gui.platforms==1);
     }
 
     TEST_CASE("CRI009 EditorState: null render argument does not invoke renderer or GUI") {
@@ -628,7 +632,7 @@ TEST_SUITE("EditorCRI026_EditorState") {
     TEST_CASE("CRI026 EditorState: diagnostic cube missing dependencies does not interrupt headless render passes") {
         GuiFrame gui;
         DiagnosticRouteRenderer renderer;
-        StartupFixture s;
+        StartupFixture s("Spatial");
         s.f.init.renderer=&renderer;
         ImGui::GetIO().ConfigFlags|=ImGuiConfigFlags_DockingEnable;
         SUBCASE("backend camera missing") {renderer.bind_backend_camera=false;}
@@ -874,7 +878,7 @@ namespace {
 }
 TEST_SUITE("CRI071b") {
     TEST_CASE("initialized Editor rejects a nonspatial frame renderer") {
-        FrameFixture f;
+        FrameFixture f("Spatial");
         f.frame();
         NonSpatialFrameProbe nonspatial;
         Salix::IRenderer* common = &nonspatial;
@@ -973,5 +977,35 @@ TEST_SUITE("CRI077p2a_Editor") {
             CHECK(s.f.engine.get_mode()==EngineMode::None);
             CHECK(Salix::g_project_root_path==before);
         }
+    }
+}
+
+
+#include <Editor/panels/RealmPortalPanel.h>
+TEST_SUITE("CRI077d1a") {
+    TEST_CASE("EditorState keeps Designer and GUI running when explicit planar Portal has no native context") {
+        FrameFixture f("Planar2D");
+        f.frame();
+        REQUIRE(f.context()->project_config.rendering_settings.intent==Salix::ProjectRenderingIntent::Planar2D);
+        REQUIRE(f.context()->preview_realm);
+        auto* live=f.context()->preview_realm->get_entity_by_id(EditorCri::id(11));
+        REQUIRE(live);
+        REQUIRE(f.context()->active_realm==f.context()->preview_realm.get());
+        auto* portal=dynamic_cast<Salix::RealmPortalPanel*>(
+            f.startup.f.state.get_panel_for_testing("Realm Portal Panel"));
+        REQUIRE(portal);
+        REQUIRE(portal->get_framebuffer_id()!=0);
+        REQUIRE(portal->get_visibility());
+        REQUIRE(f.startup.renderer.get_sdl_gl_context()==nullptr);
+        f.startup.f.state.render(&f.startup.renderer);
+        CHECK_FALSE(portal->has_planar_frame_for_testing());
+        CHECK(f.startup.renderer.begins==1);
+        CHECK(f.startup.renderer.ends==1);
+        CHECK(f.startup.renderer.clears==2);
+        CHECK(f.startup.renderer.depth_clears==1);
+        CHECK(f.startup.f.gui.renders==1);
+        CHECK(f.startup.f.gui.platforms==1);
+        CHECK(f.context()->preview_realm->get_entity_by_id(EditorCri::id(11))==live);
+        CHECK(f.context()->project_config.rendering_settings.pixels_per_unit==80);
     }
 }

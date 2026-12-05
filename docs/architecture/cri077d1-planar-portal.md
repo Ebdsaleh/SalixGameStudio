@@ -27,3 +27,27 @@ new native failure injection, authored conversion or mixed 2D/3D path.
 Next: review Designer authoring viewport policy separately (including
 picking/gizmos), then authored Realm conversion before Ghost Test.
 No fresh coverage or audit closure.
+
+
+## Native result and CRI077d1a fixture correction
+
+5 December 2026 ERIDU Windows x64 Debug, ce949e1d. Configure exit 0;
+application and Editor tests rebuilt successfully. Full Editor suite:
+1163/1166 cases, 6425/6436 assertions, 3 failed cases, 11 failed
+assertions, zero skipped. All three new CRI077d1 cases passed,
+including native GL framebuffer checks. Not accepted as a full gate.
+
+The only failing cases were older EditorState headless integration
+checks in EditorCRI009_EditorState, EditorCRI026_EditorState (two
+subcases) and CRI071b. Their StartupFixture has explicitly selected
+Planar2D since CRI077p2a, but the old assertions require two legacy/
+spatial passes. The StartupRenderer has no native GL context, so
+the new Portal correctly rejects its pass, leaving one Designer pass.
+Retain every existing assertion: parameterize the descriptor fixture
+and select Legacy/Spatial explicitly for the two-pass contract (both
+modes tested), and Spatial for the diagnostic and frame rejection
+tests. Default remains Planar2D for metadata and other fixtures.
+Add a separate Planar2D EditorState integration case proving rejection
+without disrupting Designer/GUI, without deleting prior assertions
+or bypassing native checks. No production changes in CRI077d1a.
+Expected 1167 full Editor cases; native rerun pending. No new coverage.
