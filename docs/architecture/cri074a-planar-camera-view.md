@@ -36,3 +36,62 @@ git pull --ff-only && git log -1 --oneline && salix set-test Engine && salix con
 Expected 860 cases (850 accepted + ten); native output determines final
 assertions. No fresh coverage measurement. No main/tag changes.
 SGS-ARCH-003 remains in remediation.
+
+## Native acceptance
+
+5 December 2026, ERIDU Windows x64 Debug: fast-forward
+6cfbdddc..b3b5e537 (HEAD test, origin/test), Engine scope, CMake
+configure exit 0, PlanarCameraView.test.cpp compiled, test executable
+linked. Selected regression 860/860 cases, 3857/3857 assertions,
+zero failures, 7640 intentionally filtered, doctest SUCCESS.
+Ten new cases and 94 assertions over CRI074p. MSB8028 persists.
+No fresh coverage measurement. No backend integration yet.
+
+## CRI074b decision gate (proposal, not implementation approval)
+
+Pinned source review at b3b5e537: common IRenderer exposes
+draw_texture(Rect) and draw_sprite(Transform,color,flip). IRenderer3D
+extends with matrix submission and camera/depth operations. SDL uses
+native geometry with a provisional centered view; its set_viewport
+remains a stub. RealmManager currently scopes camera binding only
+for explicit spatial selection and otherwise retains legacy dispatch.
+Sprite2D runtime still submits its owner Transform, color and flip.
+Its existing authored pivot, offset, local rotation, inheritance and
+sorting layer need a shared resolver later. The accepted view is
+sufficient for an isolated direct planar draw, not runtime migration.
+
+Propose the previously documented one-operation extension:
+    virtual void draw_planar_sprite(ITexture* texture,
+        const PlanarSprite& sprite, const PlanarRenderView& view) = 0;
+
+PlanarSprite is a resolved centered unit-quad XY affine map into world
+units, with tint and SpriteFlip. It is not a new interface, Element,
+saved property or renderer-specific type. Define UV origin top-left,
+image flips independent of geometry/reflection. Backend takes the
+resolved view as-is; no PPU or Camera lookup in the new operation.
+Require valid texture/backend and finite representable geometry, no
+implicit fallback, preserve native state, no per-sprite viewport
+changes, and use planar alpha composition without spatial depth.
+Keep existing operations unchanged. First direct parity tests use
+explicit logical dimensions matching the actual drawing region; Fit,
+SDL viewport/scale reconciliation and clipping beyond that test scope
+are separate integration gates, not presumed complete.
+
+Propose explicit engine-owned pass intent, not an inference from
+orthographic mode or renderer selection. Spatial cameras remain on
+IRenderer3D, including isometric/dimetric/top-down spatial presets.
+For a future explicitly selected planar pass with no authored camera,
+propose a documented default framing from logical canvas and PPU;
+with an explicit missing/invalid/unsupported camera, skip that pass
+and report the reason instead of silently using another camera.
+Existing projects keep their current dispatch until deliberate
+migration; do not add or persist a project mode or fallback setting
+without review. User gameplay code need not render manually.
+
+This is a shared vtable change, requiring explicit owner approval
+and a rebuild of Engine, Editor, Game, launcher and all test consumers
+including mocks. Native asymmetric pixel parity and state restoration
+are required before acceptance; no new renderer interface and no
+silent default/no-op implementation on the common contract.
+SGS-ARCH-003 remains open. No unrelated save system changes; no main/tag
+changes. No build necessary for this documentation-only checkpoint.
