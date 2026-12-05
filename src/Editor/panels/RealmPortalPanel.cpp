@@ -17,6 +17,7 @@
 #include <Salix/rendering/IRenderer.h>
 #include <Salix/rendering/IRenderer3D.h>
 #include <Salix/rendering/IRenderTargetProvider.h>
+#include <Salix/rendering/PlanarPresentationPass.h>
 #include <Salix/rendering/DummyCamera.h>
 #include <Salix/rendering/ICamera.h>
 #include <Salix/rendering/opengl/OpenGLRenderer.h>
@@ -48,6 +49,8 @@ namespace Salix {
         bool is_panel_focused_this_frame = false;
         std::unique_ptr<DummyCamera> failsafe_camera;
         ICamera* game_camera = nullptr;  
+        bool planar_frame_ready = false;
+        void render_planar();
         void draw_realm(IRenderer3D* renderer);
         void draw_lock_button();
         
@@ -64,6 +67,7 @@ namespace Salix {
     void RealmPortalPanel::initialize(EditorContext* context) {
 
         pimpl->context = context;
+        pimpl->planar_frame_ready = false;
 
         if (!pimpl->context || !pimpl->context->init_context || !pimpl->context->init_context->renderer) {
             std::cerr << "RealmPortalPanel Error: Renderer is not available, cannot create framebuffer!" << std::endl;
@@ -140,6 +144,7 @@ namespace Salix {
 #ifdef SALIX_TESTS_ENABLED
     void RealmPortalPanel::draw_lock_button_for_testing() { pimpl->draw_lock_button(); }
     ICamera* RealmPortalPanel::get_game_camera_for_testing() const { return pimpl->game_camera; }
+    bool RealmPortalPanel::has_planar_frame_for_testing() const { return pimpl->planar_frame_ready; }
 #endif
 
     void RealmPortalPanel::on_gui_update() {
@@ -173,15 +178,21 @@ namespace Salix {
                 pimpl->framebuffer_id = renderer->create_framebuffer(
                     (int)new_size.x, (int)new_size.y);
                 pimpl->viewport_size = new_size;
+                pimpl->planar_frame_ready = false;
 
-                if (pimpl->context && pimpl->context->main_camera) {
+                // A planar Camera's logical canvas is descriptor-owned, not panel-owned.
+                if (pimpl->context && pimpl->context->main_camera &&
+                    pimpl->context->project_config.rendering_settings.intent != ProjectRenderingIntent::Planar2D) {
                     pimpl->context->main_camera->set_viewport_size(
                     (int)new_size.x, (int)new_size.y
                     );
                 }
             }
 
-            if (pimpl->framebuffer_id != 0) {
+            const bool planar = pimpl->context->project_config.rendering_settings.intent == ProjectRenderingIntent::Planar2D;
+            if (planar && !pimpl->planar_frame_ready) {
+                ImGui::TextUnformatted("Planar preview unavailable");
+            } else if (pimpl->framebuffer_id != 0) {
                 ImTextureID tex_id = renderer->get_framebuffer_texture_id(pimpl->framebuffer_id);
                 if (tex_id != 0) {
                     ImGui::Image(tex_id, pimpl->viewport_size, ImVec2(0, 1), ImVec2(1, 0));
@@ -204,8 +215,16 @@ namespace Salix {
 
 
     void RealmPortalPanel::on_render() {
-        if (!pimpl->is_visible || !pimpl->context || !pimpl->context->active_realm ||
+        pimpl->planar_frame_ready = false;
+        if (!pimpl->is_visible || !pimpl->context || !pimpl->context->init_context || !pimpl->context->active_realm ||
             !pimpl->failsafe_camera || pimpl->framebuffer_id == 0) {
+            return;
+        }
+
+        if (pimpl->context->project_config.rendering_settings.intent == ProjectRenderingIntent::Planar2D) {
+            // No borrowed camera or legacy fallback in this branch.
+            pimpl->game_camera = nullptr;
+            pimpl->render_planar();
             return;
         }
 
@@ -263,6 +282,44 @@ namespace Salix {
         targets->end_render_pass();
     }
 
+
+    void RealmPortalPanel::Pimpl::render_planar() {
+        auto& settings = context->project_config.rendering_settings;
+        auto& realm = *context->active_realm;
+        // The Editor's offscreen GUI currently requires native OpenGL.
+        auto* renderer = dynamic_cast<OpenGLRenderer*>(context->renderer);
+        if (!renderer || renderer != context->init_context->renderer ||
+            !renderer->get_sdl_gl_context() ||
+            SDL_GL_GetCurrentContext() != renderer->get_sdl_gl_context() ||
+            SDL_GL_GetCurrentWindow() != renderer->get_sdl_window() ||
+            !renderer->get_framebuffer_texture_id(framebuffer_id) ||
+            !settings.is_valid() || !realm_has_only_planar_renderables(realm)) return;
+        const auto fit = make_drawable_fit_viewport(settings.logical_width, settings.logical_height,
+            static_cast<int>(viewport_size.x), static_cast<int>(viewport_size.y));
+        const auto camera = resolve_realm_planar_view(realm, settings.logical_width,
+            settings.logical_height, settings.pixels_per_unit);
+        if (!fit || !camera.view) return;
+
+        // Scope the descriptor density to this pass; Designer and GUI retain
+        // their existing policy. No window-session acquisition on an FBO.
+        const float previous_ppu = renderer->get_pixels_per_unit();
+        if (!std::isfinite(previous_ppu) || previous_ppu <= 0) return;
+        struct RestorePPU {
+            IRenderer& renderer;
+            float previous;
+            ~RestorePPU() { renderer.set_pixels_per_unit(previous); }
+        } density{*renderer, previous_ppu};
+        renderer->set_pixels_per_unit(settings.pixels_per_unit);
+        if (renderer->get_pixels_per_unit() != settings.pixels_per_unit) return;
+        renderer->begin_render_pass(framebuffer_id);
+        struct EndPass {
+            IRenderTargetProvider& target;
+            ~EndPass() { target.end_render_pass(); }
+        } pass{*renderer};
+        const auto result = present_planar_sprites(realm, *renderer, *fit, *camera.view);
+        // Never display old or partially rejected pixels as a valid preview.
+        planar_frame_ready = result && result->valid_input && result->rejected == 0;
+    }
 
     // A small struct to hold all the info needed for a single draw call
 struct RenderJob {

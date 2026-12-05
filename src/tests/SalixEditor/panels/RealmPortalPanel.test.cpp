@@ -276,3 +276,202 @@ TEST_SUITE("CRI071g") {
         CHECK(f.c.renderer.ends == 1);
     }
 }
+
+#include <Salix/rendering/opengl/OpenGLRenderer.h>
+#include <Salix/rendering/DummyCamera.h>
+#include <Salix/window/WindowConfig.h>
+#include <Salix/ecs/RenderableElement.h>
+#include <cmath>
+#include <cstdlib>
+
+namespace {
+using namespace EditorCri;
+struct Cri077dOtherRenderable final : Salix::RenderableElement {
+    const char* get_class_name() const override {return "OtherRenderable";}
+    void on_load(const Salix::InitContext&) override {}
+    void render(Salix::IRenderer*) override {}
+};
+struct Cri077dSDL {
+    std::string previous;
+    bool had=false, ready=false;
+    Cri077dSDL() {
+        if (const char* v=SDL_getenv("SDL_VIDEODRIVER")) {had=true;previous=v;}
+        SDL_Quit();
+#ifdef _WIN32
+        SDL_setenv("SDL_VIDEODRIVER","windows",1);
+#endif
+        ready=SDL_Init(SDL_INIT_VIDEO|SDL_INIT_TIMER)==0;
+    }
+    ~Cri077dSDL() {
+        SDL_Quit();
+        if (had) SDL_setenv("SDL_VIDEODRIVER",previous.c_str(),1);
+#ifdef _WIN32
+        else _putenv_s("SDL_VIDEODRIVER","");
+#endif
+    }
+};
+std::filesystem::path cri077d_shaders() {
+    namespace fs=std::filesystem;
+    auto root=fs::absolute(fs::path(__FILE__)).parent_path();
+    while (root.has_parent_path() && root.parent_path()!=root &&
+           !fs::exists(root/"Assets/Shaders")) root=root.parent_path();
+    REQUIRE(fs::is_directory(root/"Assets/Shaders"));
+    return root/"Assets/Shaders";
+}
+}
+
+TEST_SUITE("CRI077d1") {
+    TEST_CASE("Planar Portal rejects nonnative target without legacy fallback or camera mutation") {
+        PortalSprites v;
+        auto& f=v.fixture;
+        v.sprite(21,"a.png");
+        f.c.ctx.project_config.rendering_settings.intent=Salix::ProjectRenderingIntent::Planar2D;
+        f.panel.on_render();
+        CHECK_FALSE(f.panel.has_planar_frame_for_testing());
+        CHECK(v.draws().empty());
+        CHECK(f.c.renderer.begins==0);
+        CHECK(f.c.renderer.planar_sprite_calls==0);
+        CHECK(f.realm.get_main_camera_entity_id()==EditorCri::id(11));
+        // The GUI must not display an old framebuffer after a rejection.
+        EditorCri::GuiFrame g;
+        f.c.renderer.framebuffer_texture=ImTextureID(77);
+        for(int i=0;i<2;++i) g.frame([&]{
+            ImGui::SetNextWindowSize(ImVec2(500,400),ImGuiCond_Always);
+            f.panel.on_gui_update();
+        });
+        auto* data=ImGui::GetDrawData();
+        REQUIRE(data);
+        bool found=false;
+        for(int i=0;i<data->CmdListsCount;++i)
+            for(const auto& cmd:data->CmdLists[i]->CmdBuffer)
+                if(cmd.GetTexID()==ImTextureID(77)) found=true;
+        CHECK_FALSE(found);
+        // Legacy remains independently available on the existing path.
+        f.c.ctx.project_config.rendering_settings.intent=Salix::ProjectRenderingIntent::Legacy;
+        v.render();
+        REQUIRE(v.draws().size()==1);
+    }
+    TEST_CASE("Planar Portal resize does not change the selected Camera projection") {
+        EditorCri::GuiFrame g;
+        PortalFixture f;
+        auto* camera=f.add_camera(11);
+        REQUIRE(camera);
+        f.select(11);
+        f.c.ctx.main_camera=camera;
+        f.c.ctx.project_config.rendering_settings.intent=Salix::ProjectRenderingIntent::Planar2D;
+        camera->set_viewport_size(100,100);
+        const auto before=camera->get_projection_matrix();
+        for(int i=0;i<2;++i) g.frame([&]{
+            ImGui::SetNextWindowSize(ImVec2(600,300),ImGuiCond_Always);
+            f.panel.on_gui_update();
+        });
+        CHECK(f.c.renderer.creates>=2);
+        CHECK(camera->get_projection_matrix()==before);
+        CHECK_FALSE(f.panel.has_planar_frame_for_testing());
+    }
+    TEST_CASE("Planar Portal renders actual OpenGL framebuffer pixels with scoped density and Camera policy") {
+        const auto shaders=cri077d_shaders();
+        EditorCri::TempRealm temp;
+        EditorCri::ScopedWorkingDir working(temp);
+        namespace fs=std::filesystem;
+        fs::create_directories("Assets/Shaders");
+        fs::copy(shaders,"Assets/Shaders",fs::copy_options::recursive);
+        Cri077dSDL sdl;
+        REQUIRE(sdl.ready);
+        Salix::OpenGLRenderer renderer;
+        Salix::WindowConfig config; config.title="CRI077d1 Portal"; config.width=128; config.height=96;
+        REQUIRE(renderer.initialize(config));
+        const auto read=reinterpret_cast<PFNGLREADPIXELSPROC>(SDL_GL_GetProcAddress("glReadPixels"));
+        const auto get=reinterpret_cast<PFNGLGETINTEGERVPROC>(SDL_GL_GetProcAddress("glGetIntegerv"));
+        REQUIRE(read);
+        REQUIRE(get);
+        const auto image=fs::absolute("Green.bmp");
+        std::unique_ptr<SDL_Surface,decltype(&SDL_FreeSurface)> surface(
+            SDL_CreateRGBSurfaceWithFormat(0,8,8,32,SDL_PIXELFORMAT_RGBA32),SDL_FreeSurface);
+        REQUIRE(surface);
+        REQUIRE(SDL_FillRect(surface.get(),nullptr,SDL_MapRGBA(surface->format,0,255,0,255))==0);
+        REQUIRE(SDL_SaveBMP(surface.get(),image.string().c_str())==0);
+        Salix::AssetManager assets;
+        assets.initialize(&renderer);
+        EditorCri::PanelContext c;
+        Salix::Realm realm;
+        Salix::RealmPortalPanel panel;
+        c.init.renderer=&renderer;
+        c.ctx.renderer=&renderer;
+        c.ctx.active_realm=&realm;
+        auto& settings=c.ctx.project_config.rendering_settings;
+        settings.intent=Salix::ProjectRenderingIntent::Planar2D;
+        settings.logical_width=32;settings.logical_height=64;settings.pixels_per_unit=10;
+        auto* sprite=EditorCri::add_textured_sprite(realm,assets,21,image.string().c_str());
+        sprite->get_owner()->get_transform()->set_position(1.6f,3.2f,0);
+        panel.initialize(&c.ctx);
+        REQUIRE(panel.get_framebuffer_id()!=0);
+        Salix::DummyCamera previous_camera;
+        renderer.set_active_camera(&previous_camera);
+        renderer.set_pixels_per_unit(23);
+        renderer.set_viewport(3,4,100,80);
+        const auto sample=[&](int x,int y,int r,int g,int b){
+            renderer.begin_render_pass(panel.get_framebuffer_id());
+            unsigned char rgba[4]{};
+            read(x,y,1,1,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
+            renderer.end_render_pass();
+            CHECK(std::abs(int(rgba[0])-r)<=2);
+            CHECK(std::abs(int(rgba[1])-g)<=2);
+            CHECK(std::abs(int(rgba[2])-b)<=2);
+        };
+        auto* camera=realm.create_entity(EditorCri::id(11),"Camera")->add_element<Salix::Camera>();
+        REQUIRE(camera);
+        camera->get_owner()->get_transform()->set_position(1.6f,3.2f,10);
+        camera->set_projection_mode(Salix::ProjectionMode::Orthographic);
+        camera->set_orthographic_size(6.4f);
+        camera->set_viewport_size(100,100);
+        const auto projection=camera->get_projection_matrix();
+        const auto check_state=[&]{
+            CHECK(renderer.get_pixels_per_unit()==23);
+            CHECK(renderer.get_active_camera()==&previous_camera);
+            CHECK(renderer.get_current_framebuffer_binding()==0);
+            GLint viewport[4]{};
+            get(GL_VIEWPORT,viewport);
+            CHECK(viewport[0]==3);CHECK(viewport[1]==4);
+            CHECK(viewport[2]==100);CHECK(viewport[3]==80);
+        };
+        panel.on_render();
+        REQUIRE(panel.has_planar_frame_for_testing());
+        sample(640,360,0,255,0);
+        sample(0,360,0,0,0);
+        // At descriptor PPU the sprite is 90 drawable pixels wide, not
+        // the smaller sprite that the previous renderer density produces.
+        sample(610,360,0,255,0);
+        check_state();
+        realm.set_active_camera_entity(EditorCri::id(11));
+        panel.on_render();
+        REQUIRE(panel.has_planar_frame_for_testing());
+        sample(640,360,0,255,0);
+        CHECK(camera->get_projection_matrix()==projection);
+        check_state();
+        camera->set_projection_mode(Salix::ProjectionMode::Perspective);
+        panel.on_render();
+        CHECK_FALSE(panel.has_planar_frame_for_testing());
+        CHECK(realm.get_main_camera_entity_id()==EditorCri::id(11));
+        check_state();
+        camera->set_projection_mode(Salix::ProjectionMode::Orthographic);
+        auto* unsupported=realm.create_entity("Unsupported")->add_element<Cri077dOtherRenderable>();
+        REQUIRE(unsupported);
+        panel.on_render();
+        CHECK_FALSE(panel.has_planar_frame_for_testing());
+        check_state();
+        unsupported->set_visibility(false);
+        panel.on_render();
+        REQUIRE(panel.has_planar_frame_for_testing());
+        sample(640,360,0,255,0);
+        check_state();
+        // Unresolved selection must not be erased or replaced with default framing.
+        realm.set_main_camera_entity(EditorCri::id(99));
+        panel.on_render();
+        CHECK_FALSE(panel.has_planar_frame_for_testing());
+        CHECK(realm.get_main_camera_entity_id()==EditorCri::id(99));
+        check_state();
+        renderer.set_active_camera(nullptr);
+        renderer.delete_framebuffer(panel.get_framebuffer_id());
+    }
+}

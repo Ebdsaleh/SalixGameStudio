@@ -41,3 +41,13 @@ isolated temporary project directory, copy shader assets for GL.
 Expected Engine 1560 selected, Game 20 full cases. Native validation
 pending. No coverage rerun. Next Editor presentation and authored
 Realm conversion before actual Ghost Test. Audit findings open.
+
+## Native acceptance
+
+5 December 2026, ERIDU Windows x64 Debug, revision 412d91b9.
+Application and Engine tests rebuilt successfully; configure exit 0.
+Engine targeted: 1560/1560 cases, 8320/8320 assertions, 7027 filtered.
+Full Game: 20/20 cases, 549/549 assertions, zero skipped.
+Zero failures in both runs. Native SDL and GL gameplay test cases passed.
+Game log follows the pinned Engine run but does not independently print HEAD.
+MSB8028 persists in the Engine build. No fresh coverage; audit findings open.

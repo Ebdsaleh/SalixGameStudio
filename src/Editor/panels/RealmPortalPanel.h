@@ -35,6 +35,7 @@ namespace Salix {
 #ifdef SALIX_TESTS_ENABLED
             void draw_lock_button_for_testing();
             ICamera* get_game_camera_for_testing() const;
+            bool has_planar_frame_for_testing() const;
 #endif
 
         private:
