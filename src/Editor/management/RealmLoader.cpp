@@ -9,6 +9,8 @@
 #include <charconv>
 #include <stdexcept>
 #include <initializer_list>
+#include <filesystem>
+#include <cmath>
 
 
 namespace Salix {
@@ -279,6 +281,141 @@ namespace Salix {
                 complete.insert(path.begin(), path.end());
             }
             return {std::move(document), {}};
+        } catch (const std::exception& error) {
+            return {std::nullopt, where + ": " + error.what()};
+        }
+    }
+    namespace {
+        float finite_number(const YAML::Node& node) {
+            const float value = node.as<float>();
+            if (!std::isfinite(value)) throw std::runtime_error("nonfinite number");
+            return value;
+        }
+
+        float number_or(const YAML::Node& data, const char* key, float fallback) {
+            const auto node = data[key];
+            return node ? finite_number(node) : fallback;
+        }
+
+        void validate_tuple(const YAML::Node& node, std::initializer_list<const char*> keys,
+            bool unit_interval, bool nonzero, bool positive) {
+            require_mapping(node, "numeric tuple", keys);
+            for (const auto* key : keys) {
+                const float value = finite_number(node[key]);
+                if (unit_interval && (value < 0 || value > 1))
+                    throw std::runtime_error("tuple value outside [0,1]");
+                if (nonzero && value == 0) throw std::runtime_error("zero scale");
+                if (positive && value <= 0) throw std::runtime_error("nonpositive size");
+            }
+        }
+
+        void validate_texture_reference(const YAML::Node& node, const std::filesystem::path& root) {
+            const auto value = node.as<std::string>();
+            if (value.empty() || value.find_first_of(":\\") != std::string::npos ||
+                value.find('\0') != std::string::npos)
+                throw std::runtime_error("expected project-relative texture path");
+            const std::filesystem::path relative(value);
+            if (relative.is_absolute() || relative.has_root_name() || relative.has_root_directory())
+                throw std::runtime_error("rooted texture path");
+            auto first = relative.begin();
+            if (first == relative.end() || *first != "Assets")
+                throw std::runtime_error("texture must be below Assets");
+            for (const auto& part : relative) {
+                const auto name = part.string();
+                if (name.empty() || name == "." || name == ".." ||
+                    name.back() == '.' || name.back() == ' ')
+                    throw std::runtime_error("invalid texture path segment");
+            }
+            const auto asset = std::filesystem::canonical(root / relative);
+            auto actual = asset.begin();
+            for (auto expected = root.begin(); expected != root.end(); ++expected, ++actual) {
+                if (actual == asset.end() || *actual != *expected)
+                    throw std::runtime_error("texture resolves outside project");
+            }
+            if (actual == asset.end() || *actual != "Assets" || !std::filesystem::is_regular_file(asset))
+                throw std::runtime_error("texture is not a regular file below Assets");
+        }
+
+        void validate_builtin_properties(const ElementArchetype& element,
+            const std::filesystem::path& root, bool selected_camera) {
+            const auto& data = element.data;
+            const auto& type = element.type_name;
+            if (type == "Transform") {
+                require_mapping(data, type, {"name", "visible", "position", "rotation", "scale", "parent_id"});
+                if (const auto node = data["position"]) validate_tuple(node, {"x","y","z"}, false,false,false);
+                if (const auto node = data["rotation"]) validate_tuple(node, {"x","y","z"}, false,false,false);
+                if (const auto node = data["scale"]) validate_tuple(node, {"x","y","z"}, false,true,false);
+                // Historical placeholder only. Entity.parent is authoritative.
+                if (const auto node = data["parent_id"]; node && read_decimal_id(node, "parent_id", true).is_valid())
+                    throw std::runtime_error("nonzero Transform.parent_id is unsupported; use Entity.parent");
+            } else if (type == "BoxCollider") {
+                require_mapping(data, type, {"name", "visible", "size"});
+                if (const auto node = data["size"]) validate_tuple(node, {"x","y","z"}, false,false,true);
+            } else if (type == "Camera") {
+                require_mapping(data, type, {"name", "visible", "active", "projection_mode",
+                    "field_of_view", "orthographic_size", "near_clip", "far_clip"});
+                const auto mode = data["projection_mode"] ? data["projection_mode"].as<std::string>() : "Perspective";
+                if (mode != "Perspective" && mode != "Orthographic")
+                    throw std::runtime_error("unknown projection_mode");
+                if (selected_camera && mode != "Orthographic")
+                    throw std::runtime_error("selected planar Camera must be Orthographic");
+                const float fov = number_or(data,"field_of_view",45.0f);
+                const float height = number_or(data,"orthographic_size",10.0f);
+                const float near_clip = number_or(data,"near_clip",.1f);
+                const float far_clip = number_or(data,"far_clip",1000.0f);
+                if (!(fov > 0 && fov < 180 && height > 0 && near_clip > 0 && far_clip > near_clip))
+                    throw std::runtime_error("invalid Camera projection range");
+            } else if (type == "Sprite2D") {
+                require_mapping(data, type, {"name", "visible", "texture_path", "color", "offset",
+                    "pivot", "flip_h", "flip_v", "use_entity_rotation", "local_rotation",
+                    "sorting_layer", "width", "height"});
+                validate_texture_reference(data["texture_path"], root);
+                if (const auto node = data["color"]) validate_tuple(node, {"r","g","b","a"}, true,false,false);
+                if (const auto node = data["offset"]) validate_tuple(node, {"x","y"}, false,false,false);
+                if (const auto node = data["pivot"]) validate_tuple(node, {"x","y"}, true,false,false);
+                for (const auto* key : {"flip_h","flip_v","use_entity_rotation"})
+                    if (const auto node = data[key]) (void)node.as<bool>();
+                (void)number_or(data,"local_rotation",0.0f);
+                if (const auto node = data["sorting_layer"]) (void)node.as<int>();
+                // Derived hints, not geometry. Verify actual decoded size later.
+                for (const auto* key : {"width","height"})
+                    if (const auto node = data[key]; node && node.as<int>() <= 0)
+                        throw std::runtime_error("nonpositive texture dimension hint");
+            } else {
+                throw std::runtime_error("unsupported built-in conversion component");
+            }
+        }
+    }
+
+    AuthoredRealmReadResult read_planar_realm_for_conversion(
+        const std::string& filepath, const std::string& absolute_project_root) {
+        auto result = read_authored_realm_for_conversion(filepath);
+        if (!result.document) return result;
+        std::string where = "project root";
+        try {
+            const std::filesystem::path requested(absolute_project_root);
+            if (!requested.is_absolute() || !std::filesystem::is_directory(requested))
+                throw std::runtime_error("expected existing absolute project directory");
+            const auto root = std::filesystem::canonical(requested);
+            const auto& document = *result.document;
+            where = "Realm";
+            if (!document.main_camera_entity_id.is_valid())
+                throw std::runtime_error("explicit active Camera required");
+            for (const auto& entity : document.entities) {
+                where = "Entity " + std::to_string(entity.id.get_value());
+                if (!entity.has_element_of_type("Transform") || !entity.has_element_of_type("BoxCollider"))
+                    throw std::runtime_error("explicit Transform and BoxCollider required");
+                const auto entity_where = where;
+                for (const auto& element : entity.elements) {
+                    where = entity_where + "." + element.type_name + " " + std::to_string(element.id.get_value());
+                    const bool selected = element.type_name == "Camera" &&
+                        document.main_camera_entity_id == entity.id;
+                    if (selected && (!entity.is_visible || !element.is_visible))
+                        throw std::runtime_error("selected Camera must be visible");
+                    validate_builtin_properties(element,root,selected);
+                }
+            }
+            return result;
         } catch (const std::exception& error) {
             return {std::nullopt, where + ": " + error.what()};
         }

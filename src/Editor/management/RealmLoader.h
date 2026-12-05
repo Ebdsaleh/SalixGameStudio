@@ -31,4 +31,10 @@ namespace Salix {
     // asset loads, script lifecycle or output file writes.
     EDITOR_API AuthoredRealmReadResult read_authored_realm_for_conversion(const std::string& filepath);
 
+    // Initial built-in Planar2D conversion profile. Includes structural
+    // parsing, property checks and project-relative asset preflight.
+    // Success does not establish runtime readiness or persistence.
+    EDITOR_API AuthoredRealmReadResult read_planar_realm_for_conversion(
+        const std::string& filepath, const std::string& absolute_project_root);
+
 } // namespace Salix

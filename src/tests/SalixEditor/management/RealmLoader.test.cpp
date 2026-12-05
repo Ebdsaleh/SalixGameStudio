@@ -382,3 +382,104 @@ Entities:
         CHECK_FALSE(inactive.document->main_camera_entity_id.is_valid());
     }
 }
+
+
+namespace {
+    using namespace EditorCri;
+    struct PlanarConversionInput {
+        TempRealm file;
+        std::filesystem::path root=std::filesystem::path(file.path()).parent_path();
+        PlanarConversionInput() {
+            std::filesystem::create_directories(root/"Assets"/"Images");
+            std::ofstream out(root/"Assets"/"Images"/"ghost.png",std::ios::binary);
+            out<<"placeholder: semantic preflight does not decode images";
+            out.close();REQUIRE(out.good());
+        }
+        std::string source(const std::string& sprite, const std::string& camera=
+            "active: true, projection_mode: Orthographic", const std::string& transform=
+            "scale: {x: -2, y: 3, z: 1}", const std::string& extra="") {
+            return "Entities: [{id: 11, name: Camera, elements: {Transform: {id: 21}, BoxCollider: {id: 22}, Camera: {id: 23, "+
+                camera+"}}}, {id: 12, name: Ghost, elements: {Transform: {id: 24, "+transform+
+                "}, BoxCollider: {id: 25}, Sprite2D: {id: 26, "+sprite+"}"+extra+"}}]";
+        }
+        AuthoredRealmReadResult read(const std::string& yaml) {
+            return read_planar_realm_for_conversion(file.write(yaml),root.string());
+        }
+        void rejects(const std::string& yaml,const std::string& diagnostic) {
+            INFO(yaml);
+            auto structural=read_authored_realm_for_conversion(file.write(yaml));
+            REQUIRE(structural.document.has_value());
+            auto result=read(yaml);
+            CHECK_FALSE(result.document.has_value());
+            CHECK(result.error.find(diagnostic)!=std::string::npos);
+        }
+    };
+}
+TEST_SUITE("CRI077e2") {
+    using namespace EditorCri;
+    TEST_CASE("Planar semantic preflight accepts built-in properties without loading assets") {
+        PlanarConversionInput f;
+        auto result=f.read(f.source("texture_path: Assets/Images/ghost.png, width: 8, height: 8, "
+            "color: {r: 1, g: 0.5, b: 0, a: 0.25}, pivot: {x: 0, y: 1}, "
+            "offset: {x: -2, y: 3}, flip_h: true, flip_v: false, use_entity_rotation: false, "
+            "local_rotation: -45, sorting_layer: -3",
+            "active: true, projection_mode: Orthographic, orthographic_size: 7.2, near_clip: 0.5, far_clip: 100",
+            "parent_id: 0, position: {x: 1, y: 2, z: 2000}, scale: {x: -2, y: 3, z: 1}"));
+        REQUIRE(result.document.has_value());
+        CHECK(result.error.empty());
+        CHECK(result.document->main_camera_entity_id==id(11));
+        REQUIRE(result.document->entities.size()==2);
+        const auto& ghost=result.document->entities[1];
+        REQUIRE(ghost.elements.size()==3);
+        CHECK(ghost.elements[0].data["scale"]["x"].as<int>()==-2);
+        CHECK(ghost.elements[2].data["width"].as<int>()==8);
+        CHECK(ghost.elements[2].data["texture_path"].as<std::string>()=="Assets/Images/ghost.png");
+        CHECK(ghost.elements[2].data["sorting_layer"].as<int>()==-3);
+        CHECK(ghost.elements[2].data["flip_h"].as<bool>());
+    }
+    TEST_CASE("Planar semantic preflight rejects unknown components and properties") {
+        PlanarConversionInput f;
+        f.rejects(f.source("texture_path: Assets/Images/ghost.png, typo: 2"),"unsupported field 'typo'");
+        f.rejects(f.source("texture_path: Assets/Images/ghost.png",
+            "active: true, projection_mode: Orthographic","scale: {x: -2, y: 3, z: 1}",
+            ", NativeScript: {id: 27}"),"unsupported built-in conversion component");
+        f.rejects("Entities: [{id: 11, name: Camera, elements: {Camera: {id: 21, active: true, projection_mode: Orthographic}}}]",
+            "explicit Transform and BoxCollider required");
+    }
+    TEST_CASE("Planar semantic preflight rejects invalid numeric tuples and sprite fields") {
+        PlanarConversionInput f;
+        const std::string prefix="texture_path: Assets/Images/ghost.png, ";
+        for(const auto* suffix : {"pivot: {x: -1, y: 0}", "pivot: {x: 0, x: 1}",
+            "color: {r: 1, g: 1, b: 1, a: 2}", "offset: {x: .nan, y: 0}",
+            "local_rotation: .inf", "sorting_layer: 1.5", "flip_h: maybe", "width: 0"})
+            f.rejects(f.source(prefix+suffix),"Sprite2D");
+        for(const auto* transform : {"scale: {x: 0, y: 1, z: 1}", "rotation: {x: 0, y: .inf, z: 0}",
+            "parent_id: 11", "position: {x: 1, y: 2}"})
+            f.rejects(f.source("texture_path: Assets/Images/ghost.png",
+                "active: true, projection_mode: Orthographic",transform),"Transform");
+        f.rejects("Entities: [{id: 11, name: Camera, elements: {Transform: {id: 21}, BoxCollider: {id: 22, size: {x: 0, y: 1, z: 1}}, Camera: {id: 23, active: true, projection_mode: Orthographic}}}]","BoxCollider");
+    }
+    TEST_CASE("Planar semantic preflight rejects invalid selected Camera policy") {
+        PlanarConversionInput f;
+        const std::string sprite="texture_path: Assets/Images/ghost.png";
+        f.rejects(f.source(sprite,"active: false, projection_mode: Orthographic"),"explicit active Camera required");
+        for(const auto* camera : {"active: true, projection_mode: Perspective",
+            "active: true, projection_mode: 1", "active: true, projection_mode: Orthographic, visible: false",
+            "active: true, projection_mode: Orthographic, orthographic_size: 0",
+            "active: true, projection_mode: Orthographic, near_clip: 10, far_clip: 1",
+            "active: true, projection_mode: Orthographic, field_of_view: .nan"})
+            f.rejects(f.source(sprite,camera),"Camera");
+    }
+    TEST_CASE("Planar semantic preflight rejects missing or escaping texture references") {
+        PlanarConversionInput f;
+        for(const auto* value : {"''", "'C:/ghost.png'", "'/Assets/Images/ghost.png'",
+            "'Assets/../ghost.png'", "'Assets/Images/ghost.png:stream'", "'Assets/Images'",
+            "'Assets/Images/missing.png'", "'Other/ghost.png'", "'Assets/Images/./ghost.png'",
+            "'Assets\\Images\\ghost.png'"})
+            f.rejects(f.source(std::string("texture_path: ")+value),"Sprite2D");
+        auto bad_root=read_planar_realm_for_conversion(
+            f.file.write(f.source("texture_path: Assets/Images/ghost.png")),"relative");
+        CHECK_FALSE(bad_root.document.has_value());
+        CHECK(bad_root.error.find("project root")!=std::string::npos);
+    }
+}

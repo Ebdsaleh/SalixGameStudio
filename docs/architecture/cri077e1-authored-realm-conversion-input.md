@@ -61,3 +61,11 @@ No conversion output, new schema migration, Editor menu or runtime
 dispatch changes here. Native validation pending. Expected full Editor
 1206 cases; focused CRI077e1 5 plus existing RealmLoader suites.
 No fresh coverage or audit closure.
+
+## Native acceptance — CRI077e1
+
+5 December 2026 ERIDU Windows x64 Debug, af74e9e3. Both configurations
+and builds succeeded. Focused 37/37 cases, 213/213 assertions, 1169
+intentionally filtered. Full Editor 1206/1206 cases, 8354/8354 assertions,
+zero failed/skipped. +5 cases, +98 assertions. Separate configure log
+is the earlier 18:17 run. No fresh coverage or audit closure.
