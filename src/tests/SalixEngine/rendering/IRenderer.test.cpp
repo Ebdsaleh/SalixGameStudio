@@ -854,3 +854,14 @@ TEST_SUITE("CRI074c") {
         check_texture_state();
     }
 }
+
+#include <Tests/SalixEngine/rendering/PlanarSpritePassFixtures.h>
+TEST_SUITE("CRI075b") {
+    TEST_CASE("SDL native authored Realm uses shared planar sprite pass") {
+        CRI072bSpriteFixture f;
+        SDL_Rect region{}; SDL_RenderGetViewport(f.native,&region);
+        Cri075b::authored_pass(*f.run.renderer(),f.file.path,region.w,region.h,
+            [&](int x,int y,int r,int g,int b,int t){f.pixel(x,y,r,g,b,t);},
+            [&]{f.run.renderer()->clear();});
+    }
+}

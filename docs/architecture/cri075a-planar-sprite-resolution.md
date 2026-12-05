@@ -44,3 +44,14 @@ git pull --ff-only && git log -1 --oneline && salix set-test Engine && salix con
 At least 887 cases (878 + nine; additionally selected existing
 Sprite2D suites). Actual count from native output. No ABI rebuild
 required for this isolated helper. Native validation pending.
+
+## Native acceptance
+
+5 December 2026 ERIDU, HEAD test/origin/test 9a7164f2. Engine scope,
+CMake configure exit 0, PlanarSpriteResolver.test.cpp compiled,
+test executable linked. 1064/1064 cases, 5440/5440 assertions,
+zero failures, 7461 intentionally filtered, doctest SUCCESS.
+Nine new tests and 177 additional existing Sprite2D tests selected
+relative to CRI074c; 905 additional passing assertions. MSB8028
+persists. Accept isolated resolver; no fresh coverage measurement.
+Inheritance choice remains provisional until dispatch migration.

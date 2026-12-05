@@ -996,3 +996,13 @@ TEST_SUITE("CRI074c") {
         polygon(GL_FRONT_AND_BACK,GL_FILL);
     }
 }
+
+#include <Tests/SalixEngine/rendering/PlanarSpritePassFixtures.h>
+TEST_SUITE("CRI075b") {
+    TEST_CASE("OpenGL native authored Realm uses shared planar sprite pass") {
+        CRI072dGLSpriteFixture f;
+        Cri075b::authored_pass(f.run.renderer,f.file.path,f.width,f.height,
+            [&](int x,int y,int r,int g,int b,int t){f.pixel(x,y,r,g,b,t);},
+            [&]{f.clear_buffers(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);});
+    }
+}
