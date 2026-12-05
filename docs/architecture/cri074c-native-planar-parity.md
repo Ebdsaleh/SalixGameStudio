@@ -69,3 +69,17 @@ natively executed. Repeat the original 878-case regression; the
 assertion count will increase. No virtual ABI change. Engine DLL is
 modified so rebuild via the existing Engine test target. No new
 coverage measurement or audit closure.
+
+## Corrected native acceptance
+
+5 December 2026 ERIDU, HEAD test/origin/test 6c2acbc8.
+CMake configure exit 0, SDLRenderer.cpp and both renderer test
+translation units compiled, Engine DLL and test executable linked.
+878/878 selected tests, 4535/4535 assertions, zero failures,
+7638 intentionally filtered, doctest SUCCESS. Both previous failures
+resolved, including strengthened modulation and RenderCopy checks.
+43 additional assertions vs first CRI074c attempt, 416 more than
+CRI074b. MSB8028 persists. This accepts isolated matched-region
+native RGB parity and the tested state restoration, not full runtime
+integration, filtering/performance or every native state. No fresh
+coverage measurement. Proceed to shared Sprite2D geometry.
