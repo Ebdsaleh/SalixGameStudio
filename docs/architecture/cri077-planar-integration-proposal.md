@@ -143,3 +143,6 @@ Future design considerations (not approved API or serialization):
 This note does not authorize new child inheritance flags, schema or
 Transform changes during CRI077. Keep the Ghost Test and renderer audit
 remediation on the existing course.
+
+CRI077a implements the approved descriptor-only foundation; see
+[CRI077a](cri077a-project-rendering-settings.md). Native acceptance pending.

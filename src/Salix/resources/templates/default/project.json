@@ -1,18 +1,26 @@
-{ "project_data": {
-    "project_path": "",
-    "project_file": "",
-    "project_name": "TestProject", 
-    "scenes": [ 
-      {
-        "name": "Default.scene",
-        "path": "Assets/Scenes/Default.scene" }
-      ],
-    "starting_scene": "Default"
-
-  },
-  "build_settings": {
-    "engine_version": "0.1.0",
-    "game_dll_name": "TestProject.dll"
-  }  
+{
+    "project_data": {
+        "project_path": "",
+        "project_file": "",
+        "project_name": "TestProject",
+        "realms": [
+            {
+                "name": "Default",
+                "path": "Assets/Realms/Default.realm"
+            }
+        ],
+        "starting_realm": "Default"
+    },
+    "build_settings": {
+        "engine_version": "0.1.0",
+        "game_dll_name": "TestProject.dll"
+    },
+    "rendering_settings": {
+        "version": 1,
+        "intent": "Planar2D",
+        "logical_width": 1280,
+        "logical_height": 720,
+        "pixels_per_unit": 100,
+        "presentation": "Fit"
+    }
 }
-

@@ -36,6 +36,7 @@ namespace Salix {
         std::string starting_realm;
         std::map<std::string, std::string> realm_paths;
         InitContext context;
+        ProjectRenderingSettings rendering_settings;
 
         // --- Build Settings (to match BuildSettings in ProjectConfig) ---
         std::string engine_version;
@@ -130,6 +131,16 @@ namespace Salix {
         if (pimpl->realm_manager) {
             pimpl->realm_manager->render(renderer);
         }
+    }
+
+    bool Project::set_rendering_settings(const ProjectRenderingSettings& settings) {
+        if (!settings.is_valid()) return false;
+        pimpl->rendering_settings=settings;
+        return true;
+    }
+
+    const ProjectRenderingSettings& Project::get_rendering_settings() const {
+        return pimpl->rendering_settings;
     }
 
     void Project::set_starting_realm(const std::string& realm_name) {

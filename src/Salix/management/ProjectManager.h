@@ -13,6 +13,7 @@ namespace Salix {
     class IRenderer;
     class AssetManager;
     struct InitContext;
+    struct ProjectRenderingSettings;
 
     // Added SALIX_API to the class declaration.
     class SALIX_API ProjectManager {
@@ -35,6 +36,8 @@ namespace Salix {
             /* Create a new project on the filesystem in a dynamic location (will be used as a'sandbox'for testing.
                 Linking systems together OUTSIDE of our development ecosystem. 'External end-user-developer experience'). */
             bool create_new_external_project(const std::string& project_path, const std::string& project_name);
+            bool create_new_external_project(const std::string& project_path, const std::string& project_name,
+                const ProjectRenderingSettings& settings);
             #ifdef SALIX_TESTS_ENABLED
             static void set_force_serialization_failure_for_testing(bool enabled);
             #endif
@@ -53,7 +56,9 @@ namespace Salix {
             
 
         private:
-        struct Pimpl;
+        bool create_new_external_project_impl(const std::string& project_path,const std::string& project_name,
+                const ProjectRenderingSettings* settings);
+            struct Pimpl;
         std::unique_ptr<Pimpl> pimpl;
         
     };

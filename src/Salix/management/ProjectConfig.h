@@ -2,6 +2,8 @@
 #pragma once
 
 #include <string>
+#include <type_traits>
+#include <Salix/management/ProjectRenderingSettings.h>
 #include <vector>
 #include <cereal/cereal.hpp>
 #include <cereal/types/string.hpp>
@@ -74,6 +76,7 @@ namespace Salix {
 
         // --- Build Settings ---
         BuildSettings build_settings; // Remains the same
+        ProjectRenderingSettings rendering_settings;
 
         // Required for deserialization
         ProjectConfig() = default;
@@ -84,11 +87,23 @@ namespace Salix {
         template<class Archive>
         void serialize(Archive & archive) {
             // Serialize the nested structs, matching the JSON keys
-            archive(
-                cereal::make_nvp("project_data", project_data),
-            
-                cereal::make_nvp("build_settings", build_settings) 
-            );
+            // Preserve the old binary layout; explicit settings require JSON.
+            if constexpr (!std::is_same_v<Archive,cereal::JSONInputArchive> &&
+                          !std::is_same_v<Archive,cereal::JSONOutputArchive>) {
+                if constexpr (Archive::is_saving::value) {
+                    if (!rendering_settings.is_legacy_default())
+                        throw cereal::Exception("Explicit rendering settings require JSON project descriptors");
+                }
+            }
+            archive(cereal::make_nvp("project_data",project_data),
+                    cereal::make_nvp("build_settings",build_settings));
+            if constexpr (std::is_same_v<Archive,cereal::JSONInputArchive>) {
+                read_optional_project_rendering_settings(archive,rendering_settings);
+            } else if constexpr (std::is_same_v<Archive,cereal::JSONOutputArchive>) {
+                archive(cereal::make_nvp("rendering_settings",rendering_settings));
+            } else if constexpr (Archive::is_loading::value) {
+                rendering_settings=ProjectRenderingSettings{};
+            }
         }
     };
 

@@ -1,0 +1,10 @@
+{
+    "value0": {
+        "name": "Default",
+        "path": "Assets/Realms/Default.realm",
+        "main_camera_entity_id": {
+            "id": 0
+        },
+        "entities": []
+    }
+}

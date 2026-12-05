@@ -136,6 +136,17 @@ namespace Salix {
     #endif
 
     bool ProjectManager::create_new_external_project(const std::string& project_path, const std::string& project_name) {
+        return create_new_external_project_impl(project_path,project_name,nullptr);
+    }
+
+    bool ProjectManager::create_new_external_project(const std::string& project_path,const std::string& project_name,
+        const ProjectRenderingSettings& settings) {
+        if (!settings.is_valid()) return false;
+        return create_new_external_project_impl(project_path,project_name,&settings);
+    }
+
+    bool ProjectManager::create_new_external_project_impl(const std::string& project_path,const std::string& project_name,
+        const ProjectRenderingSettings* settings) {
         // --- 1. Construct all paths ---
         std::filesystem::path root_path(project_path);
         std::filesystem::path project_root = root_path / project_name;
@@ -204,6 +215,8 @@ namespace Salix {
                 cereal::make_nvp("project_data", project_config.project_data),
                 cereal::make_nvp("build_settings", project_config.build_settings)
             );
+            read_optional_project_rendering_settings(archive,project_config.rendering_settings);
+            if (settings) project_config.rendering_settings=*settings;
             template_deserialized = true;
 
         } catch (const cereal::Exception& e) {
@@ -270,7 +283,7 @@ namespace Salix {
 
         std::filesystem::path realm_template_src = "src/Salix/resources/templates/default/Assets/Realms/Default.realm";
         //std::filesystem::path realm_manifest_template_src = "src/Salix/resources/templates/default/Assets/Realms/Default.realm.manifest";
-        std::filesystem::path sprite_template_src = "src/Salix/resources/templates/default/Assets/Images/Sprites/test.png";
+        std::filesystem::path sprite_template_src = "src/Salix/resources/templates/default/Assets/Images/sprites/test.png";
         
         std::filesystem::path realm_template_dest = dest_realms_dir / "Default.realm";
         //std::filesystem::path realm_manifest_dest = dest_realms_dir / "Default.realm.manifest";
@@ -312,10 +325,6 @@ namespace Salix {
             return false;
         }
 
-        if (pimpl->active_project) {
-            pimpl->active_project->shutdown(); // Shutdown current project if any
-        }
-
         std::cout << "ProjectManager: Loading project from '" << project_file_path << "'..." << std::endl;
 
         Salix::ProjectConfig loaded_config; // Object to hold deserialized project data
@@ -342,6 +351,10 @@ namespace Salix {
         }
         project_file_is.close(); // Close the file stream after deserialization
 
+        if (pimpl->active_project) {
+            pimpl->active_project->shutdown(); // Shutdown current project if any
+        }
+
         // --- Use the loaded_config to create and initialize the Project ---
         // The Project constructor that takes name and root_path is ideal here.
         pimpl->active_project = std::make_unique<Project>(
@@ -356,6 +369,7 @@ namespace Salix {
             pimpl->active_project->add_realm_path(realm_info.name, realm_info.path);
         }
         pimpl->active_project->set_starting_realm(loaded_config.project_data.starting_realm);
+        pimpl->active_project->set_rendering_settings(loaded_config.rendering_settings);
 
 
         // --- KICK OFF THE CHAIN OF COMMAND ---
@@ -374,10 +388,6 @@ namespace Salix {
             return nullptr;
         }
 
-        if (pimpl->active_project) {
-            pimpl->active_project->shutdown(); // Shutdown current project if any
-        }
-
         std::cout << "ProjectManager: Loading project from '" << project_file_path << "'..." << std::endl;
 
         Salix::ProjectConfig loaded_config; // Object to hold deserialized project data
@@ -404,6 +414,10 @@ namespace Salix {
         }
         project_file_is.close(); // Close the file stream after deserialization
 
+        if (pimpl->active_project) {
+            pimpl->active_project->shutdown(); // Shutdown current project if any
+        }
+
         // --- Use the loaded_config to create and initialize the Project ---
         // The Project constructor that takes name and root_path is ideal here.
         pimpl->active_project = std::make_unique<Project>(
@@ -418,6 +432,7 @@ namespace Salix {
             pimpl->active_project->add_realm_path(realm_info.name, realm_info.path);
         }
         pimpl->active_project->set_starting_realm(loaded_config.project_data.starting_realm);
+        pimpl->active_project->set_rendering_settings(loaded_config.rendering_settings);
 
 
         // --- KICK OFF THE CHAIN OF COMMAND ---

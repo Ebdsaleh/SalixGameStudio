@@ -1,6 +1,7 @@
 // Salix/management/Project.h
 #pragma once
 #include <Salix/core/Core.h>
+#include <Salix/management/ProjectRenderingSettings.h>
 #include <string>
 #include <memory>
 #include <vector>
@@ -31,6 +32,8 @@ namespace Salix {
         // These methods allow the ProjectManager to populate this object with
         // data that would normally be read from a project file.
         void set_starting_realm(const std::string& realm_name);
+        bool set_rendering_settings(const ProjectRenderingSettings& settings);
+        const ProjectRenderingSettings& get_rendering_settings() const;
         void add_realm_path(const std::string& realm_name,  const std::string& path_to_realm_file);
         bool remove_realm_path(const std::string& path_to_realm_file);
 
