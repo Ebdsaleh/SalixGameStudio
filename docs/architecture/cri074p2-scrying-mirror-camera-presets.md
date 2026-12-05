@@ -39,3 +39,36 @@ No new Engine ABI or Game change; no full coverage rerun. Native gate
 pending. After acceptance build launcher for actual Scrying Mirror
 smoke, verify authored save/reopen and independent Camera behavior.
 Then return to CRI074a. SGS-ARCH-003 remains in remediation.
+
+## Native acceptance
+
+ERIDU console and configure logs, 5 December 2026: fast-forward
+531c3c2a..9f3afbd7 (HEAD test, origin/test), Editor scope, CMake
+configure exit 0, ScryingMirrorPanel.cpp and EditorState.cpp compiled,
+SalixEditor.dll linked, ScryingMirrorPanel.test.cpp compiled and
+SalixEditor_tests.exe linked. Combined focused Editor regression:
+423/423 cases, 2747/2747 assertions, zero failures, 736 intentionally
+filtered, doctest SUCCESS. Together with CRI074p Engine acceptance
+at 531c3c2a, 1273 selected cases and 6510 assertions passed across
+separate revisions. All fourteen new cases accepted. No new coverage
+measurement. MSB8028 not printed in this Editor build; not evidence
+that the outstanding Engine build warning was resolved.
+
+## Manual smoke gate (pending)
+
+Build SalixGameStudio in Debug, then open the normal Editor using an
+isolated disposable copy of an existing working project. Do not modify
+the user's original authored content. Select a Camera on its own Entity
+in World Tree; verify the Camera preset dropdown in Scrying Mirror.
+Check Perspective, Side-scrolling, Isometric, Dimetric (2:1), Top-down;
+verify local rotation in Transform, projection mode in Camera, position
+and orthographic size preserved, and RealmPortal output for a correctly
+positioned active Camera. An orientation preset is not auto-framing;
+use an appropriate camera position for the target. Verify Editor
+navigation remains independent, and manually tweak rotation/zoom after
+preset application. Custom should not change anything. Save/reopen
+only the disposable project if the existing Editor workflow supports it;
+report any unavailable save operation as a limitation, not success.
+Capture screenshot(s) and any actual defects. Stop rather than save
+nonfinite transforms. No new interfaces, main/tag change or audit
+closure. Return to CRI074a after smoke review.
