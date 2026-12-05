@@ -479,6 +479,7 @@ TEST_SUITE("CRI077d1") {
 
 #include <Editor/panels/RealmDesignerPanel.h>
 #include <Editor/camera/EditorCamera.h>
+#include <Salix/ecs/BoxCollider.h>
 #include <array>
 
 TEST_SUITE("CRI077d2a") {
@@ -558,6 +559,19 @@ TEST_SUITE("CRI077d2a") {
         camera->set_orthographic_size(7.2f);
         camera->set_viewport_size(100,100);
         realm.set_active_camera_entity(EditorCri::id(11));
+        // Entity creates a BoxCollider even for the gameplay Camera.
+        // Designer draws visible collider triangles in wireframe, including
+        // their diagonals; Portal intentionally does not draw editing overlays.
+        // Isolate the sprite-only contract without removing the colliders
+        // or changing production rendering/picking behavior.
+        auto* sprite_box=sprite->get_owner()->get_element<Salix::BoxCollider>();
+        auto* camera_box=camera->get_owner()->get_element<Salix::BoxCollider>();
+        REQUIRE(sprite_box);
+        REQUIRE(camera_box);
+        sprite_box->set_visibility(false);
+        camera_box->set_visibility(false);
+        CHECK_FALSE(sprite_box->is_visible());
+        CHECK_FALSE(camera_box->is_visible());
         const auto gameplay_projection=camera->get_projection_matrix();
         const auto editor_projection=editor_camera.get_projection_matrix();
         renderer.set_pixels_per_unit(23);
@@ -569,9 +583,14 @@ TEST_SUITE("CRI077d2a") {
             renderer.end_render_pass();
             return RGB{pixel[0],pixel[1],pixel[2]};
         };
-        const auto check_rgb=[](const RGB& actual,const RGB& expected){
-            for(int channel=0;channel<3;++channel)
+        const auto check_rgb=[](const char* comparison,const RGB& actual,const RGB& expected){
+            INFO(comparison);
+            INFO("actual RGB = (" << int(actual[0]) << "," << int(actual[1]) << "," << int(actual[2])
+                 << "), expected RGB = (" << int(expected[0]) << "," << int(expected[1]) << "," << int(expected[2]) << ")");
+            for(int channel=0;channel<3;++channel) {
+                CAPTURE(channel);
                 CHECK(std::abs(int(actual[channel])-int(expected[channel]))<=2);
+            }
         };
         for(int flip=0;flip<4;++flip) {
             CAPTURE(flip);
@@ -589,13 +608,15 @@ TEST_SUITE("CRI077d2a") {
                 const int y=(quadrant&2)?340:380; // GL bottom-left origin
                 const auto d=sample(designer.get_framebuffer_id(),x,y);
                 const auto p=sample(portal.get_framebuffer_id(),x,y);
-                check_rgb(p,colours[quadrant^flip]);
-                check_rgb(d,colours[quadrant^flip]);
-                check_rgb(d,p);
+                CAPTURE(x);
+                CAPTURE(y);
+                check_rgb("Portal vs expected",p,colours[quadrant^flip]);
+                check_rgb("Designer vs expected",d,colours[quadrant^flip]);
+                check_rgb("Designer vs Portal",d,p);
             }
             // Outside the quad each panel has its own intended background.
-            check_rgb(sample(designer.get_framebuffer_id(),590,380),RGB{26,26,51});
-            check_rgb(sample(portal.get_framebuffer_id(),590,380),RGB{0,0,0});
+            check_rgb("Designer background",sample(designer.get_framebuffer_id(),590,380),RGB{26,26,51});
+            check_rgb("Portal background",sample(portal.get_framebuffer_id(),590,380),RGB{0,0,0});
             CHECK(renderer.get_pixels_per_unit()==23);
             CHECK(renderer.get_current_framebuffer_binding()==0);
             CHECK(renderer.get_active_camera()==&editor_camera);

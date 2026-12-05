@@ -66,3 +66,32 @@ change the gameplay Camera. Keep spatial editing available as an
 explicitly separate mode, preserve existing Legacy/Spatial paths.
 Picking/gizmo plane and overlay/depth policy need separate validation.
 No production policy change in CRI077d2a.
+
+
+## CRI077d2a native failure and CRI077d2b fixture isolation
+
+5 December 2026 ERIDU Windows x64 Debug, 68b59c69. Incremental
+configure/build succeeded. Full Editor regression: 1171/1172 cases,
+6730/6750 assertions, 1 failed case, 20 failed assertions, zero
+skipped. All failures in the new native comparison at the shared
+RGB helper. Channel errors are 255; grouped by flip 0/1/2/3,
+counts are 4/6/6/4. Prior accepted tests all passed.
+The separate previous configure log is older (17:51, Engine);
+the current build transcript confirms successful configuration.
+
+Source inspection: Entity automatically adds a BoxCollider of unit
+size, including the Camera entity. Designer draws visible colliders
+with green GL_LINE triangles, while Portal does not draw overlays.
+The exact failure counts at quadrants 1 and 2 are consistent with
+green overlay contamination: both expected-vs-actual and cross-panel
+comparisons fail when expected is not green. The original helper
+did not identify the panel or actual RGB, so this is a strong source-
+supported diagnosis, not direct confirmation of sampled colours.
+Hide both automatic colliders in the sprite-only fixture, retain
+every original sample, expected colour, flip and tolerance, and
+label comparisons with actual/expected RGB, sample coordinates and
+channel. Four added assertions for collider presence and visibility.
+No production change. Native rerun pending; expected 1172 cases,
+6754 assertions, zero failures/skips. Do not accept pixel parity
+until the corrected test passes. Visible overlays and interaction
+remain distinct validation work; no fresh coverage or audit closure.
