@@ -38,3 +38,12 @@ persistence; staged export with verified reload. No Engine production
 changes here. Native validation pending; expected 1221 Editor cases,
 52 focused cases including e1/e2/e3a/RealmLoader. No fresh coverage
 or audit closure.
+
+## Native acceptance — CRI077e3b
+
+5 December 2026 ERIDU Windows x64 Debug, 66b9c515. Both configurations
+and builds succeeded. Focused 52/52 cases, 522/522 assertions, 1169
+intentionally filtered. Full Editor 1221/1221 cases, 8663/8663 assertions,
+zero failed/skipped. +5 cases, +71 assertions. Native OpenGL loaded an
+8x4 BMP, rejected corrupted bytes, then recovered after image restoration.
+No fresh coverage or audit closure.

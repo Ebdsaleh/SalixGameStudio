@@ -9,6 +9,11 @@
 #include <Salix/core/InitContext.h>
 #include <fstream>
 #include <cereal/archives/json.hpp>
+#include <cereal/types/vector.hpp>
+#include <unordered_map>
+#include <unordered_set>
+#include <typeinfo>
+#include <type_traits>
 
 namespace Salix {
 
@@ -273,6 +278,106 @@ namespace Salix {
     }
     
 
+    namespace {
+        // Keep the standalone Entity/Element archives unchanged. Visibility
+        // belongs to this versioned, optional Realm-level JSON extension.
+        struct HiddenElementRef {
+            uint64_t owner_id = 0;
+            uint64_t element_id = 0;
+            template<class Archive>
+            void serialize(Archive& archive) {
+                archive(cereal::make_nvp("owner_id", owner_id),
+                        cereal::make_nvp("element_id", element_id));
+            }
+        };
+
+        struct RealmVisibility {
+            int version = 1;
+            std::vector<uint64_t> hidden_entities;
+            std::vector<HiddenElementRef> hidden_elements;
+            template<class Archive>
+            void serialize(Archive& archive) {
+                archive(cereal::make_nvp("version", version),
+                        cereal::make_nvp("hidden_entities", hidden_entities),
+                        cereal::make_nvp("hidden_elements", hidden_elements));
+            }
+            bool empty() const { return hidden_entities.empty() && hidden_elements.empty(); }
+        };
+
+        // The built-ins serialize persistent component identity. Custom
+        // native script serialization does not yet guarantee that contract.
+        bool supports_visibility_record(Element& element) {
+            return typeid(element) == typeid(Transform) ||
+                   typeid(element) == typeid(BoxCollider) ||
+                   typeid(element) == typeid(Camera) ||
+                   typeid(element) == typeid(Sprite2D);
+        }
+
+        struct VisibilityTargets {
+            std::vector<Entity*> entities;
+            std::vector<Element*> elements;
+        };
+
+        VisibilityTargets resolve_visibility_targets(
+            const std::vector<std::unique_ptr<Entity>>& entities,
+            const RealmVisibility& visibility) {
+            if (visibility.version != 1)
+                throw cereal::Exception("Unsupported Realm visibility version");
+            std::unordered_map<uint64_t, Entity*> owners;
+            for (const auto& entity : entities) {
+                if (!entity) continue;
+                const auto id = entity->get_id().get_value();
+                const auto inserted = owners.emplace(id, entity.get());
+                if (!inserted.second) inserted.first->second = nullptr;
+            }
+            const auto resolve_owner = [&](uint64_t id) {
+                const auto found = owners.find(id);
+                if (!id || found == owners.end() || !found->second)
+                    throw cereal::Exception("Missing or ambiguous Realm visibility owner");
+                return found->second;
+            };
+            VisibilityTargets targets;
+            std::unordered_set<Entity*> seen_entities;
+            std::unordered_set<Element*> seen_elements;
+            for (const auto id : visibility.hidden_entities) {
+                auto* owner = resolve_owner(id);
+                if (!seen_entities.insert(owner).second)
+                    throw cereal::Exception("Duplicate hidden Entity record");
+                targets.entities.push_back(owner);
+            }
+            for (const auto& record : visibility.hidden_elements) {
+                auto* owner = resolve_owner(record.owner_id);
+                Element* match = nullptr;
+                for (auto* element : owner->get_all_elements()) {
+                    if (!element || element->get_id().get_value() != record.element_id) continue;
+                    if (match) throw cereal::Exception("Ambiguous hidden Element identity");
+                    match = element;
+                }
+                if (!record.element_id || !match || !supports_visibility_record(*match))
+                    throw cereal::Exception("Missing or unsupported hidden Element");
+                if (!seen_elements.insert(match).second)
+                    throw cereal::Exception("Duplicate hidden Element record");
+                targets.elements.push_back(match);
+            }
+            return targets;
+        }
+
+        RealmVisibility capture_visibility(const std::vector<std::unique_ptr<Entity>>& entities) {
+            RealmVisibility visibility;
+            for (const auto& entity : entities) {
+                if (!entity) continue;
+                const auto id = entity->get_id().get_value();
+                if (!entity->is_visible()) visibility.hidden_entities.push_back(id);
+                for (auto* element : entity->get_all_elements()) {
+                    if (element && !element->is_visible())
+                        visibility.hidden_elements.push_back({id, element->get_id().get_value()});
+                }
+            }
+            if (!visibility.empty()) (void)resolve_visibility_targets(entities, visibility);
+            return visibility;
+        }
+    }
+
     // Serialization
     template <class Archive>
     void Realm::serialize(Archive& archive) {
@@ -282,6 +387,31 @@ namespace Salix {
             cereal::make_nvp("main_camera_entity_id", pimpl->main_camera_entity_id),
             cereal::make_nvp("entities", pimpl->entities)
         );
+        if constexpr (std::is_same_v<Archive, cereal::JSONOutputArchive>) {
+            auto visibility = capture_visibility(pimpl->entities);
+            if (!visibility.empty())
+                archive(cereal::make_nvp("realm_visibility", visibility));
+        } else if constexpr (std::is_same_v<Archive, cereal::JSONInputArchive>) {
+            // Only an absent extension is legacy. Malformed present
+            // metadata must fail, not silently restore visible defaults.
+            archive.setNextName("realm_visibility");
+            try {
+                archive.startNode();
+            } catch (const cereal::Exception& e) {
+                if (std::string(e.what()) ==
+                    "JSON Parsing failed - provided NVP (realm_visibility) not found") return;
+                throw;
+            }
+            if (!archive.getNodeName())
+                throw cereal::Exception("Realm visibility must be a nonempty object");
+            RealmVisibility visibility;
+            visibility.serialize(archive);
+            archive.finishNode();
+            const auto targets = resolve_visibility_targets(pimpl->entities, visibility);
+            // Do not invoke lifecycle until all metadata is validated.
+            for (auto* entity : targets.entities) entity->set_visible(false);
+            for (auto* element : targets.elements) element->set_visibility(false);
+        }
     }
 
 } // namespace Salix

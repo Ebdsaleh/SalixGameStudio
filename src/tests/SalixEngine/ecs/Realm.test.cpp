@@ -1782,3 +1782,158 @@ TEST_SUITE("CRI073d") {
         CHECK(Salix::Realm::load_from_file(path.string(), Salix::InitContext{}) == nullptr);
     }
 }
+
+
+#include <sstream>
+#include <iterator>
+#include <Salix/ecs/Sprite2D.h>
+#include <Salix/ecs/BoxCollider.h>
+
+namespace {
+    std::string cri077e4a_read(const std::filesystem::path& path) {
+        std::ifstream in(path,std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>());
+    }
+    void cri077e4a_write(const std::filesystem::path& path,const std::string& value) {
+        std::ofstream out(path,std::ios::binary|std::ios::trunc);
+        out<<value;out.close();REQUIRE(out.good());
+    }
+    std::string cri077e4a_replace(std::string source,const std::string& from,const std::string& to) {
+        const auto pos=source.find(from);
+        REQUIRE(pos!=std::string::npos);
+        source.replace(pos,from.size(),to);
+        return source;
+    }
+}
+
+TEST_SUITE("CRI077e4a") {
+    using namespace Salix;
+
+    TEST_CASE("Realm JSON preserves independent Entity and built-in Element visibility") {
+        Batch7047RealmFile file("CRI077e4aVisibility");
+        const auto path=file.root/"visibility.realm";
+        Realm source("Visibility",path.string());
+        auto* hidden=source.create_entity(SimpleGuid::from_value(4294967301ULL),"Hidden");
+        auto* visible=source.create_entity(SimpleGuid::from_value(4294967302ULL),"Visible");
+        hidden->set_visible(false);
+        auto* hidden_sprite=hidden->add_element<Sprite2D>();
+        auto* visible_sprite=visible->add_element<Sprite2D>();
+        hidden_sprite->set_id(SimpleGuid::from_value(4294967311ULL));
+        visible_sprite->set_id(SimpleGuid::from_value(4294967312ULL));
+        visible_sprite->set_visibility(false);
+        visible->get_element<BoxCollider>()->set_visibility(false);
+        hidden->get_transform()->set_visibility(false);
+        const auto bounds_id=visible->get_element<BoxCollider>()->get_id();
+        const auto transform_id=hidden->get_transform()->get_id();
+        auto* camera=visible->add_element<Camera>();
+        source.set_active_camera_entity(visible->get_id());
+        REQUIRE(source.save_to_file(path.string()));
+        CHECK(cri077e4a_read(path).find("\"realm_visibility\"")!=std::string::npos);
+        auto loaded=Realm::load_from_file(path.string(),InitContext{});
+        REQUIRE(loaded);
+        const auto entities=loaded->get_entities();
+        REQUIRE(entities.size()==2);
+        auto* a=entities[0];auto* b=entities[1];
+        CHECK(a->get_id()==hidden->get_id());CHECK(b->get_id()==visible->get_id());
+        CHECK_FALSE(a->is_visible());CHECK(b->is_visible());
+        REQUIRE(a->get_element<Sprite2D>());REQUIRE(b->get_element<Sprite2D>());
+        CHECK(a->get_element<Sprite2D>()->is_visible());
+        CHECK_FALSE(b->get_element<Sprite2D>()->is_visible());
+        CHECK(b->get_element<Sprite2D>()->get_id()==visible_sprite->get_id());
+        CHECK(b->get_element<Sprite2D>()->get_owner()==b);
+        REQUIRE(a->get_transform());REQUIRE(b->get_element<BoxCollider>());
+        CHECK_FALSE(a->get_transform()->is_visible());
+        CHECK(a->get_transform()->get_id()==transform_id);
+        CHECK_FALSE(b->get_element<BoxCollider>()->is_visible());
+        CHECK(b->get_element<BoxCollider>()->get_id()==bounds_id);
+        CHECK(loaded->get_main_camera_entity_id()==visible->get_id());
+        REQUIRE(b->get_element<Camera>());
+        CHECK(b->get_element<Camera>()->get_id()==camera->get_id());
+        CHECK(b->get_element<Camera>()->is_visible());
+        CHECK(loaded->get_active_camera()==b->get_element<Camera>());
+        a->set_visible(true);
+        b->get_element<Sprite2D>()->set_visibility(true);
+        CHECK(a->get_element<Sprite2D>()->is_visible());
+        CHECK_FALSE(a->get_transform()->is_visible());
+        CHECK_FALSE(b->get_element<BoxCollider>()->is_visible());
+        REQUIRE(loaded->save_to_file(path.string()));
+        auto again=Realm::load_from_file(path.string(),InitContext{});
+        REQUIRE(again);
+        CHECK(again->get_entities()[0]->is_visible());
+        CHECK(again->get_entities()[1]->get_element<Sprite2D>()->is_visible());
+        CHECK_FALSE(again->get_entities()[0]->get_transform()->is_visible());
+        CHECK_FALSE(again->get_entities()[1]->get_element<BoxCollider>()->is_visible());
+    }
+
+    TEST_CASE("Default visible Realm keeps legacy JSON layout and reloads visible") {
+        Batch7047RealmFile file("CRI077e4aLegacy");
+        const auto path=file.root/"legacy.realm";
+        Realm source("Legacy",path.string());
+        auto* entity=source.create_entity("Visible");
+        entity->add_element<Sprite2D>();
+        REQUIRE(source.save_to_file(path.string()));
+        CHECK(cri077e4a_read(path).find("\"realm_visibility\"")==std::string::npos);
+        auto loaded=Realm::load_from_file(path.string(),InitContext{});
+        REQUIRE(loaded);
+        REQUIRE(loaded->get_entities().size()==1);
+        CHECK(loaded->get_entities()[0]->is_visible());
+        for(auto* element:loaded->get_entities()[0]->get_all_elements()) {
+            REQUIRE(element);CHECK(element->is_visible());
+        }
+    }
+
+    TEST_CASE("Malformed or unsupported Realm visibility records reject load instead of defaulting") {
+        Batch7047RealmFile file("CRI077e4aReject");
+        const auto path=file.root/"bad.realm";
+        Realm source("Rejected",path.string());
+        auto* entity=source.create_entity(SimpleGuid::from_value(880000001ULL),"Hidden");
+        entity->set_visible(false);
+        auto* sprite=entity->add_element<Sprite2D>();
+        sprite->set_id(SimpleGuid::from_value(880000002ULL));sprite->set_visibility(false);
+        REQUIRE(source.save_to_file(path.string()));
+        const auto valid=cri077e4a_read(path);
+        REQUIRE(valid.find("\"realm_visibility\"")!=std::string::npos);
+        // Replace only inside the extension, not the underlying entity payload.
+        const auto start=valid.find("\"realm_visibility\"");
+        const auto prefix=valid.substr(0,start), suffix=valid.substr(start);
+        const auto reject=[&](const std::string& replacement) {
+            cri077e4a_write(path,prefix+replacement);
+            CHECK(Realm::load_from_file(path.string(),InitContext{})==nullptr);
+        };
+        reject(cri077e4a_replace(suffix,"\"version\": 1","\"version\": 2"));
+        reject(cri077e4a_replace(suffix,"\"version\": 1","\"version\": \"bad\""));
+        reject(cri077e4a_replace(suffix,"\"hidden_elements\"","\"missing_elements\""));
+        reject(cri077e4a_replace(suffix,"\"owner_id\": 880000001","\"owner_id\": 880000003"));
+        reject(cri077e4a_replace(suffix,"\"element_id\": 880000002","\"element_id\": 880000003"));
+        reject(cri077e4a_replace(suffix,"\"element_id\": 880000002","\"element_id\": 0"));
+        reject(cri077e4a_replace(suffix,"880000001","880000001, 880000001"));
+        // Present empty object and wrong node kind are not legacy absence.
+        reject("\"realm_visibility\": {}\n    }\n}");
+        reject("\"realm_visibility\": []\n    }\n}");
+        cri077e4a_write(path,valid);
+        auto recovered=Realm::load_from_file(path.string(),InitContext{});
+        REQUIRE(recovered);CHECK_FALSE(recovered->get_entities()[0]->is_visible());
+    }
+
+    TEST_CASE("Ambiguous or invalid hidden identity refuses Realm save") {
+        Batch7047RealmFile file("CRI077e4aAmbiguous");
+        const auto path=file.root/"ambiguous.realm";
+        Realm source;
+        const auto id=SimpleGuid::from_value(880000004ULL);
+        auto* a=source.create_entity(id,"First");
+        auto* b=source.create_entity(id,"Second");
+        a->set_visible(false);
+        CHECK_FALSE(source.save_to_file(path.string()));
+        b->set_id(SimpleGuid::from_value(880000005ULL));
+        auto* sprite=a->add_element<Sprite2D>();
+        sprite->set_id(a->get_transform()->get_id());sprite->set_visibility(false);
+        CHECK_FALSE(source.save_to_file(path.string()));
+        sprite->set_id(SimpleGuid::invalid());
+        CHECK_FALSE(source.save_to_file(path.string()));
+        sprite->set_id(SimpleGuid::from_value(880000006ULL));
+        REQUIRE(source.save_to_file(path.string()));
+        auto loaded=Realm::load_from_file(path.string(),InitContext{});
+        REQUIRE(loaded);CHECK_FALSE(loaded->get_entities()[0]->is_visible());
+        CHECK_FALSE(loaded->get_entities()[0]->get_element<Sprite2D>()->is_visible());
+    }
+}
