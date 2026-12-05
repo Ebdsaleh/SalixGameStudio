@@ -1,6 +1,7 @@
 // Tests for Editor/panels/RealmPortalPanel.
 #include "../fixtures/HeadlessGuiFixtures.h"
 #include <Editor/panels/RealmPortalPanel.h>
+#include <Editor/management/AuthoredRealmBuilder.h>
 #include <Editor/events/OnMainCameraChangedEvent.h>
 #include <Salix/events/BeforeEntityPurgedEvent.h>
 #include <Salix/events/BeforeElementPurgedEvent.h>
@@ -1223,5 +1224,59 @@ TEST_SUITE("CRI077d5f") {
         CHECK(realm.get_main_camera_entity_id()==EditorCri::id(11));
         renderer.set_active_camera(nullptr);
         renderer.delete_framebuffer(panel.get_framebuffer_id());
+    }
+}
+
+
+TEST_SUITE("CRI077e3b") {
+    TEST_CASE("Native conversion asset verification decodes real texture and rejects corrupt bytes") {
+        using namespace Salix;
+        using namespace EditorCri;
+        namespace fs=std::filesystem;
+        const auto shaders=cri077d_shaders();
+        TempRealm temp;
+        ScopedWorkingDir working(temp);
+        fs::create_directories("Assets/Shaders");
+        fs::copy(shaders,"Assets/Shaders",fs::copy_options::recursive);
+        fs::create_directories("Assets/Images");
+        const auto root=fs::current_path();
+        const auto image=root/"Assets"/"Images"/"Ghost.bmp";
+        Cri077dSDL sdl;
+        REQUIRE(sdl.ready);
+        OpenGLRenderer renderer;
+        WindowConfig config;
+        config.title="CRI077e3b Native asset validation";config.width=128;config.height=96;
+        REQUIRE(renderer.initialize(config));
+        std::unique_ptr<SDL_Surface,decltype(&SDL_FreeSurface)> surface(
+            SDL_CreateRGBSurfaceWithFormat(0,8,4,32,SDL_PIXELFORMAT_RGBA32),SDL_FreeSurface);
+        REQUIRE(surface);
+        REQUIRE(SDL_FillRect(surface.get(),nullptr,SDL_MapRGBA(surface->format,255,255,255,255))==0);
+        REQUIRE(SDL_SaveBMP(surface.get(),image.string().c_str())==0);
+        const auto source=R"yaml(Entities:
+  - {id: 11, name: Camera, elements: {Transform: {id: 21, position: {x: 0, y: 0, z: 10}}, BoxCollider: {id: 22}, Camera: {id: 23, active: true, projection_mode: Orthographic, orthographic_size: 7.2}}}
+  - {id: 12, name: Ghost, elements: {Transform: {id: 24, scale: {x: -2, y: 3, z: 1}}, BoxCollider: {id: 25}, Sprite2D: {id: 26, texture_path: Assets/Images/Ghost.bmp, width: 8, height: 4, flip_v: true}}}
+)yaml";
+        const auto path=temp.write(source);
+        ProjectRenderingSettings settings;
+        settings.intent=ProjectRenderingIntent::Planar2D;
+        settings.logical_width=128;settings.logical_height=72;settings.pixels_per_unit=10;
+        renderer.set_pixels_per_unit(23);
+        auto error=validate_planar_realm_assets_for_conversion(path,root.string(),settings,renderer);
+        INFO(error);CHECK(error.empty());
+        CHECK(renderer.get_pixels_per_unit()==23);
+        CHECK(renderer.get_current_framebuffer_binding()==0);
+        CHECK(read_text(path)==source);
+        // Same path, fresh temporary cache: a previous successful texture
+        // must not mask corrupt source bytes on a subsequent conversion.
+        {std::ofstream out(image,std::ios::binary|std::ios::trunc);out<<"not a bitmap";}
+        REQUIRE(read_planar_realm_for_conversion(path,root.string()).document.has_value());
+        error=validate_planar_realm_assets_for_conversion(path,root.string(),settings,renderer);
+        CHECK(error.find("texture load failed")!=std::string::npos);
+        CHECK(renderer.get_pixels_per_unit()==23);
+        CHECK(renderer.get_current_framebuffer_binding()==0);
+        REQUIRE(SDL_SaveBMP(surface.get(),image.string().c_str())==0);
+        error=validate_planar_realm_assets_for_conversion(path,root.string(),settings,renderer);
+        INFO(error);CHECK(error.empty());
+        CHECK(read_text(path)==source);
     }
 }

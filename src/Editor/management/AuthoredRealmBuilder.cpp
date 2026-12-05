@@ -7,6 +7,9 @@
 #include <Salix/ecs/Sprite2D.h>
 #include <Salix/ecs/Camera.h>
 #include <Salix/math/PlanarCameraView.h>
+#include <Salix/rendering/PlanarSpriteResolver.h>
+#include <Salix/assets/AssetManager.h>
+#include <filesystem>
 #include <unordered_map>
 #include <stdexcept>
 #include <cmath>
@@ -141,6 +144,71 @@ namespace Salix {
             return {std::move(input.document), std::move(realm), {}};
         } catch (const std::exception& error) {
             return {std::nullopt, nullptr, where + ": " + error.what()};
+        }
+    }
+
+    std::string validate_planar_realm_assets_for_conversion(
+        const std::string& filepath, const std::string& absolute_project_root,
+        const ProjectRenderingSettings& settings, IRenderer& renderer) {
+        // Cache must outlive every borrowed texture in the detached Realm.
+        AssetManager assets;
+        auto candidate = build_planar_realm_for_conversion(filepath, absolute_project_root, settings);
+        if (!candidate.realm) return candidate.error;
+        std::string where = "Asset validation";
+        try {
+            assets.initialize(&renderer);
+            const auto root = std::filesystem::canonical(absolute_project_root);
+            auto* camera = candidate.realm->get_entity_by_id(
+                candidate.document->main_camera_entity_id)->get_element<Camera>();
+            const auto view = resolve_planar_camera_view(*camera, settings.logical_width, settings.logical_height);
+            if (!view || !planar_detail::representable(view->logical_offset.x) ||
+                !planar_detail::representable(view->logical_offset.y))
+                throw std::runtime_error("invalid planar Camera submission view");
+            for (const auto& authored : candidate.document->entities) {
+                auto* entity = candidate.realm->get_entity_by_id(authored.id);
+                for (const auto& element : authored.elements) {
+                    if (element.type_name != "Sprite2D") continue;
+                    where = "Entity " + std::to_string(authored.id.get_value()) +
+                        ".Sprite2D " + std::to_string(element.id.get_value());
+                    auto* sprite = entity->get_element<Sprite2D>();
+                    if (!sprite) throw std::runtime_error("missing live Sprite2D");
+                    const auto relative = sprite->get_texture_path();
+                    // The strict reader already checked canonical containment.
+                    // Recheck immediately before the load; this is not a
+                    // race-proof filesystem sandbox.
+                    const auto absolute = std::filesystem::canonical(root / relative);
+                    auto actual = absolute.begin();
+                    for (auto expected = root.begin(); expected != root.end(); ++expected, ++actual)
+                        if (actual == absolute.end() || *actual != *expected)
+                            throw std::runtime_error("texture resolves outside project");
+                    if (actual == absolute.end() || *actual != "Assets" ||
+                        !std::filesystem::is_regular_file(absolute))
+                        throw std::runtime_error("texture is not a regular file below Assets");
+                    // AssetManager accepts absolute paths (path join replaces
+                    // its global root). Restore the portable authored path;
+                    // the setter does not modify the borrowed texture.
+                    sprite->load_texture(&assets, absolute.string());
+                    sprite->set_texture_path(relative);
+                    if (!sprite->get_texture() || sprite->get_texture_width() <= 0 ||
+                        sprite->get_texture_height() <= 0)
+                        throw std::runtime_error("texture load failed: " + relative);
+                    const auto& data = element.data;
+                    if (const auto w = data["width"]; w && w.as<int>() != sprite->get_texture_width())
+                        throw std::runtime_error("texture width hint mismatch: " + relative);
+                    if (const auto h = data["height"]; h && h.as<int>() != sprite->get_texture_height())
+                        throw std::runtime_error("texture height hint mismatch: " + relative);
+                    // Even hidden sprites must be valid for subsequent
+                    // visibility changes. Use exactly the shared resolver
+                    // and submission preparation, not a draw call.
+                    const auto resolved = resolve_planar_sprite(*sprite, *entity->get_transform(),
+                        settings.pixels_per_unit);
+                    if (!resolved || !planar_detail::prepare(*resolved, *view))
+                        throw std::runtime_error("invalid planar sprite geometry");
+                }
+            }
+            return {};
+        } catch (const std::exception& error) {
+            return where + ": " + error.what();
         }
     }
 }

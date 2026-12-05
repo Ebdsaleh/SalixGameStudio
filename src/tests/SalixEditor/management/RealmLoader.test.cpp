@@ -2,7 +2,7 @@
 #ifndef IMGUI_DEFINE_MATH_OPERATORS
 #define IMGUI_DEFINE_MATH_OPERATORS
 #endif
-#include "../fixtures/ArchetypeFixtures.h"
+#include "../fixtures/HeadlessGuiFixtures.h"
 #include <Editor/management/RealmLoader.h>
 #include <Editor/management/AuthoredRealmBuilder.h>
 #include <Salix/ecs/Entity.h>
@@ -677,5 +677,112 @@ Entities:
         auto excessive=build_conversion(f,deep);
         CHECK_FALSE(excessive.realm);CHECK_FALSE(excessive.document.has_value());
         CHECK(excessive.error.find("hierarchy depth")!=std::string::npos);
+    }
+}
+
+
+namespace {
+    struct ConversionTextureProbe : EditorCri::RenderProbe {
+        std::vector<std::filesystem::path> paths;
+        int destroyed=0;
+        bool fail=false;
+        struct Texture : EditorCri::FixtureTexture {
+            int& destroyed;
+            explicit Texture(int& count):destroyed(count){}
+            ~Texture() override {++destroyed;}
+        };
+        Salix::ITexture* load_texture(const char* path) override {
+            paths.emplace_back(path);
+            return fail ? nullptr : new Texture(destroyed);
+        }
+    };
+}
+TEST_SUITE("CRI077e3b") {
+    using namespace EditorCri;
+    TEST_CASE("Conversion asset verification uses explicit project root, fresh cache and no draw calls") {
+        PlanarConversionInput f;
+        ConversionTextureProbe renderer;
+        renderer.ppu=23;
+        const auto cwd=std::filesystem::current_path();
+        const auto source=R"yaml(Entities:
+  - {id: 11, name: Camera, elements: {Transform: {id: 21}, BoxCollider: {id: 22}, Camera: {id: 23, active: true, projection_mode: Orthographic}}}
+  - {id: 12, name: Ghost, elements: {Transform: {id: 24, scale: {x: -2, y: 3, z: 1}}, BoxCollider: {id: 25}, Sprite2D: {id: 26, texture_path: Assets/Images/ghost.png, width: 80, height: 40, pivot: {x: 0, y: 1}, flip_h: true}}}
+  - {id: 13, name: Hidden, visible: false, elements: {Transform: {id: 27}, BoxCollider: {id: 28}, Sprite2D: {id: 29, texture_path: Assets/Images/ghost.png, visible: false}}}
+)yaml";
+        const auto path=f.file.write(source);
+        auto settings=conversion_settings();
+        settings.pixels_per_unit=10;
+        const auto check=[&](int loads) {
+            const auto error=validate_planar_realm_assets_for_conversion(path,f.root.string(),settings,renderer);
+            INFO(error);CHECK(error.empty());
+            REQUIRE(renderer.paths.size()==loads);
+            CHECK(renderer.paths.back()==std::filesystem::canonical(f.root/"Assets"/"Images"/"ghost.png"));
+            CHECK(renderer.destroyed==loads);
+            CHECK(renderer.planar_sprite_calls==0);
+            CHECK(renderer.sprites.empty());
+            CHECK(renderer.begins==0);CHECK(renderer.ends==0);CHECK(renderer.clears==0);
+            CHECK(renderer.ppu==23);CHECK(renderer.camera==nullptr);
+            CHECK(std::filesystem::current_path()==cwd);
+            CHECK(read_text(path)==source);
+        };
+        check(1);check(2);
+    }
+
+    TEST_CASE("Conversion asset verification rejects load failures and conflicting decoded dimension hints") {
+        PlanarConversionInput f;
+        ConversionTextureProbe renderer;
+        const auto check=[&](const std::string& fields,const std::string& diagnostic) {
+            const auto path=f.file.write(f.source("texture_path: Assets/Images/ghost.png"+fields));
+            const auto error=validate_planar_realm_assets_for_conversion(path,f.root.string(),conversion_settings(),renderer);
+            INFO(error);CHECK(error.find("Entity 12.Sprite2D 26")!=std::string::npos);
+            CHECK(error.find(diagnostic)!=std::string::npos);
+        };
+        renderer.fail=true;
+        check("","texture load failed");
+        CHECK(renderer.destroyed==0);
+        renderer.fail=false;
+        check(", width: 81","width hint mismatch");
+        CHECK(renderer.destroyed==1);
+        check(", height: 41, visible: false","height hint mismatch");
+        CHECK(renderer.destroyed==2);
+        const auto path=f.file.write(f.source("texture_path: Assets/Images/ghost.png, width: 80, height: 40"));
+        CHECK(validate_planar_realm_assets_for_conversion(path,f.root.string(),conversion_settings(),renderer).empty());
+        CHECK(renderer.destroyed==3);
+        CHECK(renderer.paths.size()==4);
+    }
+
+    TEST_CASE("Conversion asset verification rejects incompatible inherited sprite geometry even when hidden") {
+        PlanarConversionInput f;
+        ConversionTextureProbe renderer;
+        const auto source=R"yaml(Entities:
+  - {id: 11, name: Camera, elements: {Transform: {id: 21}, BoxCollider: {id: 22}, Camera: {id: 23, active: true, projection_mode: Orthographic}}}
+  - {id: 12, name: Tilted parent, elements: {Transform: {id: 24, rotation: {x: 20, y: 0, z: 0}}, BoxCollider: {id: 25}}}
+  - {id: 13, name: Hidden, parent: 12, visible: false, elements: {Transform: {id: 26}, BoxCollider: {id: 27}, Sprite2D: {id: 28, visible: false, texture_path: Assets/Images/ghost.png, use_entity_rotation: true}}}
+)yaml";
+        REQUIRE(build_conversion(f,source).realm);
+        const auto path=f.file.write(source);
+        auto error=validate_planar_realm_assets_for_conversion(path,f.root.string(),conversion_settings(),renderer);
+        INFO(error);CHECK(error.find("Entity 13.Sprite2D 28: invalid planar sprite geometry")!=std::string::npos);
+        CHECK(renderer.destroyed==1);
+        std::string aligned=source;
+        aligned.replace(aligned.find("use_entity_rotation: true"),std::string("use_entity_rotation: true").size(),"use_entity_rotation: false");
+        error=validate_planar_realm_assets_for_conversion(f.file.write(aligned),f.root.string(),conversion_settings(),renderer);
+        INFO(error);CHECK(error.empty());
+        CHECK(renderer.destroyed==2);
+        auto settings=conversion_settings();
+        settings.pixels_per_unit=1e-38f;
+        error=validate_planar_realm_assets_for_conversion(f.file.write(aligned),f.root.string(),settings,renderer);
+        CHECK(error.find("invalid planar sprite geometry")!=std::string::npos);
+        CHECK(renderer.destroyed==3);
+        CHECK(renderer.planar_sprite_calls==0);
+    }
+
+    TEST_CASE("Conversion asset verification rejects invalid source before touching renderer") {
+        PlanarConversionInput f;
+        ConversionTextureProbe renderer;
+        const auto path=f.file.write(f.source("texture_path: Assets/Images/missing.png"));
+        CHECK_FALSE(validate_planar_realm_assets_for_conversion(path,f.root.string(),conversion_settings(),renderer).empty());
+        CHECK(renderer.paths.empty());CHECK(renderer.destroyed==0);
+        CHECK(renderer.planar_sprite_calls==0);
     }
 }

@@ -41,3 +41,10 @@ visibility/hierarchy persistence, semantic reload and staged export.
 Do not publish detached candidate as runtime-ready. Native validation
 pending: 1216 Editor cases; focused 47 with e1/e2/RealmLoader suites.
 No fresh coverage or audit closure.
+
+## Native acceptance — CRI077e3a
+
+5 December 2026 ERIDU Windows x64 Debug, efe11356. Both configurations
+and builds succeeded. Focused 47/47 cases, 451/451 assertions, 1169
+intentionally filtered. Full Editor 1216/1216 cases, 8592/8592 assertions,
+zero failed/skipped. +5 cases, +122 assertions. No fresh coverage or audit closure.
