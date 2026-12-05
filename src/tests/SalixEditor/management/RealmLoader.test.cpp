@@ -786,3 +786,90 @@ TEST_SUITE("CRI077e3b") {
         CHECK(renderer.planar_sprite_calls==0);
     }
 }
+
+
+
+TEST_SUITE("CRI077e5a") {
+    using namespace EditorCri;
+    TEST_CASE("Staging writes a nonempty runtime archive then removes only its own temporary directory") {
+        namespace fs=std::filesystem;
+        PlanarConversionInput f;
+        ConversionTextureProbe renderer;
+        const auto parent=f.root/"stage parent with spaces";
+        REQUIRE(fs::create_directory(parent));
+        const auto existing=parent/"existing.realm";
+        const auto unrelated=parent/"salix-realm-stage-existing";
+        REQUIRE(fs::create_directory(unrelated));
+        {std::ofstream out(existing,std::ios::binary);out<<"prior runtime";}
+        {std::ofstream out(unrelated/"keep.txt",std::ios::binary);out<<"unrelated";}
+        const auto descriptor=f.root/"project.salixproj";
+        {std::ofstream out(descriptor,std::ios::binary);out<<"descriptor sentinel";}
+        const auto source=R"yaml(Entities:
+  - {id: 11, name: Camera, elements: {Transform: {id: 21}, BoxCollider: {id: 22}, Camera: {id: 23, active: true, projection_mode: Orthographic}}}
+  - {id: 12, name: Root, elements: {Transform: {id: 24, scale: {x: -2, y: 3, z: 1}}, BoxCollider: {id: 25}, Sprite2D: {id: 26, texture_path: Assets/Images/ghost.png, width: 80, height: 40}}}
+  - {id: 13, name: Child, parent: 12, visible: false, elements: {Transform: {id: 27}, BoxCollider: {id: 28}, Sprite2D: {id: 29, visible: false, texture_path: Assets/Images/ghost.png}}}
+)yaml";
+        const auto path=f.file.write(source);
+        const auto cwd=fs::current_path();
+        renderer.ppu=23;
+        for(int run=1;run<=2;++run) {
+            const auto staged=validate_planar_realm_staging_for_conversion(
+                path,f.root.string(),conversion_settings(),renderer,parent.string());
+            INFO(staged.error);CHECK(staged.error.empty());CHECK(staged.bytes_written>0);
+            CHECK(renderer.paths.size()==run);CHECK(renderer.destroyed==run);
+            CHECK(renderer.planar_sprite_calls==0);CHECK(renderer.begins==0);
+            CHECK(renderer.ends==0);CHECK(renderer.clears==0);CHECK(renderer.ppu==23);
+            CHECK(fs::current_path()==cwd);CHECK(read_text(path)==source);
+            CHECK(read_text(existing.string())=="prior runtime");
+            CHECK(read_text(descriptor.string())=="descriptor sentinel");
+            CHECK(read_text((unrelated/"keep.txt").string())=="unrelated");
+            CHECK(std::distance(fs::directory_iterator(parent),fs::directory_iterator{})==2);
+        }
+    }
+
+    TEST_CASE("Staging rejects missing, relative and file parents without loading textures or writing output") {
+        namespace fs=std::filesystem;
+        PlanarConversionInput f;
+        ConversionTextureProbe renderer;
+        const auto source=f.source("texture_path: Assets/Images/ghost.png");
+        const auto path=f.file.write(source);
+        const auto missing=f.root/"missing parent";
+        for(const auto& parent : {std::string{},std::string("relative"),missing.string(),path}) {
+            const auto staged=validate_planar_realm_staging_for_conversion(
+                path,f.root.string(),conversion_settings(),renderer,parent);
+            INFO(staged.error);CHECK_FALSE(staged.error.empty());CHECK(staged.bytes_written==0);
+        }
+        CHECK(renderer.paths.empty());CHECK(renderer.destroyed==0);
+        CHECK_FALSE(fs::exists(missing));CHECK(read_text(path)==source);
+    }
+
+    TEST_CASE("Staging rejects bad authored input and asset failures before creating an archive") {
+        namespace fs=std::filesystem;
+        PlanarConversionInput f;
+        ConversionTextureProbe renderer;
+        const auto parent=f.root/"stage";
+        REQUIRE(fs::create_directory(parent));
+        const auto check=[&](const std::string& source,const std::string& diagnostic) {
+            const auto path=f.file.write(source);
+            const auto staged=validate_planar_realm_staging_for_conversion(
+                path,f.root.string(),conversion_settings(),renderer,parent.string());
+            INFO(staged.error);CHECK(staged.error.find(diagnostic)!=std::string::npos);
+            CHECK(staged.bytes_written==0);CHECK(fs::is_empty(parent));CHECK(read_text(path)==source);
+        };
+        check(f.source("texture_path: Assets/Images/missing.png"),"Sprite2D");
+        CHECK(renderer.paths.empty());
+        renderer.fail=true;
+        check(f.source("texture_path: Assets/Images/ghost.png"),"texture load failed");
+        CHECK(renderer.destroyed==0);
+        renderer.fail=false;
+        check(f.source("texture_path: Assets/Images/ghost.png, width: 81"),"width hint mismatch");
+        CHECK(renderer.destroyed==1);
+        const auto source=f.source("texture_path: Assets/Images/ghost.png");
+        const auto path=f.file.write(source);
+        const auto recovery=validate_planar_realm_staging_for_conversion(
+            path,f.root.string(),conversion_settings(),renderer,parent.string());
+        INFO(recovery.error);CHECK(recovery.error.empty());CHECK(recovery.bytes_written>0);
+        CHECK(fs::is_empty(parent));CHECK(renderer.destroyed==2);
+        CHECK(renderer.planar_sprite_calls==0);CHECK(read_text(path)==source);
+    }
+}

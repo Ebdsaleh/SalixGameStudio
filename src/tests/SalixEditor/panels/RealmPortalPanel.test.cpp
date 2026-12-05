@@ -1280,3 +1280,62 @@ TEST_SUITE("CRI077e3b") {
         CHECK(read_text(path)==source);
     }
 }
+
+
+TEST_SUITE("CRI077e5a") {
+    TEST_CASE("Native staging verifies real texture and discards archive on success and corrupt input") {
+        using namespace Salix;
+        using namespace EditorCri;
+        namespace fs=std::filesystem;
+        const auto shaders=cri077d_shaders();
+        TempRealm temp;
+        ScopedWorkingDir working(temp);
+        fs::create_directories("Assets/Shaders");
+        fs::copy(shaders,"Assets/Shaders",fs::copy_options::recursive);
+        fs::create_directories("Assets/Images");
+        const auto root=fs::current_path();
+        const auto image=root/"Assets"/"Images"/"Ghost.bmp";
+        Cri077dSDL sdl;
+        REQUIRE(sdl.ready);
+        OpenGLRenderer renderer;
+        WindowConfig config;
+        config.title="CRI077e5a Native staging";config.width=128;config.height=96;
+        REQUIRE(renderer.initialize(config));
+        std::unique_ptr<SDL_Surface,decltype(&SDL_FreeSurface)> surface(
+            SDL_CreateRGBSurfaceWithFormat(0,8,4,32,SDL_PIXELFORMAT_RGBA32),SDL_FreeSurface);
+        REQUIRE(surface);
+        REQUIRE(SDL_FillRect(surface.get(),nullptr,SDL_MapRGBA(surface->format,255,255,255,255))==0);
+        REQUIRE(SDL_SaveBMP(surface.get(),image.string().c_str())==0);
+        const auto source=R"yaml(Entities:
+  - {id: 11, name: Camera, elements: {Transform: {id: 21, position: {x: 0, y: 0, z: 10}}, BoxCollider: {id: 22}, Camera: {id: 23, active: true, projection_mode: Orthographic, orthographic_size: 7.2}}}
+  - {id: 12, name: Ghost, elements: {Transform: {id: 24, scale: {x: -2, y: 3, z: 1}}, BoxCollider: {id: 25}, Sprite2D: {id: 26, texture_path: Assets/Images/Ghost.bmp, width: 8, height: 4, flip_v: true}}}
+)yaml";
+        const auto path=temp.write(source);
+        ProjectRenderingSettings settings;
+        settings.intent=ProjectRenderingIntent::Planar2D;
+        settings.logical_width=128;settings.logical_height=72;settings.pixels_per_unit=10;
+        renderer.set_pixels_per_unit(23);
+        const auto parent=root/"staging with spaces";
+        REQUIRE(fs::create_directory(parent));
+        auto staged=validate_planar_realm_staging_for_conversion(path,root.string(),settings,renderer,parent.string());
+        INFO(staged.error);CHECK(staged.error.empty());CHECK(staged.bytes_written>0);
+        CHECK(fs::is_empty(parent));
+        CHECK(renderer.get_pixels_per_unit()==23);
+        CHECK(renderer.get_current_framebuffer_binding()==0);
+        CHECK(read_text(path)==source);
+        // Same path, fresh temporary cache: a previous successful texture
+        // must not mask corrupt source bytes on a subsequent conversion.
+        {std::ofstream out(image,std::ios::binary|std::ios::trunc);out<<"not a bitmap";}
+        REQUIRE(read_planar_realm_for_conversion(path,root.string()).document.has_value());
+        staged=validate_planar_realm_staging_for_conversion(path,root.string(),settings,renderer,parent.string());
+        CHECK(staged.error.find("texture load failed")!=std::string::npos);
+        CHECK(staged.bytes_written==0);CHECK(fs::is_empty(parent));
+        CHECK(renderer.get_pixels_per_unit()==23);
+        CHECK(renderer.get_current_framebuffer_binding()==0);
+        REQUIRE(SDL_SaveBMP(surface.get(),image.string().c_str())==0);
+        staged=validate_planar_realm_staging_for_conversion(path,root.string(),settings,renderer,parent.string());
+        INFO(staged.error);CHECK(staged.error.empty());CHECK(staged.bytes_written>0);
+        CHECK(fs::is_empty(parent));
+        CHECK(read_text(path)==source);
+    }
+}

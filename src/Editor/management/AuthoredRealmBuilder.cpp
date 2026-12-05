@@ -14,6 +14,9 @@
 #include <stdexcept>
 #include <cmath>
 #include <utility>
+#include <atomic>
+#include <chrono>
+#include <system_error>
 
 namespace Salix {
     namespace {
@@ -147,13 +150,12 @@ namespace Salix {
         }
     }
 
-    std::string validate_planar_realm_assets_for_conversion(
-        const std::string& filepath, const std::string& absolute_project_root,
-        const ProjectRenderingSettings& settings, IRenderer& renderer) {
-        // Cache must outlive every borrowed texture in the detached Realm.
-        AssetManager assets;
-        auto candidate = build_planar_realm_for_conversion(filepath, absolute_project_root, settings);
-        if (!candidate.realm) return candidate.error;
+    namespace {
+    // Both gates use the exact same detached candidate and verification logic.
+    // The caller must keep the cache alive until after candidate destruction.
+    std::string verify_candidate_assets(AuthoredRealmBuildResult& candidate,
+        const std::string& absolute_project_root, const ProjectRenderingSettings& settings,
+        IRenderer& renderer, AssetManager& assets) {
         std::string where = "Asset validation";
         try {
             assets.initialize(&renderer);
@@ -210,5 +212,99 @@ namespace Salix {
         } catch (const std::exception& error) {
             return where + ": " + error.what();
         }
+    }
+
+    // No recursive deletion and no reuse of an existing directory. This is
+    // ordinary cooperative filesystem staging, not an adversarial sandbox.
+    class PrivateRealmStage {
+        std::filesystem::path directory;
+        std::filesystem::path archive;
+        bool owned = false;
+    public:
+        PrivateRealmStage() = default;
+        PrivateRealmStage(const PrivateRealmStage&) = delete;
+        PrivateRealmStage& operator=(const PrivateRealmStage&) = delete;
+        ~PrivateRealmStage() noexcept {
+            try { (void)cleanup(); } catch (...) {}
+        }
+
+        void create(const std::filesystem::path& parent) {
+            static std::atomic<unsigned long long> serial{0};
+            const auto tick = std::chrono::steady_clock::now().time_since_epoch().count();
+            for (int attempt = 0; attempt < 100; ++attempt) {
+                directory = parent / ("salix-realm-stage-" + std::to_string(tick) +
+                    "-" + std::to_string(serial.fetch_add(1)));
+                archive = directory / "candidate.json";
+                std::error_code ec;
+                if (std::filesystem::create_directory(directory, ec)) {
+                    owned = true;
+                    return;
+                }
+                if (ec && ec != std::errc::file_exists)
+                    throw std::filesystem::filesystem_error("cannot create staging directory", directory, ec);
+            }
+            throw std::runtime_error("cannot reserve unique staging directory");
+        }
+
+        const std::filesystem::path& file() const { return archive; }
+
+        bool cleanup() {
+            if (!owned) return true;
+            std::error_code file_error, directory_error;
+            std::filesystem::remove(archive, file_error);
+            std::filesystem::remove(directory, directory_error);
+            if (file_error || directory_error) return false;
+            owned = false;
+            return true;
+        }
+    };
+    } // namespace
+
+    std::string validate_planar_realm_assets_for_conversion(
+        const std::string& filepath, const std::string& absolute_project_root,
+        const ProjectRenderingSettings& settings, IRenderer& renderer) {
+        AssetManager assets;
+        auto candidate = build_planar_realm_for_conversion(filepath, absolute_project_root, settings);
+        if (!candidate.realm) return candidate.error;
+        return verify_candidate_assets(candidate, absolute_project_root, settings, renderer, assets);
+    }
+
+    AuthoredRealmStageResult validate_planar_realm_staging_for_conversion(
+        const std::string& filepath, const std::string& absolute_project_root,
+        const ProjectRenderingSettings& settings, IRenderer& renderer,
+        const std::string& absolute_staging_parent) {
+        PrivateRealmStage stage;
+        AuthoredRealmStageResult result;
+        try {
+            const std::filesystem::path requested(absolute_staging_parent);
+            if (!requested.is_absolute())
+                throw std::runtime_error("absolute staging parent required");
+            const auto parent = std::filesystem::canonical(requested);
+            if (!std::filesystem::is_directory(parent))
+                throw std::runtime_error("staging parent must be an existing directory");
+
+            AssetManager assets;
+            auto candidate = build_planar_realm_for_conversion(filepath, absolute_project_root, settings);
+            if (!candidate.realm) return {0, std::move(candidate.error)};
+            auto error = verify_candidate_assets(candidate, absolute_project_root, settings, renderer, assets);
+            if (!error.empty()) return {0, std::move(error)};
+
+            // Never pass the authored source, descriptor, or final output to
+            // the destructive Realm writer. Only our newly reserved child.
+            stage.create(parent);
+            if (!candidate.realm->save_to_file(stage.file().string()))
+                throw std::runtime_error("runtime Realm serialization failed");
+            result.bytes_written = std::filesystem::file_size(stage.file());
+            if (result.bytes_written == 0)
+                throw std::runtime_error("empty staged runtime Realm");
+        } catch (const std::exception& error) {
+            result = {0, std::string("Realm staging: ") + error.what()};
+        }
+        if (!stage.cleanup()) {
+            result.bytes_written = 0;
+            if (!result.error.empty()) result.error += "; ";
+            result.error += "Realm staging: temporary archive cleanup failed";
+        }
+        return result;
     }
 }

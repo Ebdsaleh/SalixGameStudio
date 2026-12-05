@@ -4,6 +4,7 @@
 #include <Salix/ecs/Realm.h>
 #include <Salix/management/ProjectRenderingSettings.h>
 #include <memory>
+#include <cstdint>
 
 namespace Salix {
     class IRenderer;
@@ -30,4 +31,21 @@ namespace Salix {
     EDITOR_API std::string validate_planar_realm_assets_for_conversion(
         const std::string& filepath, const std::string& absolute_project_root,
         const ProjectRenderingSettings& settings, IRenderer& renderer);
+
+    struct AuthoredRealmStageResult {
+        std::uintmax_t bytes_written = 0;
+        std::string error;
+    };
+
+    // Serialize the same asset-verified detached candidate into an exclusively
+    // created child directory of an existing absolute staging parent. Discard
+    // the temporary archive before returning, even on failure. No final output
+    // path, reload, publication, descriptor edit or live session mutation.
+    // Success reports nonzero bytes_written and an empty diagnostic; failure
+    // reports zero bytes and a diagnostic (including cleanup failure).
+    // Same renderer/thread/context requirements as asset verification.
+    EDITOR_API AuthoredRealmStageResult validate_planar_realm_staging_for_conversion(
+        const std::string& filepath, const std::string& absolute_project_root,
+        const ProjectRenderingSettings& settings, IRenderer& renderer,
+        const std::string& absolute_staging_parent);
 }

@@ -85,8 +85,17 @@ namespace Salix {
         }
 
         try {
-            cereal::JSONOutputArchive archive(file_stream);
-            archive(*this);
+            // Finish the archive (including its closing JSON delimiters)
+            // before checking the underlying stream's write/close status.
+            {
+                cereal::JSONOutputArchive archive(file_stream);
+                archive(*this);
+            }
+            file_stream.close();
+            if (!file_stream) {
+                std::cerr << "Realm Error: Could not finish writing file: '" << path << "'." << std::endl;
+                return false;
+            }
             return true;
         } catch (const cereal::Exception& e) {
             std::cerr << "Realm Error: Failed to serialize realm to '" << path << "': " << e.what() << std::endl;
