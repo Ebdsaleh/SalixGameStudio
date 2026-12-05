@@ -15,6 +15,10 @@ namespace Salix {
     class SALIX_API AssetManager {
         public:
             AssetManager();
+            // Opt-in isolated cache rooted at an existing absolute project directory.
+            // Only existing regular files canonically below its Assets directory
+            // are accepted. Default construction retains legacy global-root behavior.
+            explicit AssetManager(const std::filesystem::path& absolute_project_root);
             ~AssetManager();
 
             // The asset manager needs a renderer to create textures with.

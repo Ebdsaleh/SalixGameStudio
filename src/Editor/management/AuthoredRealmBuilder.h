@@ -48,4 +48,13 @@ namespace Salix {
         const std::string& filepath, const std::string& absolute_project_root,
         const ProjectRenderingSettings& settings, IRenderer& renderer,
         const std::string& absolute_staging_parent);
+
+    // Same private stage, then load the self-generated runtime archive via
+    // Realm::load_from_file using a second isolated asset cache. Compare the
+    // supported live semantics before discarding both candidates and the file.
+    // No arbitrary archive input, publication or gameplay session activation.
+    EDITOR_API AuthoredRealmStageResult validate_planar_realm_roundtrip_for_conversion(
+        const std::string& filepath, const std::string& absolute_project_root,
+        const ProjectRenderingSettings& settings, IRenderer& renderer,
+        const std::string& absolute_staging_parent);
 }

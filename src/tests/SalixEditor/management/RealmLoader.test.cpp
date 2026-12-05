@@ -873,3 +873,89 @@ TEST_SUITE("CRI077e5a") {
         CHECK(renderer.planar_sprite_calls==0);CHECK(read_text(path)==source);
     }
 }
+
+
+namespace {
+    struct RoundtripTextureProbe : EditorCri::RenderProbe {
+        std::vector<std::filesystem::path> paths;
+        int destroyed=0;
+        int fail_on=0, resize_on=0;
+        struct Texture : EditorCri::FixtureTexture {
+            int& destroyed;
+            int width;
+            Texture(int& count,int w):destroyed(count),width(w){}
+            ~Texture() override {++destroyed;}
+            int get_width() const override {return width;}
+        };
+        Salix::ITexture* load_texture(const char* path) override {
+            paths.emplace_back(path);
+            const int call=static_cast<int>(paths.size());
+            if(call==fail_on)return nullptr;
+            return new Texture(destroyed,call==resize_on?81:80);
+        }
+    };
+}
+TEST_SUITE("CRI077e5b") {
+    using namespace EditorCri;
+    TEST_CASE("Private roundtrip preserves hierarchy, built-in values, visibility, camera and logical sprite geometry") {
+        namespace fs=std::filesystem;
+        PlanarConversionInput f;
+        RoundtripTextureProbe renderer;
+        const auto parent=f.root/"staging parent";
+        REQUIRE(fs::create_directory(parent));
+        const auto existing=parent/"existing.runtime";
+        {std::ofstream out(existing,std::ios::binary);out<<"prior artifact";}
+        const auto source=R"yaml(Settings: {name: Ghost Roundtrip}
+Entities:
+  - {id: 4294967313, name: First child, parent: 12, visible: false, elements: {Transform: {id: 31, position: {x: 3, y: 4, z: 5}, rotation: {x: 0, y: 0, z: 17}, scale: {x: 2, y: -3, z: 1}}, BoxCollider: {id: 32, visible: false, size: {x: 2, y: 4, z: 6}}, Sprite2D: {id: 4294967400, texture_path: Assets/Images/ghost.png, visible: false, color: {r: 0.2, g: 0.4, b: 0.6, a: 0.5}, pivot: {x: 0, y: 1}, offset: {x: 1, y: -2}, local_rotation: -25, flip_h: true, sorting_layer: -2, use_entity_rotation: true}}}
+  - {id: 11, name: Camera, elements: {Transform: {id: 21, position: {x: 2, y: 1, z: 10}}, BoxCollider: {id: 22}, Camera: {id: 23, active: true, projection_mode: Orthographic, orthographic_size: 7.2, near_clip: 0.2, far_clip: 120, field_of_view: 60}}}
+  - {id: 12, name: Root, elements: {Transform: {id: 24, rotation: {x: 0, y: 0, z: 40}, scale: {x: -2, y: 3, z: 1}}, BoxCollider: {id: 25}, Sprite2D: {id: 26, texture_path: Assets/Images/ghost.png, width: 80, height: 40, sorting_layer: -2, flip_v: true}}}
+  - {id: 13, name: Second child, parent: 12, elements: {Transform: {id: 27, visible: false}, BoxCollider: {id: 28}, Camera: {id: 29, projection_mode: Perspective, active: false, visible: false}}}
+)yaml";
+        const auto path=f.file.write(source);
+        const auto cwd=fs::current_path(), global=Salix::g_project_root_path;
+        renderer.ppu=23;
+        for(int run=1;run<=2;++run) {
+            const auto result=validate_planar_realm_roundtrip_for_conversion(
+                path,f.root.string(),conversion_settings(),renderer,parent.string());
+            INFO(result.error);REQUIRE(result.error.empty());CHECK(result.bytes_written>0);
+            REQUIRE(renderer.paths.size()==2*run);
+            CHECK(renderer.paths[2*run-2]==fs::canonical(f.root/"Assets/Images/ghost.png"));
+            CHECK(renderer.paths[2*run-1]==renderer.paths[2*run-2]);
+            CHECK(renderer.destroyed==2*run);
+            CHECK(renderer.planar_sprite_calls==0);CHECK(renderer.begins==0);
+            CHECK(renderer.ends==0);CHECK(renderer.clears==0);CHECK(renderer.ppu==23);
+            CHECK(fs::current_path()==cwd);CHECK(Salix::g_project_root_path==global);
+            CHECK(read_text(path)==source);CHECK(read_text(existing.string())=="prior artifact");
+            CHECK(std::distance(fs::directory_iterator(parent),fs::directory_iterator{})==1);
+        }
+    }
+
+    TEST_CASE("Private roundtrip rejects reload-only texture failure or changed decoded dimensions and recovers") {
+        namespace fs=std::filesystem;
+        PlanarConversionInput f;
+        const auto parent=f.root/"stage";
+        REQUIRE(fs::create_directory(parent));
+        // No authored dimension hint: mismatch is against the verified candidate.
+        const auto source=f.source("texture_path: Assets/Images/ghost.png");
+        const auto path=f.file.write(source);
+        RoundtripTextureProbe renderer;
+        renderer.fail_on=2;
+        auto result=validate_planar_realm_roundtrip_for_conversion(
+            path,f.root.string(),conversion_settings(),renderer,parent.string());
+        INFO(result.error);CHECK(result.error.find("texture load")!=std::string::npos);
+        CHECK(result.bytes_written==0);CHECK(fs::is_empty(parent));
+        CHECK(renderer.paths.size()==2);CHECK(renderer.destroyed==1);
+        renderer.resize_on=4;
+        result=validate_planar_realm_roundtrip_for_conversion(
+            path,f.root.string(),conversion_settings(),renderer,parent.string());
+        INFO(result.error);CHECK(result.error.find("decoded dimensions")!=std::string::npos);
+        CHECK(result.bytes_written==0);CHECK(fs::is_empty(parent));
+        CHECK(renderer.paths.size()==4);CHECK(renderer.destroyed==3);
+        result=validate_planar_realm_roundtrip_for_conversion(
+            path,f.root.string(),conversion_settings(),renderer,parent.string());
+        INFO(result.error);CHECK(result.error.empty());CHECK(result.bytes_written>0);
+        CHECK(fs::is_empty(parent));CHECK(renderer.paths.size()==6);CHECK(renderer.destroyed==5);
+        CHECK(renderer.planar_sprite_calls==0);CHECK(read_text(path)==source);
+    }
+}

@@ -17,6 +17,8 @@
 #include <atomic>
 #include <chrono>
 #include <system_error>
+#include <algorithm>
+#include <Salix/core/InitContext.h>
 
 namespace Salix {
     namespace {
@@ -214,6 +216,160 @@ namespace Salix {
         }
     }
 
+    // Compare live values, not a second serialization of the same archive.
+    // Persisted scalar values must round-trip exactly. Derived matrices and
+    // corners use a small finite mixed relative/absolute tolerance.
+    bool equivalent_number(double a, double b) {
+        return std::isfinite(a) && std::isfinite(b) &&
+            std::abs(a-b) <= 1.0e-6 * (std::max)({1.0,std::abs(a),std::abs(b)});
+    }
+
+    template<class Matrix>
+    bool equivalent_matrix(const Matrix& a, const Matrix& b) {
+        for (int col=0; col<a.length(); ++col)
+            for (int row=0; row<a[col].length(); ++row)
+                if (!equivalent_number(a[col][row],b[col][row])) return false;
+        return true;
+    }
+
+    bool equivalent_point(const glm::dvec2& a, const glm::dvec2& b) {
+        return equivalent_number(a.x,b.x) && equivalent_number(a.y,b.y);
+    }
+
+    void require_equivalent(bool condition, const std::string& where,
+        const char* field) {
+        if (!condition)
+            throw std::runtime_error("runtime reload mismatch: " + where + "." + field);
+    }
+
+    void verify_reloaded_realm(Realm& before, Realm& after,
+        const ProjectRenderingSettings& settings) {
+        require_equivalent(before.get_name()==after.get_name(), "Realm", "name");
+        require_equivalent(before.get_path()==after.get_path(), "Realm", "path");
+        require_equivalent(before.get_main_camera_entity_id()==after.get_main_camera_entity_id(),
+            "Realm", "main_camera_entity_id");
+        const auto originals=before.get_entities(), reloaded=after.get_entities();
+        require_equivalent(originals.size()==reloaded.size(),"Realm","entity count");
+        for (size_t i=0;i<originals.size();++i) {
+            auto* a=originals[i]; auto* b=reloaded[i];
+            require_equivalent(a && b,"Realm","null entity");
+            const auto where="Entity "+std::to_string(a->get_id().get_value());
+            require_equivalent(a->get_id()==b->get_id() && after.get_entity_by_id(a->get_id())==b,
+                where,"identity/order");
+            require_equivalent(a->get_name()==b->get_name(),where,"name");
+            require_equivalent(a->is_visible()==b->is_visible(),where,"visibility");
+            require_equivalent(a->is_purged()==b->is_purged(),where,"purged");
+            auto* expected_parent=a->get_parent()
+                ? after.get_entity_by_id(a->get_parent()->get_id()) : nullptr;
+            require_equivalent(b->get_parent()==expected_parent &&
+                (!a->get_parent() || expected_parent),where,"parent");
+            const auto& children=a->get_children();
+            const auto& actual_children=b->get_children();
+            require_equivalent(children.size()==actual_children.size(),where,"child count");
+            for (size_t k=0;k<children.size();++k)
+                require_equivalent(children[k] && actual_children[k] &&
+                    actual_children[k]==after.get_entity_by_id(children[k]->get_id()),
+                    where,"child order");
+
+            auto* at=a->get_transform(); auto* bt=b->get_transform();
+            require_equivalent(at && bt && bt==b->get_element<Transform>(),
+                where,"Transform cache");
+            require_equivalent(bt->get_parent()==(expected_parent?expected_parent->get_transform():nullptr),
+                where,"Transform parent");
+            const auto& transform_children=bt->get_children();
+            require_equivalent(transform_children.size()==actual_children.size(),
+                where,"Transform child count");
+            for (size_t k=0;k<actual_children.size();++k)
+                require_equivalent(transform_children[k]==actual_children[k]->get_transform(),
+                    where,"Transform child order");
+
+            const auto ae=a->get_all_elements(), be=b->get_all_elements();
+            require_equivalent(ae.size()==be.size(),where,"element count");
+            for (size_t k=0;k<ae.size();++k) {
+                auto* x=ae[k]; auto* y=be[k];
+                require_equivalent(x && y,where,"null element");
+                const auto element_where=where+".Element "+std::to_string(x->get_id().get_value());
+                require_equivalent(x->get_id()==y->get_id() && b->get_element_by_id(x->get_id())==y,
+                    element_where,"identity/order");
+                require_equivalent(x->get_owner()==a && y->get_owner()==b,element_where,"owner");
+                require_equivalent(std::string(x->get_class_name())==y->get_class_name(),element_where,"type");
+                require_equivalent(x->get_name()==y->get_name(),element_where,"name");
+                require_equivalent(x->is_visible()==y->is_visible(),element_where,"visibility");
+                if (auto* transform=dynamic_cast<Transform*>(x)) {
+                    auto* other=dynamic_cast<Transform*>(y);
+                    require_equivalent(other && transform==at && other==bt,element_where,"Transform type/cache");
+                    require_equivalent(transform->get_position()==other->get_position(),element_where,"position");
+                    require_equivalent(transform->get_rotation()==other->get_rotation(),element_where,"rotation");
+                    require_equivalent(transform->get_scale()==other->get_scale(),element_where,"signed scale");
+                    require_equivalent(equivalent_matrix(transform->get_model_matrix(),other->get_model_matrix()),
+                        element_where,"world matrix");
+                } else if (auto* box=dynamic_cast<BoxCollider*>(x)) {
+                    auto* other=dynamic_cast<BoxCollider*>(y);
+                    require_equivalent(other && box->get_size()==other->get_size(),element_where,"BoxCollider size");
+                } else if (auto* camera=dynamic_cast<Camera*>(x)) {
+                    auto* other=dynamic_cast<Camera*>(y);
+                    require_equivalent(other,element_where,"Camera type");
+                    require_equivalent(camera->get_projection_mode()==other->get_projection_mode() &&
+                        camera->get_field_of_view()==other->get_field_of_view() &&
+                        camera->get_orthographic_size()==other->get_orthographic_size() &&
+                        camera->get_near_clip()==other->get_near_clip() &&
+                        camera->get_far_clip()==other->get_far_clip() &&
+                        camera->get_is_active()==other->get_is_active(),element_where,"Camera properties");
+                } else if (auto* sprite=dynamic_cast<Sprite2D*>(x)) {
+                    auto* other=dynamic_cast<Sprite2D*>(y);
+                    require_equivalent(other,element_where,"Sprite2D type");
+                    require_equivalent(sprite->get_texture_path()==other->get_texture_path(),element_where,"texture path");
+                    require_equivalent(other->get_texture()!=nullptr,element_where,"texture load");
+                    require_equivalent(sprite->get_texture_width()==other->get_texture_width() &&
+                        sprite->get_texture_height()==other->get_texture_height(),element_where,"decoded dimensions");
+                    require_equivalent(sprite->get_color()==other->get_color() &&
+                        sprite->get_offset()==other->get_offset() &&
+                        sprite->get_pivot()==other->get_pivot() &&
+                        sprite->get_flip_h()==other->get_flip_h() &&
+                        sprite->get_flip_v()==other->get_flip_v() &&
+                        sprite->get_use_entity_rotation()==other->get_use_entity_rotation() &&
+                        sprite->get_local_rotation()==other->get_local_rotation() &&
+                        sprite->get_sorting_layer()==other->get_sorting_layer(),element_where,"Sprite2D properties");
+                } else {
+                    throw std::runtime_error("runtime reload unsupported element: "+element_where);
+                }
+            }
+        }
+
+        auto* camera=dynamic_cast<Camera*>(before.get_active_camera());
+        auto* other=dynamic_cast<Camera*>(after.get_active_camera());
+        auto* selected=after.get_entity_by_id(after.get_main_camera_entity_id());
+        require_equivalent(camera && other && selected &&
+            other==selected->get_element<Camera>() && other->get_is_active(),
+            "Realm","active camera");
+        const auto a_view=resolve_planar_camera_view(*camera,settings.logical_width,settings.logical_height);
+        const auto b_view=resolve_planar_camera_view(*other,settings.logical_width,settings.logical_height);
+        require_equivalent(a_view && b_view,"Realm","planar camera view");
+        require_equivalent(equivalent_matrix(a_view->world_to_logical_linear,b_view->world_to_logical_linear) &&
+            equivalent_point(a_view->logical_offset,b_view->logical_offset) &&
+            equivalent_point(a_view->logical_extent,b_view->logical_extent),"Realm","planar camera geometry");
+        // Entity and element order plus layer equality preserve stable tie order.
+        // Also compare logical quad geometry for every sprite, including hidden.
+        for (size_t i=0;i<originals.size();++i) {
+            auto* a=originals[i]->get_element<Sprite2D>();
+            if (!a) continue;
+            auto* b=reloaded[i]->get_element<Sprite2D>();
+            const auto where="Entity "+std::to_string(originals[i]->get_id().get_value());
+            require_equivalent(b,where,"Sprite2D lookup");
+            const auto av=resolve_planar_sprite(*a,*originals[i]->get_transform(),settings.pixels_per_unit);
+            const auto bv=resolve_planar_sprite(*b,*reloaded[i]->get_transform(),settings.pixels_per_unit);
+            require_equivalent(av && bv,where,"resolved sprite");
+            require_equivalent(equivalent_matrix(av->unit_to_world,bv->unit_to_world) &&
+                equivalent_point(av->world_center,bv->world_center),where,"world sprite geometry");
+            const auto aq=planar_detail::prepare(*av,*a_view), bq=planar_detail::prepare(*bv,*b_view);
+            require_equivalent(aq && bq,where,"logical quad");
+            require_equivalent(aq->tint==bq->tint && aq->flip_x==bq->flip_x && aq->flip_y==bq->flip_y,
+                where,"quad tint/flip");
+            for (size_t k=0;k<aq->corners.size();++k)
+                require_equivalent(equivalent_point(aq->corners[k],bq->corners[k]),where,"logical corners");
+        }
+    }
+
     // No recursive deletion and no reuse of an existing directory. This is
     // ordinary cooperative filesystem staging, not an adversarial sandbox.
     class PrivateRealmStage {
@@ -269,10 +425,11 @@ namespace Salix {
         return verify_candidate_assets(candidate, absolute_project_root, settings, renderer, assets);
     }
 
-    AuthoredRealmStageResult validate_planar_realm_staging_for_conversion(
+    namespace {
+    AuthoredRealmStageResult validate_stage(
         const std::string& filepath, const std::string& absolute_project_root,
         const ProjectRenderingSettings& settings, IRenderer& renderer,
-        const std::string& absolute_staging_parent) {
+        const std::string& absolute_staging_parent, bool verify_reload) {
         PrivateRealmStage stage;
         AuthoredRealmStageResult result;
         try {
@@ -297,6 +454,19 @@ namespace Salix {
             result.bytes_written = std::filesystem::file_size(stage.file());
             if (result.bytes_written == 0)
                 throw std::runtime_error("empty staged runtime Realm");
+            if (verify_reload) {
+                // Separate ownership and real runtime on_load for the four
+                // known built-ins only. The file was generated above, not
+                // supplied by a caller. Never activate a project or script.
+                AssetManager reload_assets{std::filesystem::path(absolute_project_root)};
+                reload_assets.initialize(&renderer);
+                InitContext context{};
+                context.renderer = &renderer;
+                context.asset_manager = &reload_assets;
+                auto reloaded=Realm::load_from_file(stage.file().string(),context);
+                if (!reloaded) throw std::runtime_error("runtime reload failed");
+                verify_reloaded_realm(*candidate.realm,*reloaded,settings);
+            }
         } catch (const std::exception& error) {
             result = {0, std::string("Realm staging: ") + error.what()};
         }
@@ -306,5 +476,20 @@ namespace Salix {
             result.error += "Realm staging: temporary archive cleanup failed";
         }
         return result;
+    }
+    } // namespace
+
+    AuthoredRealmStageResult validate_planar_realm_staging_for_conversion(
+        const std::string& filepath, const std::string& absolute_project_root,
+        const ProjectRenderingSettings& settings, IRenderer& renderer,
+        const std::string& absolute_staging_parent) {
+        return validate_stage(filepath,absolute_project_root,settings,renderer,absolute_staging_parent,false);
+    }
+
+    AuthoredRealmStageResult validate_planar_realm_roundtrip_for_conversion(
+        const std::string& filepath, const std::string& absolute_project_root,
+        const ProjectRenderingSettings& settings, IRenderer& renderer,
+        const std::string& absolute_staging_parent) {
+        return validate_stage(filepath,absolute_project_root,settings,renderer,absolute_staging_parent,true);
     }
 }

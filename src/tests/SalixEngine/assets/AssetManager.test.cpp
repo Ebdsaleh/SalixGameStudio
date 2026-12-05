@@ -1261,3 +1261,76 @@ TEST_SUITE("Salix::assets::AssetManagerBatch5747") {
     }
 }
 
+
+
+
+#include <atomic>
+#include <chrono>
+#include <fstream>
+#include <stdexcept>
+namespace {
+    struct CRI077e5bAssetRoot {
+        std::filesystem::path root;
+        CRI077e5bAssetRoot() {
+            static std::atomic<unsigned long> counter{0};
+            auto tick=std::chrono::steady_clock::now().time_since_epoch().count();
+            for(int n=0;n<100;++n) {
+                auto path=std::filesystem::temp_directory_path()/
+                    ("salix-cri077e5b-"+std::to_string(tick)+"-"+std::to_string(counter++));
+                if(std::filesystem::create_directory(path)) {root=path;return;}
+            }
+            throw std::runtime_error("cannot reserve isolated asset fixture");
+        }
+        ~CRI077e5bAssetRoot() {std::error_code ec;std::filesystem::remove_all(root,ec);}
+    };
+}
+TEST_SUITE("CRI077e5b_AssetManager") {
+    TEST_CASE("Isolated asset root ignores global root and canonicalizes aliases without sharing caches") {
+        namespace fs=std::filesystem;
+        CRI077e5bAssetRoot f;
+        Batch4347ProjectRootGuard guard;
+        auto a=f.root/"project one", b=f.root/"project two";
+        for(const auto& root:{a,b}) {
+            REQUIRE(fs::create_directories(root/"Assets"));
+            std::ofstream out(root/"Assets"/"same.png");out<<"fixture";out.close();REQUIRE(out.good());
+        }
+        Salix::g_project_root_path=b;
+        CountingAssetRenderer renderer;
+        Salix::AssetManager isolated(a), legacy;
+        isolated.initialize(&renderer);legacy.initialize(&renderer);
+        auto* first=isolated.get_texture("Assets/same.png");
+        REQUIRE(first);
+        CHECK(isolated.get_texture("Assets/./same.png")==first);
+        auto* second=legacy.get_texture("Assets/same.png");
+        REQUIRE(second);
+        CHECK(first!=second);
+        REQUIRE(renderer.paths.size()==2);
+        CHECK(fs::path(renderer.paths[0])==fs::canonical(a/"Assets"/"same.png"));
+        CHECK(fs::path(renderer.paths[1])==(b/"Assets"/"same.png").lexically_normal());
+        CHECK(Salix::g_project_root_path==b);
+        isolated.shutdown();
+        REQUIRE(isolated.get_texture("Assets/same.png"));
+        CHECK(renderer.calls==3);
+    }
+    TEST_CASE("Isolated asset root rejects missing files, directories and outside paths before renderer") {
+        namespace fs=std::filesystem;
+        CRI077e5bAssetRoot f;
+        auto a=f.root/"project";
+        REQUIRE(fs::create_directories(a/"Assets"));
+        const auto outside=f.root/"outside.png";
+        const auto in_project=a/"not-an-asset.png";
+        for(const auto& file:{outside,in_project}) {
+            std::ofstream out(file);out<<"fixture";out.close();REQUIRE(out.good());
+        }
+        CHECK_THROWS(Salix::AssetManager(fs::path("relative")));
+        CHECK_THROWS(Salix::AssetManager(outside));
+        CountingAssetRenderer renderer;
+        Salix::AssetManager isolated(a);
+        isolated.initialize(&renderer);
+        CHECK(isolated.get_texture("Assets/missing.png")==nullptr);
+        CHECK(isolated.get_texture("Assets")==nullptr);
+        CHECK(isolated.get_texture(outside.string())==nullptr);
+        CHECK(isolated.get_texture("Assets/../not-an-asset.png")==nullptr);
+        CHECK(renderer.calls==0);
+    }
+}

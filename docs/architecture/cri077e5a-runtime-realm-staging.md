@@ -41,3 +41,13 @@ semantics; e5c: explicit safe publication policy. No launcher/UI
 integration or Ghost Test yet. Native build and regression pending.
 Expected Editor 1225 cases (+4); focused aggregate to be measured.
 No fresh coverage or audit closure.
+
+## Native acceptance — CRI077e5a
+
+ERIDU Windows x64 Debug output (owner supplied, 8769 lines) reports
+Engine 8596/29223, Editor 1225/8756, Game 20/549, all passed,
+zero failures/skips; total 9841/38528. +4 cases and +93 assertions.
+Two native Ghost.bmp decode/corrupt/recover sequences observed.
+Exact local revision, build and focused-run headers missing from log;
+counts match a14e6a1. Accepted for continued development with this
+provenance limitation, not a fresh coverage or audit closure claim.
