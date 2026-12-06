@@ -32,6 +32,11 @@
 #include <Salix/management/Project.h>
 #include <Salix/management/RealmManager.h>
 #include <Editor/management/RealmLoader.h>
+#include <Editor/management/AuthoredRealmBuilder.h>
+#include <filesystem>
+#include <array>
+#include <optional>
+#include <stdexcept>
 #include <Editor/management/RealmSnapshot.h>
 // Editor-specific systems
 #include <Editor/EditorContext.h>
@@ -93,6 +98,18 @@ namespace Salix {
         void show_panel(const std::string& name);
         void choose_projection(bool orthographic);
         void request_exit();
+        // Session-pinned source and settings, not mutable launcher selection.
+        std::filesystem::path export_source;
+        std::filesystem::path export_project_root;
+        ProjectRenderingSettings export_settings;
+        bool export_session_ready = false;
+        bool show_export_window = false;
+        std::array<char,256> export_filename{};
+        std::optional<std::string> pending_export;
+        std::string export_status;
+        void request_runtime_export(const std::string& filename);
+        void process_runtime_export();
+        void draw_runtime_export_window();
         void render_menu_bar_and_panels();
         void end_dockspace();
         // for testing
@@ -109,6 +126,11 @@ namespace Salix {
 #endif
 
     void EditorState::on_enter(const InitContext& engine_context) {
+        pimpl->export_session_ready=false;
+        pimpl->pending_export.reset();
+        pimpl->show_export_window=false;
+        pimpl->export_filename.fill('\0');
+        pimpl->export_status.clear();
         // Open a log file to trace the initialization steps
         std::ofstream log_file("editor_init.log");
         if (!log_file.is_open()) {
@@ -155,6 +177,9 @@ namespace Salix {
         // 1. Create the editor's systems
         log_file << "[DEBUG] Creating EditorContext..." << std::endl;
         pimpl->editor_context = std::make_unique<EditorContext>();
+        pimpl->export_source=authored_realm;
+        pimpl->export_project_root=std::filesystem::path(project_config.project_data.project_path);
+        pimpl->export_settings=project_config.rendering_settings;
         pimpl->editor_context->project_config=std::move(project_config);
         log_file << "[DEBUG] Creating PanelManager..." << std::endl;
         pimpl->panel_manager = std::make_unique<PanelManager>();
@@ -310,6 +335,7 @@ namespace Salix {
          // The preview realm has no live entities yet. Select and activate the
          // YAML game camera only AFTER the first rebuild has instantiated it.
          pimpl->editor_context->active_realm = pimpl->editor_context->preview_realm.get();
+         pimpl->export_session_ready=true;
          
     }
 
@@ -317,6 +343,9 @@ namespace Salix {
 
 
     void EditorState::on_exit() {
+        pimpl->export_session_ready=false;
+        pimpl->pending_export.reset();
+        pimpl->show_export_window=false;
         std::cout << "Exiting EditorState..." << std::endl;
         pimpl->realm_designer = nullptr;
         pimpl->realm_portal = nullptr;
@@ -488,6 +517,10 @@ namespace Salix {
             pimpl->editor_context->realm_is_dirty = false;
         }
 
+        // Explicit export runs on the renderer thread after queued edits/events
+        // and preview synchronization. Never serialize the live preview.
+        pimpl->process_runtime_export();
+
         // e. Update the scene's scripts (if in game mode).
         if (pimpl->editor_context->preview_realm) {
             if (pimpl->editor_context->init_context->engine_mode == EngineMode::Game) {
@@ -650,6 +683,69 @@ namespace Salix {
         editor_context->editor_camera->set_projection_mode(orthographic ? ProjectionMode::Orthographic : ProjectionMode::Perspective);
     }
 
+    void EditorState::Pimpl::request_runtime_export(const std::string& filename) {
+        if (!export_session_ready) {
+            export_status="Export rejected: no active Editor export session.";
+            return;
+        }
+        if (pending_export) return;
+        pending_export=filename;
+        export_status="Export requested.";
+    }
+
+    void EditorState::Pimpl::process_runtime_export() {
+        if (!pending_export) return;
+        auto filename=std::move(*pending_export);
+        pending_export.reset();
+        try {
+            if (!export_session_ready || !editor_context || !editor_context->renderer ||
+                !editor_context->editor_realm_manager ||
+                editor_context->data_mode!=EditorDataMode::Yaml)
+                throw std::runtime_error("no active authored Editor session");
+            if (export_settings.intent!=ProjectRenderingIntent::Planar2D || !export_settings.is_valid())
+                throw std::runtime_error("explicit valid Planar2D project required");
+            // realm_is_dirty is a preview rebuild flag, not an unsaved-edit
+            // indicator. Use the manager's snapshot check and reject queued
+            // next-frame edits. This exports saved disk input only.
+            if (!editor_context->deferred_commands.empty() ||
+                !editor_context->sync_queue.empty() ||
+                editor_context->editor_realm_manager->is_dirty())
+                throw std::runtime_error("unsaved or pending edits; export requires a clean saved Realm");
+            if (filename.empty() || filename.find_first_of("/\\\\:")!=std::string::npos ||
+                filename.find('\0')!=std::string::npos)
+                throw std::runtime_error("enter a filename only, not a path");
+            const auto destination=export_project_root/"Assets"/"Realms"/filename;
+            const auto result=publish_planar_realm_for_conversion(export_source.string(),
+                export_project_root.string(),export_settings,*editor_context->renderer,destination.string());
+            if (!result.published) {
+                export_status="Export rejected: "+result.error;
+                return;
+            }
+            export_status="Published: "+destination.string()+" ("+
+                std::to_string(result.bytes_written)+" bytes)";
+            if (!result.cleanup_warning.empty()) export_status+="\nWarning: "+result.cleanup_warning;
+        } catch (const std::exception& e) {
+            export_status=std::string("Export rejected: ")+e.what();
+        }
+    }
+
+    void EditorState::Pimpl::draw_runtime_export_window() {
+        if (!show_export_window) return;
+        if (ImGui::Begin("Export Saved Realm to Runtime", &show_export_window,
+                         ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::TextUnformatted("Exports the saved authored file on disk, not the live preview.");
+            ImGui::TextWrapped("Source: %s",export_source.string().c_str());
+            ImGui::TextWrapped("Output directory: %s",(export_project_root/"Assets"/"Realms").string().c_str());
+            ImGui::TextUnformatted("Create-only runtime JSON. Existing files are never replaced.");
+            ImGui::TextUnformatted("Does not save edits, change the startup Realm or launch the game.");
+            ImGui::InputText("New filename",export_filename.data(),export_filename.size());
+            if (ImGui::Button("Export saved Realm"))
+                request_runtime_export(export_filename.data());
+            if (!export_status.empty()) ImGui::TextWrapped("%s",export_status.c_str());
+        }
+        ImGui::End();
+    }
+
     void EditorState::Pimpl::request_exit() {
         if (editor_context && editor_context->init_context && editor_context->init_context->engine)
             editor_context->init_context->engine->is_running(false);
@@ -664,6 +760,10 @@ namespace Salix {
     }
     void EditorState::choose_projection_for_testing(bool orthographic) { pimpl->choose_projection(orthographic); }
     void EditorState::request_exit_for_testing() { pimpl->request_exit(); }
+    void EditorState::request_runtime_export_for_testing(const std::string& filename) {
+        pimpl->request_runtime_export(filename);
+    }
+    std::string EditorState::runtime_export_status_for_testing() const { return pimpl->export_status; }
 #endif
 
     void EditorState::Pimpl::draw_main_menu() {
@@ -672,6 +772,10 @@ namespace Salix {
             if (ImGui::BeginMenu("File")) {
                 if (ImGui::MenuItem("New Project...")) { /* TODO */ }
                 if (ImGui::MenuItem("Open Project...")) { /* TODO */ }
+                if (ImGui::MenuItem("Export Saved Realm to Runtime...", nullptr, false,
+                    export_session_ready && export_settings.intent==ProjectRenderingIntent::Planar2D)) {
+                    show_export_window=true;
+                }
                 ImGui::Separator();
                 if (ImGui::MenuItem("Exit")) request_exit();
                 ImGui::EndMenu();
@@ -745,6 +849,7 @@ namespace Salix {
     }
 
         draw_main_menu();
+        draw_runtime_export_window();
 
         // --- All Editor Panels ---
         if (panel_manager) {

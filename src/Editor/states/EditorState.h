@@ -33,6 +33,8 @@ namespace Salix {
         IPanel* get_panel_for_testing(const std::string& name) const;
         void choose_projection_for_testing(bool orthographic);
         void request_exit_for_testing();
+        void request_runtime_export_for_testing(const std::string& filename);
+        std::string runtime_export_status_for_testing() const;
 #endif
     private:
         // Using the Pimpl idiom to hide implementation details

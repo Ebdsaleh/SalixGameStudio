@@ -1044,3 +1044,116 @@ TEST_SUITE("CRI077d3") {
         }
     }
 }
+
+
+#include <Salix/ecs/Realm.h>
+#include <Salix/ecs/Transform.h>
+#include <Salix/ecs/BoxCollider.h>
+namespace {
+    const char* cri077f1_source=R"yaml(Settings: {name: Saved Ghost}
+Entities:
+  - {id: 11, name: Camera, elements: {Transform: {id: 21, position: {x: 0, y: 0, z: 10}}, BoxCollider: {id: 22}, Camera: {id: 23, active: true, projection_mode: Orthographic, orthographic_size: 7.2}}}
+  - {id: 12, name: Ghost, elements: {Transform: {id: 24, scale: {x: -2, y: 3, z: 1}}, BoxCollider: {id: 25}}}
+)yaml";
+    void cri077f1_write_source() {
+        std::ofstream out("Assets/Realms/start.yaml",std::ios::binary|std::ios::trunc);
+        out<<cri077f1_source;out.close();REQUIRE(out.good());
+    }
+}
+TEST_SUITE("CRI077f1") {
+    using namespace EditorCri;
+    TEST_CASE("Explicit Editor export publishes saved Realm after frame synchronization without changing session") {
+        FrameFixture f;
+        cri077f1_write_source();
+        // Re-load fixture source before first frame to model a clean session.
+        f.context()->editor_realm_manager->load_realm_from_file("Assets/Realms/start.yaml");
+        f.context()->realm_is_dirty=true;
+        f.frame();
+        auto* ctx=f.context();auto& state=f.startup.f.state;
+        auto* preview=ctx->preview_realm.get();
+        auto* ghost=preview->get_entity_by_id(id(12));REQUIRE(ghost);
+        const auto* snapshot=ctx->editor_realm_manager->get_snapshot();
+        const auto descriptor=read_text("fixture.salixproj");
+        const auto source=read_text("Assets/Realms/start.yaml");
+        const auto root=Salix::g_project_root_path,cwd=std::filesystem::current_path();
+        auto* camera=ctx->main_camera;
+        // Mutable launcher selection is not the source of this operation.
+        f.startup.f.projects.set_project_to_load((cwd/"other.salixproj").string());
+        state.request_runtime_export_for_testing("Ghost runtime.json");
+        CHECK_FALSE(std::filesystem::exists("Assets/Realms/Ghost runtime.json"));
+        f.frame();
+        INFO(state.runtime_export_status_for_testing());
+        REQUIRE(state.runtime_export_status_for_testing().find("Published:")==0);
+        REQUIRE(std::filesystem::is_regular_file("Assets/Realms/Ghost runtime.json"));
+        CHECK(read_text("Assets/Realms/start.yaml")==source);
+        CHECK(read_text("fixture.salixproj")==descriptor);
+        CHECK(ctx->preview_realm.get()==preview);CHECK(ctx->active_realm==preview);
+        CHECK(preview->get_entity_by_id(id(12))==ghost);CHECK(ctx->main_camera==camera);
+        CHECK(ctx->editor_realm_manager->get_snapshot()==snapshot);
+        CHECK_FALSE(ctx->editor_realm_manager->is_dirty());
+        CHECK(ctx->project_config.project_data.starting_realm=="Start");
+        CHECK(Salix::g_project_root_path==root);CHECK(std::filesystem::current_path()==cwd);
+        CHECK(f.startup.f.engine.get_mode()==EngineMode::Editor);
+        InitContext load{};
+        auto runtime=Realm::load_from_file("Assets/Realms/Ghost runtime.json",load);
+        REQUIRE(runtime);CHECK(runtime->get_main_camera_entity_id()==id(11));
+        auto* loaded=runtime->get_entity_by_id(id(12));REQUIRE(loaded);
+        CHECK(loaded->get_transform()->get_scale().x==-2);
+        const auto original=read_text("Assets/Realms/Ghost runtime.json");
+        state.request_runtime_export_for_testing("Ghost runtime.json");f.frame();
+        CHECK(state.runtime_export_status_for_testing().find("Export rejected:")==0);
+        CHECK(read_text("Assets/Realms/Ghost runtime.json")==original);
+    }
+
+    TEST_CASE("Export refuses deferred unsaved changes and leaves authored source untouched") {
+        FrameFixture f;cri077f1_write_source();
+        auto* ctx=f.context();auto& state=f.startup.f.state;
+        ctx->editor_realm_manager->load_realm_from_file("Assets/Realms/start.yaml");
+        ctx->realm_is_dirty=true;f.frame();
+        const auto source=read_text("Assets/Realms/start.yaml");
+        state.request_runtime_export_for_testing("Dirty.json");
+        ctx->add_deferred_command([ctx] {
+            ctx->editor_realm_manager->get_archetype(id(12))->name="Unsaved";
+        });
+        f.frame();
+        CHECK(state.runtime_export_status_for_testing().find("unsaved or pending edits")!=std::string::npos);
+        CHECK_FALSE(std::filesystem::exists("Assets/Realms/Dirty.json"));
+        CHECK(ctx->editor_realm_manager->is_dirty());
+        CHECK(ctx->editor_realm_manager->get_archetype(id(12))->name=="Unsaved");
+        CHECK(read_text("Assets/Realms/start.yaml")==source);
+    }
+
+    TEST_CASE("Export rejects unentered and exited sessions, nonplanar settings and path input") {
+        SUBCASE("unentered") {
+            EditorState state;state.request_runtime_export_for_testing("Never.json");
+            CHECK(state.runtime_export_status_for_testing().find("no active")!=std::string::npos);
+        }
+        SUBCASE("exited") {
+            StartupFixture s;s.enter();s.f.state.on_exit();
+            s.f.state.request_runtime_export_for_testing("Never.json");
+            CHECK(s.f.state.runtime_export_status_for_testing().find("no active")!=std::string::npos);
+            CHECK_FALSE(std::filesystem::exists("Assets/Realms/Never.json"));
+        }
+        SUBCASE("Spatial") {
+            FrameFixture f("Spatial");
+            f.startup.f.state.request_runtime_export_for_testing("Never.json");f.frame();
+            CHECK(f.startup.f.state.runtime_export_status_for_testing().find("Planar2D")!=std::string::npos);
+            CHECK_FALSE(std::filesystem::exists("Assets/Realms/Never.json"));
+        }
+        SUBCASE("filename only") {
+            FrameFixture f;
+            f.startup.f.state.request_runtime_export_for_testing("../Never.json");f.frame();
+            CHECK(f.startup.f.state.runtime_export_status_for_testing().find("filename only")!=std::string::npos);
+            CHECK_FALSE(std::filesystem::exists("Assets/Never.json"));
+        }
+    }
+
+    TEST_CASE("Invalid saved Realm is rejected through Editor export without producing a runtime artifact") {
+        FrameFixture f;auto& state=f.startup.f.state;
+        state.request_runtime_export_for_testing("Invalid.json");f.frame();
+        INFO(state.runtime_export_status_for_testing());
+        CHECK(state.runtime_export_status_for_testing().find("Export rejected:")==0);
+        CHECK_FALSE(std::filesystem::exists("Assets/Realms/Invalid.json"));
+        CHECK(read_text("Assets/Realms/start.yaml")=="Entities: [{name: Startup, id: 11}]");
+    }
+}

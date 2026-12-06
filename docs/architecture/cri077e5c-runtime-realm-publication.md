@@ -41,3 +41,12 @@ OpenGL case exercises publish/corrupt/recover without replacing prior
 artifact. Expected Engine 8598, Editor 1234, Game 20; native tests
 pending. No disk-full or hostile junction race injection. No timer
 changes. Next runtime launch integration and disposable Ghost Test.
+
+## Native acceptance — CRI077e5c
+
+Owner-native Windows Debug full regression capture (8762 lines): Engine
+8598/29247, Editor 1234/8997, Game 20/549; total 9852/38793, all
+passed, zero failed/skipped. +6 cases and +164 assertions. Additional
+native Ghost.bmp dual decode/corrupt/recover sequence observed. Exact
+local revision/build and focused-run headers absent; accepted for
+continuation with that limitation. No fresh coverage or audit closure.
