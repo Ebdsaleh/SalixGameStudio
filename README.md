@@ -87,3 +87,24 @@ SalixGameStudio uses the Dear ImGui Docking branch for its customizable Editor w
 4. Dock or undock auxiliary panels, such as the Realm Portal and Camera Debug Info, as needed. The side panels may also be rearranged or undocked.
 
 **Troubleshooting transform gizmos:** If dragging a transform gizmo moves the Editor layout rather than the selected entity, dock the Realm Designer to the central docking position and retry. This arrangement was observed to restore translation gizmo interaction during the Windows Debug smoke test (CRI058, 1 December 2026). It does not establish that all gizmo operations or entity duplication are free of defects.
+
+### Full regression testing (CRI)
+
+After building the test targets, run from Developer CMD:
+
+```cmd
+run_regression.bat
+```
+
+The runner executes Engine, Editor and Game even after a failure,
+captures stdout and stderr plus dedicated doctest reports into a
+unique timestamped run directory under the user's Desktop
+SalixRegressionLogs folder, and returns a nonzero exit code if any
+suite fails. The console prints the suite summaries and combined log
+location. Previous runs are retained. Optional arguments are
+Debug or Release (default Debug) and an absolute log directory.
+Do not run concurrent full regressions in the same checkout.
+
+See [the CRI regression evidence standard](docs/architecture/cri077k-regression-evidence-standard.md)
+for provenance, failure isolation and closure requirements. A passing
+rerun does not resolve an earlier intermittent failure.
