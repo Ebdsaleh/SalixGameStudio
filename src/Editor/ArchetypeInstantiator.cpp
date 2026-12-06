@@ -188,6 +188,20 @@ namespace Salix {
         }
     }
 
+    // Link identity transforms before applying authored LOCAL TRS. The public
+    // set_parent operation preserves world pose, which would otherwise
+    // rewrite the authored local values (and can lose signed scale).
+    for (const auto& archetype : archetype_realm) {
+        if (archetype.parent_id.is_valid()) {
+            Entity* child_entity = live_entity_map.count(archetype.id) ? live_entity_map.at(archetype.id) : nullptr;
+            Entity* parent_entity = live_entity_map.count(archetype.parent_id) ? live_entity_map.at(archetype.parent_id) : nullptr;
+
+            if (child_entity && parent_entity) {
+                child_entity->set_parent(parent_entity);
+            }
+        }
+    }
+
     // --- PASS 2: Apply all properties from archetypes to the live objects ---
     // Now that all objects exist, we can safely set their data (position, rotation, etc.).
     for (const auto& archetype : archetype_realm) {
@@ -206,22 +220,11 @@ namespace Salix {
             apply_authored_properties(live_element, element_archetype, type_info);
 
         }
-        // Entity owns component loading, after all authored properties are applied.
-        live_entity->on_load(context);
     }
 
-    // --- PASS 3: Set up the parent-child hierarchy ---
-    // This is the final step. Now that all transforms have their correct local values,
-    // the set_parent function can perform its math correctly on a fully-formed scene.
-    for (const auto& archetype : archetype_realm) {
-        if (archetype.parent_id.is_valid()) {
-            Entity* child_entity = live_entity_map.count(archetype.id) ? live_entity_map.at(archetype.id) : nullptr;
-            Entity* parent_entity = live_entity_map.count(archetype.parent_id) ? live_entity_map.at(archetype.parent_id) : nullptr;
+    // Every local pose and parent link is available before lifecycle callbacks.
+    for (const auto& archetype : archetype_realm)
+        live_entity_map.at(archetype.id)->on_load(context);
 
-            if (child_entity && parent_entity) {
-                child_entity->set_parent(parent_entity);
-            }
-        }
-    }
 }
 }  // namespace Salix

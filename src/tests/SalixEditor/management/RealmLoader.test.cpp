@@ -5,6 +5,8 @@
 #include "../fixtures/HeadlessGuiFixtures.h"
 #include <Editor/management/RealmLoader.h>
 #include <Editor/management/AuthoredRealmBuilder.h>
+#include <Editor/ArchetypeInstantiator.h>
+#include <Salix/reflection/EnumRegistry.h>
 #include <Salix/ecs/Entity.h>
 #include <Salix/ecs/Transform.h>
 #include <Salix/ecs/BoxCollider.h>
@@ -1136,5 +1138,52 @@ TEST_SUITE("CRI077e5c") {
             CHECK_FALSE(fs::exists(entry.path()/"candidate.json"));
         }
         CHECK(directories==1);CHECK(renderer.destroyed==2);
+    }
+}
+
+
+TEST_SUITE("CRI077g1_Preview") {
+    using namespace EditorCri;
+    TEST_CASE("Saved Ghost preview retains local hierarchy and independent visibility like strict conversion") {
+        PlanarConversionInput f;
+        const std::string source=R"yaml(Settings: {name: Ghost preview}
+Entities:
+  - {id: 12, name: Ghost, parent: 11, elements: {Transform: {id: 24, scale: {x: -3, y: 3, z: 1}}, BoxCollider: {id: 25}}}
+  - {id: 11, name: Anchor, elements: {Transform: {id: 21, position: {x: 6.4, y: 3.6, z: 0}, rotation: {x: 0, y: 0, z: 15}}, BoxCollider: {id: 22}}}
+  - {id: 13, name: Camera, elements: {Transform: {id: 31, position: {x: 6.4, y: 3.6, z: 10}}, BoxCollider: {id: 32}, Camera: {id: 33, active: true, projection_mode: Orthographic, orthographic_size: 7.2}}}
+  - {id: 14, name: Hidden owner, visible: false, elements: {Transform: {id: 41}, BoxCollider: {id: 42}}}
+  - {id: 15, name: Visible owner, elements: {Transform: {id: 51}, BoxCollider: {id: 52, visible: false}}}
+)yaml";
+        auto strict=build_conversion(f,source);
+        INFO(strict.error);REQUIRE(strict.realm);
+        auto authored=load_archetypes_from_file(f.file.path());
+        REQUIRE(authored.size()==5);
+        CHECK_FALSE(authored[3].is_visible);
+        CHECK(authored[4].is_visible);
+        CHECK_FALSE(authored[4].elements[1].is_visible);
+        register_types();EnumRegistry::register_all_enums();
+        Realm preview;InitContext context{};
+        ArchetypeInstantiator::instantiate_realm(authored,&preview,context);
+        auto* ghost=preview.get_entity_by_id(id(12));REQUIRE(ghost);
+        CHECK(ghost->get_parent()==preview.get_entity_by_id(id(11)));
+        CHECK(ghost->get_transform()->get_scale()==Vector3(-3,3,1));
+        CHECK(ghost->get_transform()->get_position()==Vector3(0,0,0));
+        for(const auto& record:authored) {
+            auto* actual=preview.get_entity_by_id(record.id);
+            auto* expected=strict.realm->get_entity_by_id(record.id);
+            REQUIRE(actual);REQUIRE(expected);
+            CHECK(actual->is_visible()==expected->is_visible());
+            for(const auto& element:record.elements) {
+                auto* av=actual->get_element_by_id(element.id);
+                auto* ev=expected->get_element_by_id(element.id);
+                REQUIRE(av);REQUIRE(ev);
+                CHECK(av->is_visible()==ev->is_visible());
+            }
+            const auto am=actual->get_transform()->get_model_matrix();
+            const auto em=expected->get_transform()->get_model_matrix();
+            for(int col=0;col<4;++col) for(int row=0;row<4;++row)
+                CHECK(am[col][row]==doctest::Approx(em[col][row]));
+        }
+        CHECK(read_text(f.file.path())==source);
     }
 }

@@ -56,6 +56,8 @@ namespace Salix {
             // or descriptor write during selection. Filename only in Assets/Realms.
             bool select_runtime_export(const std::string& absolute_descriptor,
                 const std::string& filename, std::string& error);
+            // Preflight ordinary descriptor-start launch without activating a Project.
+            bool select_runtime_project(const std::string& absolute_descriptor, std::string& error);
             std::string consume_runtime_export_filename();
             Project* load_runtime_project_from_file(const std::string& project_path,
                 const std::string& export_filename);

@@ -541,6 +541,23 @@ namespace Salix {
         return true;
     }
 
+    bool ProjectManager::select_runtime_project(const std::string& absolute_descriptor,
+        std::string& error) {
+        if (!std::filesystem::path(absolute_descriptor).is_absolute()) {
+            error="runtime selection requires an absolute project descriptor";
+            return false;
+        }
+        ProjectConfig config;
+        if (!prepare_runtime_config(absolute_descriptor,{},config,error)) return false;
+        auto descriptor=(std::filesystem::path(config.project_data.project_path)/
+            config.project_data.project_file_name).generic_string();
+        auto directory=std::filesystem::path(config.project_data.project_path).generic_string();
+        pimpl->project_to_load.swap(descriptor);
+        pimpl->loaded_project_directory.swap(directory);
+        pimpl->runtime_export_filename.clear();
+        return true;
+    }
+
     std::string ProjectManager::consume_runtime_export_filename() {
         std::string filename;
         filename.swap(pimpl->runtime_export_filename);

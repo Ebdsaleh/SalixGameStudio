@@ -49,6 +49,8 @@ namespace Salix {
 
                     entity.name = entity_node["name"].as<std::string>();
                     entity.id = entity_node["id"].as<SimpleGuid>();
+                    if (const auto visible = entity_node["visible"])
+                        entity.is_visible = visible.as<bool>(true);
                     if (!entity.id.is_valid() || entity_ids.count(entity.id)) {
                         std::cerr << "[RealmLoader] Invalid or duplicate entity ID: " << entity.id.get_value() << std::endl;
                         continue;
@@ -104,6 +106,8 @@ namespace Salix {
 
                                 // Assign the parent entity's ID to the element archetype
                                 element.owner_id = entity.id;
+                                if (const auto visible = element_data["visible"])
+                                    element.is_visible = visible.as<bool>(true);
 
                                 if (element_data["allows_duplication"]) {
                                     element.allows_duplication = element_data["allows_duplication"].as<bool>();

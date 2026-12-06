@@ -53,6 +53,12 @@ struct Cri077p2OpenProject {
         REQUIRE(out.good());
         return path.string();
     }
+    std::string runtime_descriptor(const std::string& name) {
+        std::ofstream out(root/"start.yaml");
+        out<<R"({"value0":{"name":"Runtime","path":"Undefined","entities":[]}})";
+        out.close(); REQUIRE(out.good());
+        return descriptor(name);
+    }
 };
 
 struct Batch7247ImGuiFrame {
@@ -382,13 +388,14 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247") {
         state.on_enter(batch7247_launch_context(engine, &gui, &projects));
         Salix::FileDialogResult result{};
         result.is_ok = true;
-        result.file_path_name = "C:/Batch 7247/Run Game.salixproj";
+        Cri077p2OpenProject project;
+        result.file_path_name = project.runtime_descriptor("Run Game.salixproj");
         gui.queue_result("ChooseExistingProjectToRun", result);
         frame.run([&] { state.update(0.0f); });
         CHECK(engine.switch_state_calls == 1);
         CHECK(engine.current_state == Salix::AppStateType::Game);
-        CHECK(projects.get_project_to_load() == "C:/Batch 7247/Run Game.salixproj");
-        CHECK(projects.get_loaded_project_directory() == "C:/Batch 7247");
+        CHECK(std::filesystem::path(projects.get_project_to_load()) == std::filesystem::path(result.file_path_name));
+        CHECK(std::filesystem::path(projects.get_loaded_project_directory()) == project.root);
     }
 
     TEST_CASE("batch7247 render with null renderer leaves GUI render untouched") {
@@ -679,7 +686,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         state.on_enter(batch7247_launch_context(engine, &gui, &projects));
         Salix::FileDialogResult result{};
         result.is_ok = true;
-        result.file_path_name = "C:/Batch 7247/Run Game.salixproj";
+        Cri077p2OpenProject project;
+        result.file_path_name = project.runtime_descriptor("Run Game.salixproj");
         gui.queue_result("ChooseExistingProjectToRun", result);
         frame.run([&] { state.update(0.0f); });
         CHECK(engine.running);
@@ -797,7 +805,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         state.on_enter(batch7247_launch_context(engine, &gui, &projects));
         Salix::FileDialogResult accepted{};
         accepted.is_ok = true;
-        accepted.file_path_name = "C:/Batch 7247/Run Game.salixproj";
+        Cri077p2OpenProject project;
+        accepted.file_path_name = project.runtime_descriptor("Run Game.salixproj");
         gui.queue_result("ChooseExistingProjectToRun", accepted);
         frame.run([&] { state.update(0.0f); });
         gui.queue_result("ChooseNewProjectLocation", accepted);
@@ -962,9 +971,70 @@ TEST_SUITE("CRI077f2_Launch") {
             frame.run([&]{state.update(0);});
             CHECK(engine.switch_state_calls==0);
         }
+        // Explicitly clear the filename to request ordinary runtime startup.
+        state.set_runtime_export_filename_for_testing("");
+        {std::ofstream out(project.root/"start.yaml");out<<R"({"value0":{"name":"Runtime","path":"Undefined","entities":[]}})";}
         gui.queue_result("ChooseExistingProjectToRun",result);
         frame.run([&]{state.update(0);});
         CHECK(engine.switch_state_calls==1);
+        CHECK(projects.consume_runtime_export_filename().empty());
+    }
+}
+
+
+TEST_SUITE("CRI077g1_Launch") {
+    TEST_CASE("Ghost manual workflow retains explicit filename after cancel and wrong descriptor selection") {
+        Batch7247ProjectRootGuard guard;
+        Batch7247ImGuiFrame frame;MockEngineInterface engine;Batch7247LaunchGui gui;
+        Salix::ProjectManager projects;Cri077p2OpenProject project;
+        auto descriptor=project.descriptor("Ghost.salixproj");
+        {std::ofstream out(descriptor,std::ios::app);out<<"rendering_settings: {version: 1, intent: Planar2D, logical_width: 640, logical_height: 480, pixels_per_unit: 80, presentation: Fit}\n";}
+        std::filesystem::create_directories(project.root/"Assets/Realms");
+        const auto artifact=project.root/"Assets/Realms/Ghost runtime.json";
+        {std::ofstream out(artifact);out<<R"({"value0":{"name":"Ghost","path":"Undefined","entities":[]}})";}
+        const auto root=Salix::g_project_root_path;
+        Salix::LaunchState state;state.on_enter(batch7247_launch_context(engine,&gui,&projects));
+        state.set_runtime_export_filename_for_testing("Ghost runtime.json");
+        gui.queue_result("ChooseExistingProjectToRun",Salix::FileDialogResult{});
+        frame.run([&]{state.update(0);});
+        CHECK(engine.switch_state_calls==0);
+        Salix::FileDialogResult result{};result.is_ok=true;result.file_path_name=artifact.string();
+        gui.queue_result("ChooseExistingProjectToRun",result);
+        frame.run([&]{state.update(0);});
+        CHECK(engine.switch_state_calls==0);
+        CHECK(projects.get_project_to_load().empty());
+        // Retry with the descriptor without retyping the filename.
+        result.file_path_name=descriptor;
+        gui.queue_result("ChooseExistingProjectToRun",result);
+        frame.run([&]{state.update(0);});
+        CHECK(engine.switch_state_calls==1);
+        CHECK(engine.current_state==Salix::AppStateType::Game);
+        CHECK(projects.consume_runtime_export_filename()=="Ghost runtime.json");
+        CHECK(projects.get_active_project()==nullptr);
+        CHECK(Salix::g_project_root_path==root);
+    }
+
+    TEST_CASE("Ordinary launcher selection rejects authored starting Realm before leaving launcher") {
+        Batch7247ProjectRootGuard guard;
+        Batch7247ImGuiFrame frame;MockEngineInterface engine;Batch7247LaunchGui gui;
+        Salix::ProjectManager projects;Cri077p2OpenProject project;
+        projects.set_project_to_load("Previous.salixproj");
+        projects.set_loaded_project_directory("Previous");
+        const auto root=Salix::g_project_root_path;
+        Salix::LaunchState state;state.on_enter(batch7247_launch_context(engine,&gui,&projects));
+        Salix::FileDialogResult result{};result.is_ok=true;result.file_path_name=project.descriptor("Ghost.salixproj");
+        gui.queue_result("ChooseExistingProjectToRun",result);
+        frame.run([&]{state.update(0);});
+        CHECK(engine.switch_state_calls==0);
+        CHECK(projects.get_project_to_load()=="Previous.salixproj");
+        CHECK(projects.get_loaded_project_directory()=="Previous");
+        CHECK(projects.get_active_project()==nullptr);
+        CHECK(Salix::g_project_root_path==root);
+        result.file_path_name=project.runtime_descriptor("Ghost.salixproj");
+        gui.queue_result("ChooseExistingProjectToRun",result);
+        frame.run([&]{state.update(0);});
+        CHECK(engine.switch_state_calls==1);
+        CHECK(engine.current_state==Salix::AppStateType::Game);
         CHECK(projects.consume_runtime_export_filename().empty());
     }
 }
