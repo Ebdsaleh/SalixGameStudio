@@ -51,6 +51,8 @@ namespace Salix {
                     entity.id = entity_node["id"].as<SimpleGuid>();
                     if (const auto visible = entity_node["visible"])
                         entity.is_visible = visible.as<bool>(true);
+                    if (const auto order = entity_node["display_order"])
+                        entity.display_order = order.as<int>(0);
                     if (!entity.id.is_valid() || entity_ids.count(entity.id)) {
                         std::cerr << "[RealmLoader] Invalid or duplicate entity ID: " << entity.id.get_value() << std::endl;
                         continue;
@@ -109,6 +111,9 @@ namespace Salix {
                                 if (const auto visible = element_data["visible"])
                                     element.is_visible = visible.as<bool>(true);
 
+                                if (const auto order = element_data["display_order"])
+                                    element.display_order = order.as<int>(0);
+
                                 if (element_data["allows_duplication"]) {
                                     element.allows_duplication = element_data["allows_duplication"].as<bool>();
                                 }
@@ -117,6 +122,7 @@ namespace Salix {
                                 element.data = YAML::Load(YAML::Dump(element_data)); // deep copy
                                 element.data.remove("id");
                                 element.data.remove("allows_duplication");
+                                element.data.remove("display_order");
 
                                 if (element.data["name"]) {
                                     // If a 'name' property exists in the YAML, use it.

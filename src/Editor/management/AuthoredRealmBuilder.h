@@ -67,6 +67,15 @@ namespace Salix {
         std::string cleanup_warning;
     };
 
+    // Create-only authored draft from current archetypes, not the saved
+    // file or live runtime Realm. Structural roundtrip only: no asset
+    // decoding, script loading, snapshot changes or descriptor updates.
+    // YAML v1, destination .yaml/.yml below project Assets/Realms.
+    // Reject duplicate component types (v1 mapping cannot represent them).
+    EDITOR_API AuthoredRealmPublicationResult publish_authored_realm_draft(
+        const std::vector<EntityArchetype>& entities, const std::string& realm_name,
+        const std::string& absolute_project_root, const std::string& absolute_destination);
+
     // Create-only publication of the exact verified staged JSON. Destination
     // must be absolute, with an existing canonical parent below (or equal to)
     // project Assets/Realms, and an unused ordinary filename. Never replace.

@@ -5,6 +5,7 @@
 #include "../fixtures/HeadlessGuiFixtures.h"
 #include <Editor/management/RealmLoader.h>
 #include <Editor/management/AuthoredRealmBuilder.h>
+#include <Editor/management/EditorRealmManager.h>
 #include <Editor/ArchetypeInstantiator.h>
 #include <Salix/reflection/EnumRegistry.h>
 #include <Salix/ecs/Entity.h>
@@ -1220,5 +1221,117 @@ TEST_SUITE("CRI077j_Starter") {
         CHECK(renderer.paths.empty());CHECK(renderer.ppu==23);
         CHECK(read_text(descriptor.string())==descriptor_bytes);
         CHECK(read_text(source.string())==source_bytes);
+    }
+}
+
+
+TEST_SUITE("CRI077h1_Draft") {
+    using namespace EditorCri;
+    TEST_CASE("Draft saves current authored edits and reopens without resetting dirty snapshot or source") {
+        namespace fs=std::filesystem;
+        TempRealm temp;
+        const auto root=fs::path(temp.path()).parent_path();
+        const auto parent=root/"Assets/Realms";
+        fs::create_directories(parent);
+        const std::string source=R"yaml(RealmFileVersion: 1.0
+Settings: {name: Original}
+Entities:
+  - {id: 12, name: Child, parent: 11, display_order: 7, elements: {Transform: {id: 24, scale: {x: -2, y: 3, z: 1}}, Custom: {id: 25, allows_duplication: false, display_order: 8, values: [1, {nested: yes}, null]}}}
+  - {id: 11, name: Parent, elements: {Transform: {id: 21}}}
+)yaml";
+        temp.write(source);
+        const auto descriptor=root/"Project.salixproj";
+        {std::ofstream out(descriptor,std::ios::binary);out<<"descriptor sentinel";}
+        register_types();
+        EditorRealmManager manager;
+        manager.load_realm_from_file(temp.path());
+        const auto* snapshot=manager.get_snapshot();REQUIRE(snapshot);
+        REQUIRE(manager.get_realm_size()==2);
+        auto* child=manager.get_archetype(id(12));REQUIRE(child);
+        child->name="Edited child";child->is_visible=false;
+        auto* custom=child->get_element_by_id(id(25));REQUIRE(custom);
+        custom->name="Edited custom";custom->is_visible=false;
+        custom->data["values"][0]=42;
+        const auto raw=YAML::Dump(custom->data);
+        REQUIRE(manager.is_dirty());
+        const auto global=g_project_root_path,cwd=fs::current_path();
+        const auto output=parent/"Draft.yaml";
+        const auto result=publish_authored_realm_draft(manager.get_realm(),"Draft",root.string(),output.string());
+        INFO(result.error);REQUIRE(result.published);CHECK(result.error.empty());
+        CHECK(result.cleanup_warning.empty());CHECK(result.bytes_written==fs::file_size(output));
+        auto checked=read_authored_realm_for_conversion(output.string());REQUIRE(checked.document);
+        CHECK(checked.document->name=="Draft");REQUIRE(checked.document->entities.size()==2);
+        EditorRealmManager reopened;reopened.load_realm_from_file(output.string());
+        REQUIRE(reopened.get_realm_size()==2);
+        auto* restored=reopened.get_archetype(id(12));REQUIRE(restored);
+        CHECK(restored->name=="Edited child");CHECK_FALSE(restored->is_visible);
+        CHECK(restored->parent_id==id(11));CHECK(restored->display_order==7);
+        auto* component=restored->get_element_by_id(id(25));REQUIRE(component);
+        CHECK(component->name=="Edited custom");CHECK_FALSE(component->is_visible);
+        CHECK_FALSE(component->allows_duplication);CHECK(component->display_order==8);
+        CHECK(component->data["values"][0].as<int>()==42);
+        CHECK(component->data["values"][1]["nested"].as<std::string>()=="yes");
+        CHECK(component->data["values"][2].IsNull());
+        CHECK(restored->elements[0].data["scale"]["x"].as<int>()==-2);
+        CHECK(manager.get_snapshot()==snapshot);CHECK(manager.is_dirty());
+        CHECK(YAML::Dump(custom->data)==raw);
+        CHECK(read_text(temp.path())==source);CHECK(read_text(descriptor.string())=="descriptor sentinel");
+        CHECK(g_project_root_path==global);CHECK(fs::current_path()==cwd);
+        CHECK(std::distance(fs::directory_iterator(parent),fs::directory_iterator{})==1);
+    }
+
+    TEST_CASE("Draft rejects unrepresentable hierarchy and components without publication then recovers") {
+        namespace fs=std::filesystem;
+        TempRealm temp;
+        const auto root=fs::path(temp.path()).parent_path(),parent=root/"Assets/Realms";
+        fs::create_directories(parent);
+        const auto output=parent/"Draft.yaml";
+        const auto rejected=[&](const std::vector<EntityArchetype>& entities,const std::string& diagnostic) {
+            const auto result=publish_authored_realm_draft(entities,"Draft",root.string(),output.string());
+            INFO(result.error);CHECK_FALSE(result.published);CHECK(result.bytes_written==0);
+            CHECK(result.error.find(diagnostic)!=std::string::npos);
+            CHECK(fs::is_empty(parent));
+        };
+        auto a=entity(10001);
+        a.elements.push_back(element("Transform",21));
+        auto duplicate=element("Transform",22);
+        a.elements.push_back(duplicate);
+        rejected({a},"duplicate");
+        a.elements.pop_back();
+        a.elements[0].owner_id=id(999);
+        rejected({a},"owner mismatch");
+        a.elements[0].owner_id=a.id;
+        a.parent_id=id(999);
+        rejected({a},"missing parent");
+        a.parent_id=SimpleGuid::invalid();
+        a.child_ids.push_back(id(999));
+        rejected({a},"inverse hierarchy");
+        a.child_ids.clear();
+        a.elements[0].data=YAML::Load("[1,2]");
+        rejected({a},"mapping");
+        a.elements[0].data=YAML::Load("{position: {x: 1, x: 2}}");
+        rejected({a},"ambiguous");
+        a.elements[0].data=YAML::Load("{name: Transform}");
+        REQUIRE(publish_authored_realm_draft({a},"Draft",root.string(),output.string()).published);
+        CHECK(fs::is_regular_file(output));
+    }
+
+    TEST_CASE("Draft supports empty authored world and refuses existing or outside targets") {
+        namespace fs=std::filesystem;
+        TempRealm temp;
+        const auto root=fs::path(temp.path()).parent_path(),parent=root/"Assets/Realms";
+        fs::create_directories(parent);
+        const auto output=parent/"Empty.yml";
+        REQUIRE(publish_authored_realm_draft({},"Empty",root.string(),output.string()).published);
+        auto checked=read_authored_realm_for_conversion(output.string());
+        REQUIRE(checked.document);CHECK(checked.document->entities.empty());
+        const auto before=read_text(output.string());
+        for(const auto& target:{output,root/"Outside.yaml",parent/"NotDraft.json"}) {
+            const auto result=publish_authored_realm_draft({},"Different",root.string(),target.string());
+            CHECK_FALSE(result.published);CHECK(result.bytes_written==0);CHECK_FALSE(result.error.empty());
+        }
+        CHECK(read_text(output.string())==before);
+        CHECK_FALSE(fs::exists(root/"Outside.yaml"));CHECK_FALSE(fs::exists(parent/"NotDraft.json"));
+        CHECK(std::distance(fs::directory_iterator(parent),fs::directory_iterator{})==1);
     }
 }

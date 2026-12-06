@@ -11,6 +11,8 @@
 #include <Salix/assets/AssetManager.h>
 #include <filesystem>
 #include <unordered_map>
+#include <unordered_set>
+#include <fstream>
 #include <stdexcept>
 #include <cmath>
 #include <utility>
@@ -447,13 +449,13 @@ namespace Salix {
             try { (void)cleanup(); } catch (...) {}
         }
 
-        void create(const std::filesystem::path& parent) {
+        void create(const std::filesystem::path& parent,const char* candidate_name="candidate.json") {
             static std::atomic<unsigned long long> serial{0};
             const auto tick = std::chrono::steady_clock::now().time_since_epoch().count();
             for (int attempt = 0; attempt < 100; ++attempt) {
                 directory = parent / ("salix-realm-stage-" + std::to_string(tick) +
                     "-" + std::to_string(serial.fetch_add(1)));
-                archive = directory / "candidate.json";
+                archive = directory / candidate_name;
                 std::error_code ec;
                 if (std::filesystem::create_directory(directory, ec)) {
                     owned = true;
@@ -579,6 +581,147 @@ namespace Salix {
         const ProjectRenderingSettings& settings, IRenderer& renderer,
         const std::string& absolute_staging_parent) {
         return validation_result(run_stage(filepath,absolute_project_root,settings,renderer,absolute_staging_parent,true));
+    }
+
+    namespace {
+        // Bound traversal before cloning/emitting raw property nodes, including
+        // recursive aliases. Require unambiguous scalar mapping keys.
+        void validate_draft_data(const YAML::Node& node,unsigned depth,std::size_t& budget) {
+            if (depth>64 || budget==0)
+                throw std::runtime_error("draft property tree too deep or large");
+            --budget;
+            if (node.IsMap()) {
+                std::unordered_set<std::string> keys;
+                for (const auto& entry:node) {
+                    if(!entry.first.IsScalar() || entry.first.Scalar().empty() ||
+                        !keys.insert(entry.first.Scalar()).second)
+                        throw std::runtime_error("ambiguous draft property key");
+                    validate_draft_data(entry.second,depth+1,budget);
+                }
+            } else if(node.IsSequence()) {
+                for(const auto& item:node) validate_draft_data(item,depth+1,budget);
+            } else if(!node.IsScalar() && !node.IsNull()) {
+                throw std::runtime_error("undefined draft property");
+            }
+        }
+
+        YAML::Node draft_element_data(const ElementArchetype& element) {
+            YAML::Node data(YAML::NodeType::Map);
+            if(element.data.IsMap()) data=YAML::Clone(element.data);
+            else if(element.data.IsDefined() && !element.data.IsNull())
+                throw std::runtime_error("draft component properties must be a mapping");
+            // Typed authoring metadata is authoritative; raw data can hold
+            // historical copies. Never mutate the source YAML node.
+            data.remove("id");
+            data.remove("allows_duplication");
+            data.remove("display_order");
+            data["name"]=element.name;
+            data["visible"]=element.is_visible;
+            return data;
+        }
+
+        YAML::Node make_draft(const std::vector<EntityArchetype>& entities,const std::string& name) {
+            if(name.empty()) throw std::runtime_error("draft Realm name is empty");
+            YAML::Node root(YAML::NodeType::Map);
+            root["RealmFileVersion"]=1.0;
+            root["Settings"]["name"]=name;
+            YAML::Node records(YAML::NodeType::Sequence);
+            std::size_t budget=1000000;
+            for(const auto& entity:entities) {
+                YAML::Node record(YAML::NodeType::Map);
+                record["id"]=entity.id.get_value();
+                record["name"]=entity.name;
+                if(entity.parent_id.is_valid()) record["parent"]=entity.parent_id.get_value();
+                record["visible"]=entity.is_visible;
+                record["display_order"]=entity.display_order;
+                YAML::Node components(YAML::NodeType::Map);
+                std::unordered_set<std::string> types;
+                for(const auto& element:entity.elements) {
+                    if(element.owner_id!=entity.id)
+                        throw std::runtime_error("draft component owner mismatch");
+                    if(element.type_name.empty() || !types.insert(element.type_name).second)
+                        throw std::runtime_error("draft v1 cannot represent duplicate or empty component types");
+                    if(element.data.IsDefined() && !element.data.IsNull())
+                        validate_draft_data(element.data,0,budget);
+                    auto data=draft_element_data(element);
+                    data["id"]=element.id.get_value();
+                    data["allows_duplication"]=element.allows_duplication;
+                    data["display_order"]=element.display_order;
+                    components[element.type_name]=data;
+                }
+                record["elements"]=components;
+                records.push_back(record);
+            }
+            root["Entities"]=records;
+            return root;
+        }
+
+        void verify_draft(const std::vector<EntityArchetype>& expected,const std::string& name,
+                          const AuthoredRealmDocument& actual) {
+            const auto require=[](bool ok,const char* message) {
+                if(!ok) throw std::runtime_error(message);
+            };
+            require(actual.file_version && *actual.file_version==1.0 &&
+                actual.name==name && actual.entities.size()==expected.size(),"draft document mismatch");
+            for(std::size_t i=0;i<expected.size();++i) {
+                const auto& a=expected[i];const auto& b=actual.entities[i];
+                require(a.id==b.id && a.name==b.name && a.parent_id==b.parent_id &&
+                    a.is_visible==b.is_visible && a.display_order==b.display_order &&
+                    a.elements.size()==b.elements.size(),"draft entity metadata mismatch");
+                // Inverse children are derived by the reader from parent
+                // links and entity traversal. Require identical membership;
+                // v1 uses traversal order, not the live inverse cache order.
+                std::unordered_set<SimpleGuid> children(a.child_ids.begin(),a.child_ids.end());
+                require(children.size()==a.child_ids.size() &&
+                    children.size()==b.child_ids.size(),"draft inverse hierarchy mismatch");
+                for(const auto& child:b.child_ids)
+                    require(children.count(child)!=0,"draft inverse hierarchy mismatch");
+                for(std::size_t j=0;j<a.elements.size();++j) {
+                    const auto& x=a.elements[j];const auto& y=b.elements[j];
+                    require(!x.base_properties_are_different(y),"draft component metadata mismatch");
+                    require(YAML::deep_compare_yaml(draft_element_data(x),y.data),"draft property mismatch");
+                }
+            }
+        }
+    }
+
+    AuthoredRealmPublicationResult publish_authored_realm_draft(
+        const std::vector<EntityArchetype>& entities,const std::string& realm_name,
+        const std::string& absolute_project_root,const std::string& absolute_destination) {
+        PrivateRealmStage stage;
+        AuthoredRealmPublicationResult result;
+        try {
+            const auto destination=checked_publication_destination(absolute_project_root,absolute_destination);
+            const auto extension=destination.extension().string();
+            if(extension!=".yaml" && extension!=".yml")
+                throw std::runtime_error("draft filename must end in .yaml or .yml");
+            const auto root=make_draft(entities,realm_name);
+            YAML::Emitter emitter;
+            emitter<<root;
+            if(!emitter.good()) throw std::runtime_error("draft YAML emission failed");
+            stage.create(destination.parent_path(),"candidate.yaml");
+            std::ofstream out(stage.file(),std::ios::binary);
+            out<<emitter.c_str()<<'\n';
+            out.close();
+            if(!out.good()) throw std::runtime_error("draft write failed");
+            auto checked=read_authored_realm_for_conversion(stage.file().string());
+            if(!checked.document) throw std::runtime_error(checked.error);
+            verify_draft(entities,realm_name,*checked.document);
+            result.bytes_written=std::filesystem::file_size(stage.file());
+            if(result.bytes_written==0) throw std::runtime_error("empty staged draft");
+            if(!MoveFileExW(stage.file().c_str(),destination.c_str(),0))
+                throw std::system_error(static_cast<int>(GetLastError()),std::system_category(),
+                    "draft publication failed");
+            result.published=true;
+        } catch(const std::exception& e) {
+            result={false,0,std::string("Authored draft: ")+e.what(),{}};
+        }
+        if(!stage.cleanup()) {
+            const std::string message="Authored draft staging cleanup failed";
+            if(result.published) result.cleanup_warning=message;
+            else result.error+="; "+message;
+        }
+        return result;
     }
 
     AuthoredRealmPublicationResult publish_planar_realm_for_conversion(

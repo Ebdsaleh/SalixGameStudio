@@ -39,3 +39,13 @@ Engine 8612, Editor 1244, Game 24 = 9880. Native compile/run and
 actual file-dialog create/reopen pending. Draft save CRI077h remains
 separate. Manual SDL Ghost, Portal pixels, resize/input and source
 hashes remain outstanding. No coverage or audit closure.
+
+## Native and manual acceptance
+
+At aacab4c4 all four native builds pass. Focus Engine 72/475 and
+Editor 37/220. Full Engine first run one unidentified assertion
+failure (8611/8612, 29514/29515); green rerun 8612/29515, Editor
+1244/9297, Game 24/737 = 9880/39549. Intermittent issue open.
+Owner confirms 7/7 manual creation/layout/reopen/duplicate checks.
+Application log shows Main.yaml loaded, one entity and valid snapshot,
+personal default layout restored, exit 0. Accepted for continuation.
