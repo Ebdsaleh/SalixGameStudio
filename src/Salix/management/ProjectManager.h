@@ -58,6 +58,11 @@ namespace Salix {
                 const std::string& filename, std::string& error);
             // Preflight ordinary descriptor-start launch without activating a Project.
             bool select_runtime_project(const std::string& absolute_descriptor, std::string& error);
+            // Select an explicit descriptor or a runtime Realm in Assets/Realms.
+            // Direct Realm selection requires exactly one .salixproj in the
+            // owning project root. No activation or writes on selection.
+            bool select_runtime_target(const std::string& absolute_target,
+                const std::string& export_filename, std::string& error);
             std::string consume_runtime_export_filename();
             Project* load_runtime_project_from_file(const std::string& project_path,
                 const std::string& export_filename);

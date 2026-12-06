@@ -998,7 +998,11 @@ TEST_SUITE("CRI077g1_Launch") {
         gui.queue_result("ChooseExistingProjectToRun",Salix::FileDialogResult{});
         frame.run([&]{state.update(0);});
         CHECK(engine.switch_state_calls==0);
-        Salix::FileDialogResult result{};result.is_ok=true;result.file_path_name=artifact.string();
+        // A valid runtime envelope outside the owning Assets/Realms is still
+        // an invalid direct selection. The in-project artifact is now supported.
+        const auto outside=project.root/"Outside.json";
+        std::filesystem::copy_file(artifact,outside);
+        Salix::FileDialogResult result{};result.is_ok=true;result.file_path_name=outside.string();
         gui.queue_result("ChooseExistingProjectToRun",result);
         frame.run([&]{state.update(0);});
         CHECK(engine.switch_state_calls==0);
@@ -1036,5 +1040,111 @@ TEST_SUITE("CRI077g1_Launch") {
         CHECK(engine.switch_state_calls==1);
         CHECK(engine.current_state==Salix::AppStateType::Game);
         CHECK(projects.consume_runtime_export_filename().empty());
+    }
+}
+
+
+namespace {
+struct Cri077g2RuntimeProject : Cri077p2OpenProject {
+    std::filesystem::path descriptor_file,artifact;
+    Cri077g2RuntimeProject() {
+        descriptor_file=descriptor("Ghost.salixproj");
+        {std::ofstream out(descriptor_file,std::ios::app);out<<"rendering_settings: {version: 1, intent: Planar2D, logical_width: 640, logical_height: 480, pixels_per_unit: 80, presentation: Fit}\n";out.close();REQUIRE(out.good());}
+        std::filesystem::create_directories(root/"Assets/Realms");
+        artifact=root/"Assets/Realms/Ghost retry.json";
+        {std::ofstream out(artifact);out<<R"({"value0":{"name":"Ghost","path":"Undefined","entities":[]}})";out.close();REQUIRE(out.good());}
+    }
+};
+}
+
+TEST_SUITE("CRI077g2_Launch") {
+    TEST_CASE("Direct runtime JSON dialog selection resolves unique project and transient export") {
+        Batch7247ProjectRootGuard guard;
+        Batch7247ImGuiFrame frame;MockEngineInterface engine;Batch7247LaunchGui gui;
+        Salix::ProjectManager projects;Cri077g2RuntimeProject project;
+        const auto original_root=Salix::g_project_root_path;
+        Salix::LaunchState state;state.on_enter(batch7247_launch_context(engine,&gui,&projects));
+        Salix::FileDialogResult result{};result.is_ok=true;result.file_path_name=project.artifact.string();
+        gui.queue_result("ChooseExistingProjectToRun",result);
+        frame.run([&]{state.update(0);});
+        CHECK(engine.switch_state_calls==1);
+        CHECK(engine.current_state==Salix::AppStateType::Game);
+        REQUIRE(gui.get_dialog("ChooseExistingProjectToRun"));
+        CHECK(gui.get_dialog("ChooseExistingProjectToRun")->get_filters().find(".json")!=std::string::npos);
+        CHECK(std::filesystem::path(projects.get_project_to_load())==std::filesystem::canonical(project.descriptor_file));
+        CHECK(projects.consume_runtime_export_filename()=="Ghost retry.json");
+        CHECK(projects.consume_runtime_export_filename().empty());
+        CHECK(projects.get_active_project()==nullptr);
+        CHECK(Salix::g_project_root_path==original_root);
+    }
+
+    TEST_CASE("Direct export rejects ambiguous or absent descriptor and supports explicit choice") {
+        Batch7247ProjectRootGuard guard;
+        Cri077g2RuntimeProject project;Salix::ProjectManager projects;
+        projects.set_project_to_load("Previous.salixproj");
+        projects.set_loaded_project_directory("Previous");
+        std::string error;
+        auto other=project.descriptor("Other.salixproj");
+        CHECK_FALSE(projects.select_runtime_target(project.artifact.string(),"",error));
+        CHECK(error.find("Multiple")!=std::string::npos);
+        CHECK(projects.get_project_to_load()=="Previous.salixproj");
+        CHECK(projects.get_loaded_project_directory()=="Previous");
+        REQUIRE(projects.select_runtime_target(project.descriptor_file.string(),"Ghost retry.json",error));
+        CHECK(std::filesystem::path(projects.get_project_to_load())==project.descriptor_file);
+        std::filesystem::remove(other);
+        std::filesystem::remove(project.descriptor_file);
+        CHECK_FALSE(projects.select_runtime_target(project.artifact.string(),"",error));
+        CHECK(error.find("No project descriptor")!=std::string::npos);
+        CHECK(std::filesystem::path(projects.get_project_to_load())==project.descriptor_file);
+        CHECK(projects.consume_runtime_export_filename()=="Ghost retry.json");
+        CHECK(projects.get_active_project()==nullptr);
+    }
+
+    TEST_CASE("Direct runtime selection rejects invalid shape location and conflicting filename") {
+        Cri077g2RuntimeProject project;Salix::ProjectManager projects;
+        std::string error;
+        const auto outside=project.root/"Outside.json";
+        std::filesystem::copy_file(project.artifact,outside);
+        const auto broken=project.artifact.parent_path()/"Broken.json";
+        {std::ofstream out(broken);out<<R"({"value0":{"name":"Ghost"}})";}
+        CHECK_FALSE(projects.select_runtime_target(outside.string(),"",error));
+        CHECK_FALSE(projects.select_runtime_target(broken.string(),"",error));
+        CHECK_FALSE(projects.select_runtime_target(project.artifact.string(),"Other.json",error));
+        CHECK(error.find("conflicts")!=std::string::npos);
+        CHECK_FALSE(projects.select_runtime_target("Ghost retry.json","",error));
+        CHECK(projects.get_project_to_load().empty());
+        CHECK(projects.consume_runtime_export_filename().empty());
+        CHECK(projects.get_active_project()==nullptr);
+        REQUIRE(projects.select_runtime_target(project.artifact.string(),"Ghost retry.json",error));
+        CHECK(projects.consume_runtime_export_filename()=="Ghost retry.json");
+    }
+
+    TEST_CASE("Typed absolute runtime path runs without another file dialog") {
+        Batch7247ProjectRootGuard guard;
+        Batch7247ImGuiFrame frame;MockEngineInterface engine;Batch7247LaunchGui gui;
+        Salix::ProjectManager projects;Cri077g2RuntimeProject project;
+        Salix::LaunchState state;state.on_enter(batch7247_launch_context(engine,&gui,&projects));
+        state.set_launch_target_for_testing(project.artifact.string());
+        REQUIRE(frame.activate_button("Welcome to Salix Game Studio!","Run Project",[&]{state.update(0);}));
+        CHECK(gui.show_dialog_calls==0);
+        CHECK(engine.switch_state_calls==1);
+        CHECK(engine.current_state==Salix::AppStateType::Game);
+        CHECK(projects.consume_runtime_export_filename()=="Ghost retry.json");
+    }
+
+    TEST_CASE("Typed JSON project descriptor opens authored project without another dialog") {
+        Batch7247ProjectRootGuard guard;
+        Batch7247ImGuiFrame frame;MockEngineInterface engine;Batch7247LaunchGui gui;
+        Salix::ProjectManager projects;Cri077p2OpenProject project;
+        const auto descriptor=project.root/"Project.json";
+        {std::ofstream out(descriptor);out<<R"({"project_data":{"project_path":"","project_file":"","project_name":"Fixture","realms":[{"name":"Start","path":"start.yaml"}],"starting_realm":"Start"},"build_settings":{"engine_version":"0.1.0","game_dll_name":"NeverLoad.dll"}})";out.close();REQUIRE(out.good());}
+        Salix::LaunchState state;state.on_enter(batch7247_launch_context(engine,&gui,&projects));
+        state.set_launch_target_for_testing(descriptor.string());
+        REQUIRE(frame.activate_button("Welcome to Salix Game Studio!","Open Project",[&]{state.update(0);}));
+        CHECK(gui.show_dialog_calls==0);
+        CHECK(engine.switch_state_calls==1);
+        CHECK(engine.current_state==Salix::AppStateType::Editor);
+        CHECK(std::filesystem::path(projects.get_project_to_load())==descriptor);
+        CHECK(Salix::g_project_root_path==project.root);
     }
 }

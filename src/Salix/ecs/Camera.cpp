@@ -87,7 +87,6 @@ namespace Salix {
     }
 
     const ProjectionMode& Camera::get_projection_mode() const {
-        std::cout << "[Camera::Getter] READING value: " << static_cast<int>(pimpl->projection_mode) << std::endl;
         return pimpl->projection_mode;
     }
 

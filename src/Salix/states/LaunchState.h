@@ -20,6 +20,7 @@ namespace Salix {
         
         #ifdef SALIX_TESTS_ENABLED
             void set_runtime_export_filename_for_testing(const std::string& filename);
+            void set_launch_target_for_testing(const std::string& path);
         #endif
         private:
         // Non-owning pointers to the systems we need to talk to.

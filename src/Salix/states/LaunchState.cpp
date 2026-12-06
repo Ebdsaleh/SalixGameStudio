@@ -35,6 +35,7 @@ namespace Salix {
         bool should_quit_engine = false;
         bool should_close_dialog = false;
         bool is_first_frame = true;
+        std::array<char,4096> launch_target{};
         std::array<char,256> runtime_export_filename{};
         std::string runtime_export_error;
 
@@ -55,6 +56,8 @@ namespace Salix {
         void present_launcher();
         void handle_transitions();
         void create_dialog_boxes();
+        void select_open_project(const std::string& path);
+        void select_run_target(const std::string& path);
         
      };
     LaunchState::LaunchState() : pimpl(std::make_unique<Pimpl>()) {}
@@ -63,6 +66,7 @@ namespace Salix {
     void LaunchState::on_enter(const InitContext& new_context) {
         std::cout << "Entering LaunchState..." << std::endl;
         pimpl->context = new_context;
+        pimpl->launch_target.fill('\0');
         pimpl->runtime_export_filename.fill('\0');
         pimpl->runtime_export_error.clear();
         pimpl->context.engine->set_mode(EngineMode::Launch);
@@ -149,7 +153,8 @@ namespace Salix {
         // --- NEW: Center the launcher window on the screen ---
         const ImGuiViewport* viewport = ImGui::GetMainViewport();
         // Define a fixed size for your launcher window
-        ImVec2 window_size(450, 370); 
+        ImVec2 window_size((std::min)(620.0f,viewport->WorkSize.x),
+            (std::min)(420.0f,viewport->WorkSize.y)); 
         // Calculate the position to center it
         ImVec2 window_pos = viewport->GetCenter();
         window_pos.x -= window_size.x * 0.5f;
@@ -164,17 +169,25 @@ namespace Salix {
         if (ImGui::Button("New Project", ImVec2(-1, 0))) { // -1 width makes button span the window
             context.gui->show_dialog_by_key(new_project_key);
         }
-        if (ImGui::Button("Open Project", ImVec2(-1, 0))) {
-            context.gui->show_dialog_by_key(open_project_key);
-        }
-        ImGui::TextUnformatted("Optional: exact export filename (Assets/Realms)");
-        const bool enter=ImGui::InputText("##RuntimeExportFilename",runtime_export_filename.data(),
-            runtime_export_filename.size(),ImGuiInputTextFlags_EnterReturnsTrue);
-        ImGui::TextWrapped("Run Project or Enter: choose the .salixproj descriptor, not the exported JSON.");
-        ImGui::TextWrapped("Empty filename requires a runtime starting Realm.");
-        const bool clicked=ImGui::Button("Run Project", ImVec2(-1, 0));
-        if (enter || clicked) {
+        ImGui::TextUnformatted("Project or runtime Realm (full path)");
+        ImGui::SetNextItemWidth(-1);
+        const bool enter_target=ImGui::InputText("##LaunchTargetPath",launch_target.data(),
+            launch_target.size(),ImGuiInputTextFlags_EnterReturnsTrue);
+        if (ImGui::Button("Browse to Run...", ImVec2(-1, 0)))
             context.gui->show_dialog_by_key(run_project_key);
+        ImGui::TextUnformatted("Optional: export filename when selecting a descriptor");
+        ImGui::SetNextItemWidth(-1);
+        const bool enter_export=ImGui::InputText("##RuntimeExportFilename",runtime_export_filename.data(),
+            runtime_export_filename.size(),ImGuiInputTextFlags_EnterReturnsTrue);
+        ImGui::TextWrapped("Enter runs a typed path. Open Project opens an authored project descriptor.");
+        if (ImGui::Button("Open Project", ImVec2(-1, 0))) {
+            if (launch_target[0]) select_open_project(launch_target.data());
+            else context.gui->show_dialog_by_key(open_project_key);
+        }
+        const bool clicked=ImGui::Button("Run Project", ImVec2(-1, 0));
+        if (enter_target || enter_export || clicked) {
+            if (launch_target[0]) select_run_target(launch_target.data());
+            else context.gui->show_dialog_by_key(run_project_key);
         }
         if (ImGui::Button("Options", ImVec2(-1, 0))) {
             should_switch_to_options = true;
@@ -210,6 +223,47 @@ namespace Salix {
         }
     }
 
+    void LaunchState::Pimpl::select_open_project(const std::string& path) {
+        runtime_export_error.clear();
+        if (!context.project_manager) {
+            runtime_export_error="Open Project requires a project manager.";
+        } else if (!std::filesystem::path(path).is_absolute()) {
+            runtime_export_error="Open Project requires an absolute project descriptor path.";
+        } else {
+            ProjectConfig config;
+            std::filesystem::path authored_realm;
+            if (read_editor_project_selection(path,config,authored_realm,runtime_export_error)) {
+                const auto& data=config.project_data;
+                const auto selected=std::filesystem::path(data.project_path)/data.project_file_name;
+                context.project_manager->set_project_to_load(selected.string());
+                context.project_manager->set_loaded_project_directory(data.project_path);
+                g_project_root_path=std::filesystem::path(data.project_path);
+                should_switch_to_editor=true;
+                std::cout<<"Action: Open Project selected."<<std::endl;
+                return;
+            }
+            runtime_export_error="Open Project rejected: "+runtime_export_error+
+                " Use an authored project descriptor; exported Realms are for Run Project.";
+        }
+        std::cerr<<"[LaunchState] "<<runtime_export_error<<'\n';
+    }
+
+    void LaunchState::Pimpl::select_run_target(const std::string& path) {
+        runtime_export_error.clear();
+        if (!context.project_manager) {
+            runtime_export_error="Run Project requires a project manager.";
+        } else if (context.project_manager->select_runtime_target(
+                path,runtime_export_filename.data(),runtime_export_error)) {
+            launch_target.fill('\0');
+            runtime_export_filename.fill('\0');
+            should_switch_to_game=true;
+            std::cout<<"Action: Run Project selected."<<std::endl;
+            return;
+        }
+        runtime_export_error="Run Project rejected: "+runtime_export_error;
+        std::cerr<<"[LaunchState] "<<runtime_export_error<<'\n';
+    }
+
     void LaunchState::Pimpl::create_dialog_boxes() {
 
         // New Project
@@ -241,30 +295,12 @@ namespace Salix {
             DialogType::File,
             false);
 
-        open_project_dialog->set_filters(std::string("Salix Project (*.salixproj){.salixproj},All files (*.*){.*}"));
+        open_project_dialog->set_filters(std::string("Project descriptors{.salixproj,.json},All files (*.*){.*}"));
 
         open_project_dialog->set_callback([this](const FileDialogResult& result) {
             
             if (result.is_ok) {
-                if (!context.project_manager) {
-                    std::cerr << "[LaunchState] Open Project requires a project manager.\n";
-                    return;
-                }
-                ProjectConfig config;
-                std::filesystem::path authored_realm;
-                std::string error;
-                if (!read_editor_project_selection(result.file_path_name,config,authored_realm,error)) {
-                    std::cerr << "[LaunchState] Open Project rejected: " << error << '\n';
-                    return;
-                }
-                // Dialog folder metadata can be stale; use the validated file location.
-                const auto& data=config.project_data;
-                const auto selected=std::filesystem::path(data.project_path)/data.project_file_name;
-                context.project_manager->set_project_to_load(selected.string());
-                context.project_manager->set_loaded_project_directory(data.project_path);
-                g_project_root_path=std::filesystem::path(data.project_path);
-                this->should_switch_to_editor = true;
-                std::cout << "Action: Open Project selected (via callback)." << std::endl; // Add a debug message
+                select_open_project(result.file_path_name);
             } else {
                 std::cout << "Action: Open Project dialog canceled (via callback)." << std::endl;
             }
@@ -278,43 +314,12 @@ namespace Salix {
            DialogType::File,
            false);
 
-        run_project_dialog->set_filters(std::string("Salix Project (*.salixproj){.salixproj},All files (*.*){.*}"));
+        run_project_dialog->set_filters(std::string("Project or Runtime Realm{.salixproj,.json},Salix Project{.salixproj},Runtime JSON{.json},All files (*.*){.*}"));
 
         run_project_dialog->set_callback([this](const FileDialogResult& result) {
             
             if (result.is_ok) {
-                const std::filesystem::path selected(result.file_path_name);
-                if (!context.project_manager || selected.empty() ||
-                    !selected.is_absolute() || !selected.has_filename()) {
-                    runtime_export_error="Run Project requires an absolute project descriptor path and project manager.";
-                    std::cerr << "[LaunchState] " << runtime_export_error << '\n';
-                    return;
-                }
-                const auto descriptor = selected.lexically_normal();
-                const std::string filename(runtime_export_filename.data());
-                runtime_export_error.clear();
-                if (!filename.empty()) {
-                    // Preflight the explicit export before requesting transition.
-                    // GameState revalidates at consumption; never fall back.
-                    if (!context.project_manager->select_runtime_export(
-                            descriptor.generic_string(),filename,runtime_export_error)) {
-                        runtime_export_error="Runtime export rejected: "+runtime_export_error+
-                            " Choose the project descriptor; keep the exact exported filename.";
-                        std::cerr<<"[LaunchState] "<<runtime_export_error<<'\n';
-                        return;
-                    }
-                } else {
-                    if (!context.project_manager->select_runtime_project(
-                            descriptor.generic_string(),runtime_export_error)) {
-                        runtime_export_error="Run Project rejected: "+runtime_export_error+
-                            " For an authored project, enter the exported runtime filename.";
-                        std::cerr<<"[LaunchState] "<<runtime_export_error<<'\n';
-                        return;
-                    }
-                }
-                runtime_export_filename.fill('\0');
-                this->should_switch_to_game = true;
-                std::cout << "Action: Run Project selected (via callback)." << std::endl; // Add a debug message
+                select_run_target(result.file_path_name);
             } else {
                 // Cancel or rejection must not silently turn an explicit export
                 // request into an ordinary authored-start launch on retry.
@@ -330,6 +335,11 @@ namespace Salix {
         pimpl->runtime_export_filename.fill('\0');
         const auto count=(std::min)(filename.size(),pimpl->runtime_export_filename.size()-1);
         std::copy_n(filename.data(),count,pimpl->runtime_export_filename.data());
+    }
+    void LaunchState::set_launch_target_for_testing(const std::string& path) {
+        pimpl->launch_target.fill('\0');
+        const auto count=(std::min)(path.size(),pimpl->launch_target.size()-1);
+        std::copy_n(path.data(),count,pimpl->launch_target.data());
     }
 #endif
 

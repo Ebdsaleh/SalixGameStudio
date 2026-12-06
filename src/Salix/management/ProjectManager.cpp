@@ -558,6 +558,63 @@ namespace Salix {
         return true;
     }
 
+    bool ProjectManager::select_runtime_target(const std::string& absolute_target,
+        const std::string& export_filename, std::string& error) {
+        namespace fs=std::filesystem;
+        try {
+            const fs::path requested(absolute_target);
+            if (!requested.is_absolute() || !requested.has_filename())
+                throw std::runtime_error("Enter an absolute project or runtime Realm file path.");
+            const auto selected=requested.lexically_normal();
+            ProjectConfig config;
+            std::string descriptor_error;
+            // Content, not the suffix, determines whether this is an existing
+            // supported JSON/YAML descriptor. Invalid descriptors must not
+            // become arbitrary runtime paths.
+            if (read_project_descriptor(selected,config,descriptor_error)) {
+                return export_filename.empty()
+                    ? select_runtime_project(selected.generic_string(),error)
+                    : select_runtime_export(selected.generic_string(),export_filename,error);
+            }
+            const auto realms=selected.parent_path();
+            const auto assets=realms.parent_path();
+            if (realms.filename()!="Realms" || assets.filename()!="Assets")
+                throw std::runtime_error("Expected a project descriptor or runtime Realm in project Assets/Realms: "+descriptor_error);
+
+            const auto root=fs::canonical(assets.parent_path());
+            const auto expected=root/"Assets"/"Realms"/selected.filename();
+            if (fs::canonical(selected)!=expected || !fs::is_regular_file(expected))
+                throw std::runtime_error("Runtime Realm must be a regular file at its canonical project Assets/Realms path.");
+            const auto filename=selected.filename().string();
+            if (!export_filename.empty() && export_filename!=filename)
+                throw std::runtime_error("Selected Realm conflicts with the optional export filename. Clear it or select the descriptor.");
+
+            // Only the immediate, structurally implied project root is
+            // inspected. Do not choose between descriptors or follow aliases.
+            fs::path descriptor;
+            for (const auto& entry:fs::directory_iterator(root)) {
+                auto extension=entry.path().extension().string();
+                for (auto& ch:extension)
+                    if (ch>='A' && ch<='Z') ch=static_cast<char>(ch-'A'+'a');
+                if (extension!=".salixproj") continue;
+                if (!descriptor.empty())
+                    throw std::runtime_error("Multiple project descriptors. Select the intended descriptor and enter the export filename.");
+                descriptor=entry.path();
+            }
+            if (descriptor.empty())
+                throw std::runtime_error("No project descriptor in the runtime Realm's project root. Select a descriptor and enter the export filename.");
+            if (fs::canonical(descriptor)!=descriptor || !fs::is_regular_file(descriptor))
+                throw std::runtime_error("Project descriptor must be a regular file in the project root.");
+            // Reuse explicit export validation (including canonical path,
+            // Planar2D, safe filename and runtime envelope) and one-shot
+            // selection. No implicit authored conversion or native loading.
+            return select_runtime_export(descriptor.generic_string(),filename,error);
+        } catch (const std::exception& ex) {
+            error=ex.what();
+            return false;
+        }
+    }
+
     std::string ProjectManager::consume_runtime_export_filename() {
         std::string filename;
         filename.swap(pimpl->runtime_export_filename);
