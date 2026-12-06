@@ -87,3 +87,38 @@ Real Windows CMD wrapper, native doctest reporter behaviour and full
 native runner acceptance are pending. No changes to production code,
 test counts, test assertions or timer tolerances. Existing h2 draft UI
 work remains next after this diagnostic tooling gate.
+
+
+## CRI077k1 — Automatic reporting ZIP
+
+Native k acceptance at 674e14ba: Windows CMD exit 0, quiet summary,
+complete combined and six individual reports, Engine 8612/29515,
+Editor 1247/9374, Game 24/737, total 9883/39626. Owner's manually
+zipped evidence was read and CRC-checked. Native failed-suite
+reporter path remains unobserved; intermittent incident stays open.
+
+Same invocation: run_regression.bat. After all suites finish, including
+failed or missing executables, package the complete timestamped run
+directory using the existing CMake -E tar ZIP support. The ZIP is
+placed directly on %USERPROFILE%/Desktop, even with a custom log root;
+if Desktop is absent use the log root. Print its exact location.
+Keep the original directory and every previous ZIP. A cooperative
+lock reserves a unique archive/stage name; collisions get a random
+suffix. Create in private stage, extract the generated archive there,
+compare complete file lists and SHA256 hashes, then publish. CMake
+3.21+ uses NO_REPLACE rename; older supported CMake uses the lock,
+existence check and -E rename (not hostile concurrent writer proof).
+Only the reserved temporary stage is removed on success. Packaging
+failure leaves original logs, may retain private stage and returns
+nonzero independently of suite results. A fatal logging failure or
+interrupt before packaging cannot guarantee an archive. No automatic
+retry, no new dependency, no changes to tests or coverage.
+
+Linux CMake 3.31.6 smoke checks: failed assertion plus later passing
+suites produces ZIP and nonzero; same-second green rerun creates a
+distinct ZIP; prior hashes unchanged; packaging same run again uses
+suffix; absent Engine still packages after Editor and Game; absent
+Desktop falls back to custom log root; occupied archive workspace
+fails without overwriting sentinel or original evidence. Also repacked
+all seven actual owner-native log files and verified exact member
+bytes. Native Windows packaging and older CMake fallback unexecuted.

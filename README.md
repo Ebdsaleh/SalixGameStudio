@@ -100,8 +100,12 @@ The runner executes Engine, Editor and Game even after a failure,
 captures stdout and stderr plus dedicated doctest reports into a
 unique timestamped run directory under the user's Desktop
 SalixRegressionLogs folder, and returns a nonzero exit code if any
-suite fails. The console prints the suite summaries and combined log
-location. Previous runs are retained. Optional arguments are
+suite fails. After all suites finish, a verified ZIP of the complete
+run directory is placed directly on the Desktop (or in the log root
+if Desktop is unavailable), even for failed tests. Upload that single
+ZIP when reporting results. The console prints suite summaries, combined
+log and ZIP locations. Previous logs and archives are retained. ZIP
+packaging failure also returns nonzero. Optional arguments are
 Debug or Release (default Debug) and an absolute log directory.
 Do not run concurrent full regressions in the same checkout.
 
