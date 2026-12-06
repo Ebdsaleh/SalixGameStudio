@@ -1297,3 +1297,119 @@ TEST_SUITE("CRI077i_Layout") {
         }
     }
 }
+
+#include <Editor/management/RealmLoader.h>
+TEST_SUITE("CRI077h2_DraftMenu") {
+    using namespace EditorCri;
+    TEST_CASE("File menu opens the authored draft window without requesting a write") {
+        StateMenuActionFixture f;
+        auto& state=f.startup.f.state;
+        CHECK_FALSE(state.authored_draft_window_for_testing());
+        f.open("File");
+        f.activate("Save Realm as Draft...");
+        CHECK(state.authored_draft_window_for_testing());
+        CHECK(state.authored_draft_status_for_testing().empty());
+        CHECK(std::filesystem::exists("Assets/Realms/start.yaml"));
+    }
+
+    TEST_CASE("Draft captures same-frame authored edits and preserves the active session") {
+        FrameFixture f;
+        cri077f1_write_source();
+        auto* ctx=f.context();auto& state=f.startup.f.state;
+        auto* manager=ctx->editor_realm_manager.get();
+        manager->load_realm_from_file("Assets/Realms/start.yaml");
+        ctx->realm_is_dirty=true;f.frame();
+        REQUIRE(manager->get_archetype(id(12)));
+        REQUIRE(manager->get_snapshot());
+        const auto* snapshot=manager->get_snapshot();
+        const auto source=read_text("Assets/Realms/start.yaml");
+        const auto descriptor=read_text("fixture.salixproj");
+        auto* preview=ctx->preview_realm.get();
+        auto* camera=ctx->main_camera;
+        const auto selection=ctx->selected_entity_id;
+        const auto root=Salix::g_project_root_path,cwd=std::filesystem::current_path();
+        // The draft destination must not follow the mutable launcher selection.
+        f.startup.f.projects.set_project_to_load((cwd/"other.salixproj").string());
+        state.request_authored_draft_for_testing("Ghost draft.yaml","Edited Ghost");
+        state.request_authored_draft_for_testing("Ignored.yaml","Ignored");
+        CHECK_FALSE(std::filesystem::exists("Assets/Realms/Ghost draft.yaml"));
+        ctx->add_deferred_command([manager] {
+            manager->get_archetype(id(12))->name="Same-frame Ghost";
+        });
+        f.frame();
+        INFO(state.authored_draft_status_for_testing());
+        REQUIRE(state.authored_draft_status_for_testing().find("Draft saved:")==0);
+        CHECK_FALSE(std::filesystem::exists("Assets/Realms/Ignored.yaml"));
+        auto parsed=read_authored_realm_for_conversion("Assets/Realms/Ghost draft.yaml");
+        REQUIRE(parsed.document);
+        CHECK(parsed.document->name=="Edited Ghost");
+        REQUIRE(parsed.document->entities.size()==2);
+        CHECK(parsed.document->entities[1].name=="Same-frame Ghost");
+        CHECK(parsed.document->entities[1].id==id(12));
+        CHECK(manager->get_snapshot()==snapshot);
+        CHECK(manager->is_dirty());
+        CHECK(ctx->preview_realm.get()==preview);CHECK(ctx->active_realm==preview);
+        CHECK(ctx->main_camera==camera);CHECK(ctx->selected_entity_id==selection);
+        CHECK(ctx->project_config.project_data.starting_realm=="Start");
+        CHECK(read_text("Assets/Realms/start.yaml")==source);
+        CHECK(read_text("fixture.salixproj")==descriptor);
+        CHECK(Salix::g_project_root_path==root);CHECK(std::filesystem::current_path()==cwd);
+        const auto saved=read_text("Assets/Realms/Ghost draft.yaml");
+        state.request_authored_draft_for_testing("Ghost draft.yaml","Do not replace");
+        f.frame();
+        CHECK(state.authored_draft_status_for_testing().find("Draft rejected:")==0);
+        CHECK(read_text("Assets/Realms/Ghost draft.yaml")==saved);
+    }
+
+    TEST_CASE("Draft rejects invalid requests and next-frame edits then permits explicit recovery") {
+        FrameFixture f("Spatial");
+        cri077f1_write_source();
+        auto* ctx=f.context();auto& state=f.startup.f.state;
+        auto* manager=ctx->editor_realm_manager.get();
+        manager->load_realm_from_file("Assets/Realms/start.yaml");
+        ctx->realm_is_dirty=true;f.frame();
+        const auto source=read_text("Assets/Realms/start.yaml");
+        state.request_authored_draft_for_testing("../Escape.yaml","Escape");f.frame();
+        CHECK(state.authored_draft_status_for_testing().find("filename only")!=std::string::npos);
+        CHECK_FALSE(std::filesystem::exists("Assets/Escape.yaml"));
+        state.request_authored_draft_for_testing("Blank.yaml","   ");f.frame();
+        CHECK(state.authored_draft_status_for_testing().find("nonempty Realm name")!=std::string::npos);
+        CHECK_FALSE(std::filesystem::exists("Assets/Realms/Blank.yaml"));
+        state.request_authored_draft_for_testing("Wrong.json","Wrong");f.frame();
+        CHECK(state.authored_draft_status_for_testing().find(".yaml or .yml")!=std::string::npos);
+        CHECK_FALSE(std::filesystem::exists("Assets/Realms/Wrong.json"));
+        state.request_authored_draft_for_testing("Later.yml","Later");
+        ctx->add_deferred_command([ctx] {
+            ctx->add_deferred_command([ctx] {
+                ctx->editor_realm_manager->get_archetype(id(12))->name="Next-frame Ghost";
+            });
+        });
+        f.frame();
+        CHECK(state.authored_draft_status_for_testing().find("pending edits")!=std::string::npos);
+        CHECK_FALSE(std::filesystem::exists("Assets/Realms/Later.yml"));
+        f.frame();
+        CHECK_FALSE(std::filesystem::exists("Assets/Realms/Later.yml"));
+        state.request_authored_draft_for_testing("Later.yml","Later");f.frame();
+        INFO(state.authored_draft_status_for_testing());
+        REQUIRE(state.authored_draft_status_for_testing().find("Draft saved:")==0);
+        auto parsed=read_authored_realm_for_conversion("Assets/Realms/Later.yml");
+        REQUIRE(parsed.document);REQUIRE(parsed.document->entities.size()==2);
+        CHECK(parsed.document->entities[1].name=="Next-frame Ghost");
+        CHECK(read_text("Assets/Realms/start.yaml")==source);
+    }
+
+    TEST_CASE("Draft requires an entered session and cancels pending work on exit") {
+        EditorState unentered;
+        unentered.request_authored_draft_for_testing("Never.yaml","Never");
+        CHECK(unentered.authored_draft_status_for_testing().find("no active")!=std::string::npos);
+        FrameFixture f;
+        auto& state=f.startup.f.state;
+        state.request_authored_draft_for_testing("Never.yaml","Never");
+        state.on_exit();
+        CHECK_FALSE(state.authored_draft_window_for_testing());
+        state.request_authored_draft_for_testing("After.yaml","After");
+        CHECK(state.authored_draft_status_for_testing().find("no active")!=std::string::npos);
+        CHECK_FALSE(std::filesystem::exists("Assets/Realms/Never.yaml"));
+        CHECK_FALSE(std::filesystem::exists("Assets/Realms/After.yaml"));
+    }
+}

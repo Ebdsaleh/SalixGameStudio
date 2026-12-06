@@ -123,6 +123,15 @@ namespace Salix {
         void request_runtime_export(const std::string& filename);
         void process_runtime_export();
         void draw_runtime_export_window();
+        struct DraftRequest { std::string filename; std::string name; };
+        bool show_draft_window=false;
+        std::array<char,256> draft_filename{};
+        std::array<char,256> draft_name{};
+        std::optional<DraftRequest> pending_draft;
+        std::string draft_status;
+        void request_authored_draft(const std::string& filename, const std::string& name);
+        void process_authored_draft();
+        void draw_authored_draft_window();
         void render_menu_bar_and_panels();
         void end_dockspace();
         // for testing
@@ -150,6 +159,11 @@ namespace Salix {
         pimpl->show_export_window=false;
         pimpl->export_filename.fill('\0');
         pimpl->export_status.clear();
+        pimpl->pending_draft.reset();
+        pimpl->show_draft_window=false;
+        pimpl->draft_filename.fill('\0');
+        pimpl->draft_name.fill('\0');
+        pimpl->draft_status.clear();
         // Open a log file to trace the initialization steps
         std::ofstream log_file("editor_init.log");
         if (!log_file.is_open()) {
@@ -374,6 +388,8 @@ namespace Salix {
         pimpl->export_session_ready=false;
         pimpl->pending_export.reset();
         pimpl->show_export_window=false;
+        pimpl->pending_draft.reset();
+        pimpl->show_draft_window=false;
         std::cout << "Exiting EditorState..." << std::endl;
         pimpl->realm_designer = nullptr;
         pimpl->realm_portal = nullptr;
@@ -547,6 +563,8 @@ namespace Salix {
         // Explicit export runs on the renderer thread after queued edits/events
         // and preview synchronization. Never serialize the live preview.
         pimpl->process_runtime_export();
+        // Drafts capture current authored data, including this frame's edits.
+        pimpl->process_authored_draft();
 
         // e. Update the scene's scripts (if in game mode).
         if (pimpl->editor_context->preview_realm) {
@@ -773,6 +791,67 @@ namespace Salix {
         ImGui::End();
     }
 
+    void EditorState::Pimpl::request_authored_draft(const std::string& filename, const std::string& name) {
+        if (!export_session_ready) {
+            draft_status="Draft rejected: no active authored Editor session.";
+            return;
+        }
+        if (pending_draft) return;
+        pending_draft=DraftRequest{filename,name};
+        draft_status="Draft requested.";
+    }
+
+    void EditorState::Pimpl::process_authored_draft() {
+        if (!pending_draft) return;
+        auto request=std::move(*pending_draft);
+        pending_draft.reset();
+        try {
+            if (!export_session_ready || !editor_context || !editor_context->editor_realm_manager ||
+                editor_context->data_mode!=EditorDataMode::Yaml)
+                throw std::runtime_error("no active authored Editor session");
+            // Dirty authored data is the purpose of this operation. Only work
+            // still queued for a later frame prevents a consistent capture.
+            if (!editor_context->deferred_commands.empty() || !editor_context->sync_queue.empty())
+                throw std::runtime_error("pending edits; finish the queued work before saving a draft");
+            if (request.filename.empty() || request.filename.find_first_of("/\\:")!=std::string::npos ||
+                request.filename.find('\0')!=std::string::npos)
+                throw std::runtime_error("enter a filename only, not a path");
+            if (request.name.find_first_not_of(" \t\r\n")==std::string::npos ||
+                request.name.find('\0')!=std::string::npos)
+                throw std::runtime_error("enter a nonempty Realm name");
+            const auto destination=export_project_root/"Assets"/"Realms"/request.filename;
+            const auto result=publish_authored_realm_draft(
+                editor_context->editor_realm_manager->get_realm(),request.name,
+                export_project_root.string(),destination.string());
+            if (!result.published) {
+                draft_status="Draft rejected: "+result.error;
+                return;
+            }
+            draft_status="Draft saved: "+destination.string()+" ("+
+                std::to_string(result.bytes_written)+" bytes)";
+            if (!result.cleanup_warning.empty()) draft_status+="\nWarning: "+result.cleanup_warning;
+        } catch (const std::exception& e) {
+            draft_status=std::string("Draft rejected: ")+e.what();
+        }
+    }
+
+    void EditorState::Pimpl::draw_authored_draft_window() {
+        if (!show_draft_window) return;
+        if (ImGui::Begin("Save Realm as Draft", &show_draft_window, ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::TextUnformatted("Save the current authored Realm, including unsaved edits.");
+            ImGui::TextWrapped("Output directory: %s",(export_project_root/"Assets"/"Realms").string().c_str());
+            ImGui::TextUnformatted("Create-only YAML (.yaml or .yml). Existing files are never replaced.");
+            ImGui::TextUnformatted("Does not replace the source, reset dirty state or change the startup Realm.");
+            ImGui::TextUnformatted("This is an authored draft, not a playable runtime export.");
+            ImGui::InputText("New filename",draft_filename.data(),draft_filename.size());
+            ImGui::InputText("Realm name",draft_name.data(),draft_name.size());
+            if (ImGui::Button("Save draft"))
+                request_authored_draft(draft_filename.data(),draft_name.data());
+            if (!draft_status.empty()) ImGui::TextWrapped("%s",draft_status.c_str());
+        }
+        ImGui::End();
+    }
+
     void EditorState::Pimpl::request_exit() {
         if (editor_context && editor_context->init_context && editor_context->init_context->engine)
             editor_context->init_context->engine->is_running(false);
@@ -791,6 +870,11 @@ namespace Salix {
         pimpl->request_runtime_export(filename);
     }
     std::string EditorState::runtime_export_status_for_testing() const { return pimpl->export_status; }
+    void EditorState::request_authored_draft_for_testing(const std::string& filename,const std::string& name) {
+        pimpl->request_authored_draft(filename,name);
+    }
+    std::string EditorState::authored_draft_status_for_testing() const { return pimpl->draft_status; }
+    bool EditorState::authored_draft_window_for_testing() const { return pimpl->show_draft_window; }
     void EditorState::set_default_layout_file_for_testing(const std::string& file) {
         pimpl->test_default_layout_file=file;
     }
@@ -807,6 +891,10 @@ namespace Salix {
             if (ImGui::BeginMenu("File")) {
                 if (ImGui::MenuItem("New Project...")) { /* TODO */ }
                 if (ImGui::MenuItem("Open Project...")) { /* TODO */ }
+                if (ImGui::MenuItem("Save Realm as Draft...", nullptr, false,
+                    export_session_ready && editor_context && editor_context->data_mode==EditorDataMode::Yaml)) {
+                    show_draft_window=true;
+                }
                 if (ImGui::MenuItem("Export Saved Realm to Runtime...", nullptr, false,
                     export_session_ready && export_settings.intent==ProjectRenderingIntent::Planar2D)) {
                     show_export_window=true;
@@ -902,6 +990,7 @@ namespace Salix {
         draw_debug_window();
         draw_main_menu();
         draw_runtime_export_window();
+        draw_authored_draft_window();
 
         // --- All Editor Panels ---
         if (panel_manager) {

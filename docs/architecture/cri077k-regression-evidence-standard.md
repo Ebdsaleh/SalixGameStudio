@@ -122,3 +122,9 @@ Desktop falls back to custom log root; occupied archive workspace
 fails without overwriting sentinel or original evidence. Also repacked
 all seven actual owner-native log files and verified exact member
 bytes. Native Windows packaging and older CMake fallback unexecuted.
+
+Native k1 acceptance at cda3c39b: automatic Desktop ZIP, seven readable
+members and valid CRC, matching combined and separate doctest reports.
+Engine 8612/29515, Editor 1247/9374, Game 24/737; all process exits 0,
+zero failed/skipped; total 9883/39626. Native failure path remains
+unobserved. No fresh coverage or intermittent incident closure.

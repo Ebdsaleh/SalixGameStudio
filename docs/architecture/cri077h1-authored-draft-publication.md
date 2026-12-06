@@ -31,3 +31,6 @@ snapshot preservation, rejection/recovery, empty/no-clobber/outside.
 Expected Engine8612 Editor1247 Game24 = 9883. Native validation pending.
 Manual SDL Ghost and OS resize/input, native readiness/lifetime and
 trust, timer reliability, MSB8028, framebuffer churn and coverage remain.
+
+Native h1 acceptance at 8bee2aef: focused Editor 158/1206; full green
+9883/39626. Intermittent Engine failure remained unidentified, not closed.
