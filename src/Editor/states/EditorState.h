@@ -35,6 +35,9 @@ namespace Salix {
         void request_exit_for_testing();
         void request_runtime_export_for_testing(const std::string& filename);
         std::string runtime_export_status_for_testing() const;
+        void set_default_layout_file_for_testing(const std::string& file);
+        void request_layout_for_testing(bool save,bool defaults);
+        std::string layout_status_for_testing() const;
 #endif
     private:
         // Using the Pimpl idiom to hide implementation details

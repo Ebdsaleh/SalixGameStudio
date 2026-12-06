@@ -64,3 +64,6 @@ salix_notes.txt
 sandbox_notes.txt
 tests_notes.txt
 project_notes.txt
+
+# Explicit per-project personal Editor workspace layout sidecars.
+*.editor-layout

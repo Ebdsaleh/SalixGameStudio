@@ -236,7 +236,7 @@ namespace {
 using namespace EditorCri;
 struct FrameFixture {
     GuiFrame gui; StartupFixture startup;
-    explicit FrameFixture(const char* rendering_intent="Planar2D"):startup(rendering_intent){ImGui::GetIO().ConfigFlags|=ImGuiConfigFlags_DockingEnable; startup.enter(); REQUIRE(context()); context()->grid_settings.snap_enabled=false;}
+    explicit FrameFixture(const char* rendering_intent="Planar2D"):startup(rendering_intent){ImGui::GetIO().ConfigFlags|=ImGuiConfigFlags_DockingEnable; startup.f.state.set_default_layout_file_for_testing((std::filesystem::current_path()/"test-default.layout").string()); startup.enter(); REQUIRE(context()); context()->grid_settings.snap_enabled=false;}
     EditorContext* context(){return startup.f.state.get_context_for_testing();}
     void frame(){gui.frame([&]{startup.f.state.update(.016f);});}
 };
@@ -1155,5 +1155,135 @@ TEST_SUITE("CRI077f1") {
         CHECK(state.runtime_export_status_for_testing().find("Export rejected:")==0);
         CHECK_FALSE(std::filesystem::exists("Assets/Realms/Invalid.json"));
         CHECK(read_text("Assets/Realms/start.yaml")=="Entities: [{name: Startup, id: 11}]");
+    }
+}
+
+
+TEST_SUITE("CRI077i_Layout") {
+    using namespace EditorCri;
+    TEST_CASE("Initial captured layout docks all four workflow panels") {
+        FrameFixture f;f.frame();f.frame();
+        auto* tree=ImGui::FindWindowByName("World Tree");
+        auto* mirror=ImGui::FindWindowByName("Scrying Mirror");
+        auto* designer=ImGui::FindWindowByName("Realm Designer");
+        auto* portal=ImGui::FindWindowByName("Realm Portal");
+        REQUIRE(tree);REQUIRE(mirror);REQUIRE(designer);REQUIRE(portal);
+        CHECK(tree->DockId!=0);CHECK(mirror->DockId!=0);CHECK(designer->DockId!=0);
+        CHECK(tree->DockId!=mirror->DockId);CHECK(tree->DockId!=designer->DockId);
+        CHECK(mirror->DockId!=designer->DockId);CHECK(designer->DockId==portal->DockId);
+        CHECK(f.startup.f.state.layout_status_for_testing().find("initial captured")!=std::string::npos);
+        CHECK_FALSE(std::filesystem::exists("fixture.salixproj.editor-layout"));
+        REQUIRE(designer->DockNode);
+        CHECK(designer->DockNode->IsCentralNode());
+    }
+
+    TEST_CASE("Explicit project save restores visibility and docking without touching authored state") {
+        FrameFixture f;f.frame();f.frame();
+        auto& state=f.startup.f.state;
+        auto* ctx=f.context();
+        auto* designer=state.get_panel_for_testing("Realm Designer");
+        auto* portal=state.get_panel_for_testing("Realm Portal");
+        REQUIRE(designer);REQUIRE(portal);
+        const auto source=read_text("Assets/Realms/start.yaml"),descriptor=read_text("fixture.salixproj");
+        const auto* snapshot=ctx->editor_realm_manager->get_snapshot();
+        auto* preview=ctx->preview_realm.get();
+        designer->set_visibility(false);
+        state.request_layout_for_testing(true,false);f.frame();
+        INFO(state.layout_status_for_testing());
+        REQUIRE(state.layout_status_for_testing().find("Saved layout:")==0);
+        const auto file="fixture.salixproj.editor-layout";
+        REQUIRE(std::filesystem::is_regular_file(file));
+        CHECK(read_text(file).find("SALIX_EDITOR_LAYOUT_V1")==0);
+        designer->set_visibility(true);portal->set_visibility(false);
+        state.request_layout_for_testing(false,false);f.frame();f.frame();
+        CHECK_FALSE(designer->get_visibility());CHECK(portal->get_visibility());
+        CHECK(read_text("Assets/Realms/start.yaml")==source);
+        CHECK(read_text("fixture.salixproj")==descriptor);
+        CHECK(ctx->editor_realm_manager->get_snapshot()==snapshot);
+        CHECK(ctx->preview_realm.get()==preview);
+        CHECK_FALSE(ctx->editor_realm_manager->is_dirty());
+        state.request_layout_for_testing(true,false);f.frame();
+        CHECK(state.layout_status_for_testing().find("Saved layout:")==0);
+    }
+
+    TEST_CASE("Personal default is independent of project save and corrupt restore leaves live layout unchanged") {
+        FrameFixture f;f.frame();f.frame();
+        auto& state=f.startup.f.state;
+        auto* tree=state.get_panel_for_testing("World Tree Panel");REQUIRE(tree);
+        tree->set_visibility(false);
+        state.request_layout_for_testing(true,true);f.frame();
+        REQUIRE(std::filesystem::is_regular_file("test-default.layout"));
+        CHECK_FALSE(std::filesystem::exists("fixture.salixproj.editor-layout"));
+        tree->set_visibility(true);
+        state.request_layout_for_testing(true,false);f.frame();
+        const auto project=read_text("fixture.salixproj.editor-layout");
+        state.request_layout_for_testing(false,true);f.frame();f.frame();
+        CHECK_FALSE(tree->get_visibility());
+        CHECK(read_text("fixture.salixproj.editor-layout")==project);
+        {std::ofstream out("fixture.salixproj.editor-layout",std::ios::trunc);out<<"SALIX_EDITOR_LAYOUT_V1\n999999\n";}
+        state.request_layout_for_testing(false,false);f.frame();
+        CHECK(state.layout_status_for_testing().find("Restore rejected:")==0);
+        CHECK_FALSE(tree->get_visibility());
+        CHECK(read_text("fixture.salixproj.editor-layout")=="SALIX_EDITOR_LAYOUT_V1\n999999\n");
+    }
+
+    TEST_CASE("Saved project arrangement wins over default in a fresh Editor context") {
+        std::string project,defaults;
+        {
+            FrameFixture f;f.frame();f.frame();
+            auto& state=f.startup.f.state;
+            auto* tree=state.get_panel_for_testing("World Tree Panel");REQUIRE(tree);
+            tree->set_visibility(false);
+            state.request_layout_for_testing(true,true);f.frame();
+            REQUIRE(state.layout_status_for_testing().find("Saved layout:")==0);
+            defaults=read_text("test-default.layout");
+            tree->set_visibility(true);
+            auto* mirror=state.get_panel_for_testing("Scrying Mirror Panel");REQUIRE(mirror);
+            mirror->set_visibility(false);
+            f.gui.frame([&] {
+                ImGui::DockBuilderDockWindow("World Tree",0);
+                auto* window=ImGui::FindWindowByName("World Tree");REQUIRE(window);
+                ImGui::SetWindowPos(window,ImVec2(100,90),ImGuiCond_Always);
+                ImGui::SetWindowSize(window,ImVec2(320,300),ImGuiCond_Always);
+                state.update(.016f);
+            });
+            auto* window=ImGui::FindWindowByName("World Tree");REQUIRE(window);
+            CHECK(window->DockId==0);
+            // Compare the actual captured size/position (ImGui may constrain
+            // the originally requested geometry) against the reopened window.
+            const auto position=window->Pos;const auto size=window->SizeFull;
+            state.request_layout_for_testing(true,false);f.frame();
+            REQUIRE(state.layout_status_for_testing().find("Saved layout:")==0);
+            project=read_text("fixture.salixproj.editor-layout");
+            CHECK(window->Pos.x==doctest::Approx(position.x));
+            CHECK(window->SizeFull.x==doctest::Approx(size.x));
+        }
+        {
+            FrameFixture f;
+            {std::ofstream out("test-default.layout",std::ios::binary);out<<defaults;}
+            {std::ofstream out("fixture.salixproj.editor-layout",std::ios::binary);out<<project;}
+            f.frame();f.frame();
+            auto& state=f.startup.f.state;
+            CHECK(state.layout_status_for_testing()=="Restored project layout.");
+            auto* tree=state.get_panel_for_testing("World Tree Panel");REQUIRE(tree);CHECK(tree->get_visibility());
+            auto* mirror=state.get_panel_for_testing("Scrying Mirror Panel");REQUIRE(mirror);CHECK_FALSE(mirror->get_visibility());
+            auto* window=ImGui::FindWindowByName("World Tree");REQUIRE(window);
+            CHECK(window->DockId==0);
+            CHECK(window->Pos.x==doctest::Approx(100).epsilon(.02));
+            CHECK(window->Pos.y==doctest::Approx(90).epsilon(.02));
+            CHECK(window->SizeFull.x==doctest::Approx(320).epsilon(.02));
+            CHECK(window->SizeFull.y==doctest::Approx(300).epsilon(.02));
+        }
+        {
+            FrameFixture f;
+            {std::ofstream out("test-default.layout",std::ios::binary);out<<defaults;}
+            {std::ofstream out("fixture.salixproj.editor-layout",std::ios::binary);out<<"corrupt";}
+            f.frame();f.frame();
+            auto& state=f.startup.f.state;
+            CHECK(state.layout_status_for_testing()=="Restored personal default layout.");
+            auto* tree=state.get_panel_for_testing("World Tree Panel");REQUIRE(tree);CHECK_FALSE(tree->get_visibility());
+            auto* mirror=state.get_panel_for_testing("Scrying Mirror Panel");REQUIRE(mirror);CHECK(mirror->get_visibility());
+            CHECK(read_text("fixture.salixproj.editor-layout")=="corrupt");
+        }
     }
 }

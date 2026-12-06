@@ -29,6 +29,7 @@ add_library(SalixEditor SHARED
     management/RealmLoader.cpp
     management/AuthoredRealmBuilder.cpp
     management/RealmSnapshot.cpp
+    management/EditorLayout.cpp
     # Add any other .cpp files specific to SalixEditor.dll here
 )
 

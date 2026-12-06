@@ -33,6 +33,7 @@
 #include <Salix/management/RealmManager.h>
 #include <Editor/management/RealmLoader.h>
 #include <Editor/management/AuthoredRealmBuilder.h>
+#include <Editor/management/EditorLayout.h>
 #include <filesystem>
 #include <array>
 #include <optional>
@@ -90,6 +91,18 @@ namespace Salix {
         RealmPortalPanel* realm_portal = nullptr;
         bool show_theme_editor = false; 
         bool show_camera_debug_window = true;
+        bool layout_pending=true;
+        std::filesystem::path project_layout_file,default_layout_file;
+        enum class LayoutAction { None, SaveProject, SaveDefault, RestoreProject, RestoreDefault };
+        LayoutAction layout_action=LayoutAction::None;
+        std::string layout_status;
+#ifdef SALIX_TESTS_ENABLED
+        std::filesystem::path test_default_layout_file;
+#endif
+        void restore_layout(ImGuiID id,ImVec2 size);
+        void save_layout(ImGuiID id,ImVec2 size);
+        void apply_layout_visibility(const editor_layout::Layout&);
+        std::array<bool,editor_layout::titles.size()> layout_visibility();
         bool show_project_settings  = false;
         void handle_first_frame_setup();
         void begin_dockspace();
@@ -127,6 +140,12 @@ namespace Salix {
 
     void EditorState::on_enter(const InitContext& engine_context) {
         pimpl->export_session_ready=false;
+        pimpl->layout_pending=true;
+        pimpl->layout_action=Pimpl::LayoutAction::None;
+        pimpl->layout_status.clear();
+        pimpl->project_layout_file.clear();
+        pimpl->default_layout_file.clear();
+        pimpl->is_first_frame=true;
         pimpl->pending_export.reset();
         pimpl->show_export_window=false;
         pimpl->export_filename.fill('\0');
@@ -180,6 +199,13 @@ namespace Salix {
         pimpl->export_source=authored_realm;
         pimpl->export_project_root=std::filesystem::path(project_config.project_data.project_path);
         pimpl->export_settings=project_config.rendering_settings;
+        pimpl->project_layout_file=pimpl->export_project_root/
+            (project_config.project_data.project_file_name+".editor-layout");
+        pimpl->default_layout_file=editor_layout::user_default_path();
+#ifdef SALIX_TESTS_ENABLED
+        if (!pimpl->test_default_layout_file.empty())
+            pimpl->default_layout_file=pimpl->test_default_layout_file;
+#endif
         pimpl->editor_context->project_config=std::move(project_config);
         log_file << "[DEBUG] Creating PanelManager..." << std::endl;
         pimpl->panel_manager = std::make_unique<PanelManager>();
@@ -343,6 +369,8 @@ namespace Salix {
 
 
     void EditorState::on_exit() {
+        pimpl->layout_action=Pimpl::LayoutAction::None;
+        pimpl->layout_pending=true;
         pimpl->export_session_ready=false;
         pimpl->pending_export.reset();
         pimpl->show_export_window=false;
@@ -472,7 +500,6 @@ namespace Salix {
         pimpl->begin_dockspace();
         
         // Update Panels (This populates the deferred_commands queue)
-        pimpl->draw_debug_window();
         pimpl->update_menu_bar_and_panels(); 
         if (pimpl->editor_context && pimpl->editor_context->gui) {
             pimpl->editor_context->gui->display_dialogs();
@@ -764,6 +791,14 @@ namespace Salix {
         pimpl->request_runtime_export(filename);
     }
     std::string EditorState::runtime_export_status_for_testing() const { return pimpl->export_status; }
+    void EditorState::set_default_layout_file_for_testing(const std::string& file) {
+        pimpl->test_default_layout_file=file;
+    }
+    void EditorState::request_layout_for_testing(bool save,bool defaults) {
+        pimpl->layout_action=save?(defaults?Pimpl::LayoutAction::SaveDefault:Pimpl::LayoutAction::SaveProject):
+            (defaults?Pimpl::LayoutAction::RestoreDefault:Pimpl::LayoutAction::RestoreProject);
+    }
+    std::string EditorState::layout_status_for_testing() const {return pimpl->layout_status;}
 #endif
 
     void EditorState::Pimpl::draw_main_menu() {
@@ -792,6 +827,18 @@ namespace Salix {
                 ImGui::EndMenu();
             }
             if (ImGui::BeginMenu("View")) {
+                if (ImGui::BeginMenu("Editor Layout")) {
+                    if (ImGui::MenuItem("Save Editor Layout",nullptr,false,export_session_ready))
+                        layout_action=LayoutAction::SaveProject;
+                    if (ImGui::MenuItem("Save as Default Layout",nullptr,false,export_session_ready))
+                        layout_action=LayoutAction::SaveDefault;
+                    if (ImGui::MenuItem("Restore Saved Layout",nullptr,false,export_session_ready))
+                        layout_action=LayoutAction::RestoreProject;
+                    if (ImGui::MenuItem("Restore Default Layout",nullptr,false,export_session_ready))
+                        layout_action=LayoutAction::RestoreDefault;
+                    if (!layout_status.empty()) ImGui::TextWrapped("%s",layout_status.c_str());
+                    ImGui::EndMenu();
+                }
                 if (ImGui::BeginMenu("Editor Camera")) {
                                 
                     ImGui::SeparatorText("Projection Mode");
@@ -836,6 +883,10 @@ namespace Salix {
 
     void EditorState::Pimpl::update_menu_bar_and_panels() {
         ImGuiID dockspace_id = ImGui::GetID("EditorDockSpace");
+        const auto display=ImGui::GetIO().DisplaySize;
+        if ((ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_DockingEnable) &&
+            display.x>0 && display.y>0 && export_session_ready)
+            restore_layout(dockspace_id,display);
         // This flag tells ImGui that if the central node is empty,
         // it should be transparent, allowing our 3D scene to show through.
         ImGuiDockNodeFlags dockspace_flags = ImGuiDockNodeFlags_PassthruCentralNode;
@@ -848,6 +899,7 @@ namespace Salix {
                             ImGuiDockNodeFlags_NoDockingSplitOther;
     }
 
+        draw_debug_window();
         draw_main_menu();
         draw_runtime_export_window();
 
@@ -855,6 +907,71 @@ namespace Salix {
         if (panel_manager) {
             panel_manager->update_all_panels();
          }
+        if ((ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_DockingEnable) &&
+            display.x>0 && display.y>0 && export_session_ready)
+            save_layout(dockspace_id,display);
+    }
+
+    std::array<bool,editor_layout::titles.size()> EditorState::Pimpl::layout_visibility() {
+        std::array<bool,editor_layout::titles.size()> visible{};
+        for(std::size_t i=0;i<editor_layout::panel_names.size();++i)
+            if(auto* panel=panel_manager->get_panel(editor_layout::panel_names[i]))
+                visible[i]=panel->get_visibility();
+        visible.back()=show_camera_debug_window;
+        return visible;
+    }
+
+    void EditorState::Pimpl::apply_layout_visibility(const editor_layout::Layout& l) {
+        for(std::size_t i=0;i<editor_layout::panel_names.size();++i)
+            if(auto* panel=panel_manager->get_panel(editor_layout::panel_names[i]))
+                panel->set_visibility(l.panels[i].visible);
+        show_camera_debug_window=l.panels.back().visible;
+        show_theme_editor=l.panels[4].visible;
+        show_project_settings=l.panels[5].visible;
+    }
+
+    void EditorState::Pimpl::restore_layout(ImGuiID id,ImVec2 size) {
+        const bool initial=layout_pending;
+        const bool project=layout_action==LayoutAction::RestoreProject;
+        const bool defaults=layout_action==LayoutAction::RestoreDefault;
+        if(!initial && !project && !defaults) return;
+        layout_pending=false;
+        if(project||defaults) layout_action=LayoutAction::None;
+        try {
+            editor_layout::Layout l;std::string error;
+            if ((initial||project) && editor_layout::read(project_layout_file,l,error))
+                layout_status="Restored project layout.";
+            else if ((initial||defaults) && editor_layout::read(default_layout_file,l,error))
+                layout_status="Restored personal default layout.";
+            else if(initial) {
+                l=editor_layout::initial_layout();
+                layout_status="Using initial captured docking layout.";
+            } else {
+                layout_status="Restore rejected: "+error;
+                return;
+            }
+            editor_layout::apply(l,id,size);
+            apply_layout_visibility(l);
+        } catch(const std::exception& e) {layout_status=std::string("Layout restore failed: ")+e.what();}
+        std::cout<<"[Editor Layout] "<<layout_status<<'\n';
+    }
+
+    void EditorState::Pimpl::save_layout(ImGuiID id,ImVec2 size) {
+        const bool defaults=layout_action==LayoutAction::SaveDefault;
+        if (!defaults && layout_action!=LayoutAction::SaveProject) return;
+        layout_action=LayoutAction::None;
+        try {
+            const auto l=editor_layout::capture(id,size,layout_visibility());
+            const auto file=defaults?default_layout_file:project_layout_file;
+            if(file.empty()) throw std::runtime_error("layout path unavailable");
+            if(defaults) std::filesystem::create_directories(file.parent_path());
+            std::string error;
+            if(editor_layout::write(file,l,error)) {
+                layout_status="Saved layout: "+file.string();
+                if(!error.empty()) layout_status+="; warning: "+error;
+            } else layout_status="Save rejected: "+error;
+        } catch(const std::exception& e) {layout_status=std::string("Layout save failed: ")+e.what();}
+        std::cout<<"[Editor Layout] "<<layout_status<<'\n';
     }
 
     void EditorState::Pimpl::render_menu_bar_and_panels() {
