@@ -169,6 +169,8 @@ namespace Salix {
         if (ImGui::Button("New Project", ImVec2(-1, 0))) { // -1 width makes button span the window
             context.gui->show_dialog_by_key(new_project_key);
         }
+        if(ImGui::IsItemHovered())
+            ImGui::SetTooltip("Choose an unused .salixproj filename inside an empty project folder. Creates a Planar2D starter.");
         ImGui::TextUnformatted("Project or runtime Realm (full path)");
         ImGui::SetNextItemWidth(-1);
         const bool enter_target=ImGui::InputText("##LaunchTargetPath",launch_target.data(),
@@ -279,8 +281,15 @@ namespace Salix {
         new_project_dialog->set_callback([this](const FileDialogResult& result) {
             
             if (result.is_ok) {
-                // will add new project creation method later
-                this->should_switch_to_editor = true;
+                runtime_export_error.clear();
+                if(!context.project_manager) {
+                    runtime_export_error="New Project requires a project manager.";
+                } else if(create_authored_project(result.file_path_name,runtime_export_error)) {
+                    // Use the same checked selection as Open Project.
+                    select_open_project(result.file_path_name);
+                    return;
+                } else runtime_export_error="New Project rejected: "+runtime_export_error;
+                std::cerr<<"[LaunchState] "<<runtime_export_error<<'\n';
             } else {
                 std::cout << "Action: New Project dialog canceled (via callback)." << std::endl;
             }

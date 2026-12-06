@@ -5,6 +5,7 @@
 #include <Salix/core/EngineMode.h>
 #include <Salix/gui/DialogBox.h>
 #include <Salix/management/ProjectManager.h>
+#include <Salix/management/ProjectDescriptor.h>
 #include <Salix/input/ImGuiInputManager.h>
 #include <Tests/SalixEngine/mocking/core/MockEngineInterface.h>
 #include <Tests/SalixEngine/mocking/gui/MockIGui.h>
@@ -321,14 +322,23 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
         Batch7247LaunchGui gui;
+        Batch7247ProjectRootGuard guard;
+        Salix::ProjectManager projects;
+        Cri077p2OpenProject fixture;
+        const auto parent=fixture.root/"New Project";
+        REQUIRE(std::filesystem::create_directory(parent));
         Salix::LaunchState state;
-        state.on_enter(batch7247_launch_context(engine, &gui));
+        state.on_enter(batch7247_launch_context(engine, &gui, &projects));
         Salix::FileDialogResult result{};
         result.is_ok = true;
+        result.file_path_name=(parent/"New Project.salixproj").string();
         gui.queue_result("ChooseNewProjectLocation", result);
         frame.run([&] { state.update(0.0f); });
         CHECK(engine.switch_state_calls == 1);
         CHECK(engine.current_state == Salix::AppStateType::Editor);
+        CHECK(std::filesystem::path(projects.get_project_to_load())==parent/"New Project.salixproj");
+        CHECK(std::filesystem::is_regular_file(parent/"Assets/Realms/Main.yaml"));
+        CHECK(std::filesystem::is_regular_file(parent/"New Project.salixproj"));
     }
 
     TEST_CASE("batch7247 canceled open project callback leaves manager selection untouched") {
@@ -648,10 +658,16 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
         Batch7247LaunchGui gui;
+        Batch7247ProjectRootGuard guard;
+        Salix::ProjectManager projects;
+        Cri077p2OpenProject fixture;
+        const auto parent=fixture.root/"New Project";
+        REQUIRE(std::filesystem::create_directory(parent));
         Salix::LaunchState state;
-        state.on_enter(batch7247_launch_context(engine, &gui));
+        state.on_enter(batch7247_launch_context(engine, &gui, &projects));
         Salix::FileDialogResult result{};
         result.is_ok = true;
+        result.file_path_name=(parent/"New Project.salixproj").string();
         gui.queue_result("ChooseNewProjectLocation", result);
         frame.run([&] { state.update(0.0f); });
         CHECK(engine.running);
@@ -749,7 +765,7 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         CHECK(projects.get_loaded_project_directory() == "KeepRoot7247");
     }
 
-    TEST_CASE("batch7247 accepted new project callback does not mutate project manager selection") {
+    TEST_CASE("batch7247 empty accepted new project rejects transition and preserves selection") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
         Batch7247LaunchGui gui;
@@ -762,6 +778,7 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         gui.queue_result("ChooseNewProjectLocation", result);
         frame.run([&] { state.update(0.0f); });
         CHECK(projects.get_project_to_load() == "KeepNew7247.salixproj");
+        CHECK(engine.switch_state_calls==0);
     }
 
     TEST_CASE("batch7247 empty accepted run project preserves selection and rejects transition") {
@@ -784,12 +801,18 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
         Batch7247LaunchGui gui;
+        Batch7247ProjectRootGuard guard;
+        Salix::ProjectManager projects;
+        Cri077p2OpenProject fixture;
+        const auto parent=fixture.root/"New Project";
+        REQUIRE(std::filesystem::create_directory(parent));
         Salix::LaunchState state;
-        state.on_enter(batch7247_launch_context(engine, &gui));
+        state.on_enter(batch7247_launch_context(engine, &gui, &projects));
         gui.queue_result("ChooseNewProjectLocation", Salix::FileDialogResult{});
         frame.run([&] { state.update(0.0f); });
         Salix::FileDialogResult accepted{};
         accepted.is_ok = true;
+        accepted.file_path_name=(parent/"New Project.salixproj").string();
         gui.queue_result("ChooseNewProjectLocation", accepted);
         frame.run([&] { state.update(0.0f); });
         CHECK(engine.switch_state_calls == 1);
@@ -797,6 +820,7 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
     }
 
     TEST_CASE("batch7247 sequential accepted run and new callbacks each transition once") {
+        Batch7247ProjectRootGuard guard;
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
         Batch7247LaunchGui gui;
@@ -809,6 +833,9 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         accepted.file_path_name = project.runtime_descriptor("Run Game.salixproj");
         gui.queue_result("ChooseExistingProjectToRun", accepted);
         frame.run([&] { state.update(0.0f); });
+        const auto parent=project.root/"New";
+        REQUIRE(std::filesystem::create_directory(parent));
+        accepted.file_path_name=(parent/"New.salixproj").string();
         gui.queue_result("ChooseNewProjectLocation", accepted);
         frame.run([&] { state.update(0.0f); });
         CHECK(engine.switch_state_calls == 2);
@@ -1146,5 +1173,43 @@ TEST_SUITE("CRI077g2_Launch") {
         CHECK(engine.current_state==Salix::AppStateType::Editor);
         CHECK(std::filesystem::path(projects.get_project_to_load())==descriptor);
         CHECK(Salix::g_project_root_path==project.root);
+    }
+}
+
+
+TEST_SUITE("CRI077j_Launch") {
+    TEST_CASE("New Project rejects missing manager and existing project before transitioning, then creates valid selection") {
+        Batch7247ProjectRootGuard guard;
+        Batch7247ImGuiFrame frame;MockEngineInterface engine;Batch7247LaunchGui gui;
+        Cri077p2OpenProject fixture;
+        const auto parent=fixture.root/"New Project";
+        REQUIRE(std::filesystem::create_directory(parent));
+        const auto descriptor=parent/"New Project.salixproj";
+        const auto previous_root=Salix::g_project_root_path;
+        Salix::FileDialogResult result{};result.is_ok=true;result.file_path_name=descriptor.string();
+        {
+            Salix::LaunchState state;state.on_enter(batch7247_launch_context(engine,&gui));
+            gui.queue_result("ChooseNewProjectLocation",result);frame.run([&]{state.update(0);});
+            CHECK(engine.switch_state_calls==0);CHECK(std::filesystem::is_empty(parent));
+        }
+        // A fresh mock GUI owns fresh callbacks.
+        Batch7247LaunchGui second_gui;Salix::ProjectManager projects;
+        projects.set_project_to_load("Previous.salixproj");
+        projects.set_loaded_project_directory("Previous");
+        Salix::LaunchState state;state.on_enter(batch7247_launch_context(engine,&second_gui,&projects));
+        {std::ofstream out(parent/"keep.txt");out<<"keep";}
+        second_gui.queue_result("ChooseNewProjectLocation",result);frame.run([&]{state.update(0);});
+        CHECK(engine.switch_state_calls==0);CHECK(projects.get_project_to_load()=="Previous.salixproj");
+        CHECK(projects.get_loaded_project_directory()=="Previous");
+        CHECK(Salix::g_project_root_path==previous_root);CHECK_FALSE(std::filesystem::exists(descriptor));
+        REQUIRE(std::filesystem::remove(parent/"keep.txt"));
+        second_gui.queue_result("ChooseNewProjectLocation",result);frame.run([&]{state.update(0);});
+        CHECK(engine.switch_state_calls==1);CHECK(engine.current_state==Salix::AppStateType::Editor);
+        CHECK(std::filesystem::path(projects.get_project_to_load())==descriptor);
+        CHECK(Salix::g_project_root_path==parent);CHECK(projects.get_active_project()==nullptr);
+        Salix::ProjectConfig config;std::filesystem::path realm;std::string error;
+        REQUIRE(Salix::read_editor_project_selection(descriptor,config,realm,error));
+        CHECK(config.rendering_settings.intent==Salix::ProjectRenderingIntent::Planar2D);
+        CHECK(realm==parent/"Assets/Realms/Main.yaml");
     }
 }

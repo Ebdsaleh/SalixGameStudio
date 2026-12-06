@@ -291,3 +291,61 @@ TEST_SUITE("CRI077g3_Formats") {
         CHECK(projects.consume_runtime_export_filename().empty());
     }
 }
+
+
+TEST_SUITE("CRI077j_Project") {
+    using namespace Salix;
+    TEST_CASE("New authored project creates readable relocated descriptor and starter asset tree without changing globals") {
+        DescriptorRoot temp;
+        const auto parent=temp.root/"New Project";
+        REQUIRE(fs::create_directory(parent));
+        const auto descriptor=parent/"New Project.salixproj";
+        const auto cwd=fs::current_path(),global=g_project_root_path;
+        std::string error;
+        REQUIRE(create_authored_project(descriptor,error));
+        CHECK(error.empty());
+        ProjectConfig config;fs::path realm;
+        REQUIRE(read_editor_project_selection(descriptor,config,realm,error));
+        CHECK(config.project_data.project_name=="New Project");
+        CHECK(config.project_data.starting_realm=="Main");
+        CHECK(config.rendering_settings.intent==ProjectRenderingIntent::Planar2D);
+        CHECK(config.rendering_settings.logical_width==1280);
+        CHECK(config.rendering_settings.logical_height==720);
+        CHECK(config.rendering_settings.pixels_per_unit==100);
+        CHECK(realm==parent/"Assets/Realms/Main.yaml");
+        for(const auto* dir:{"Realms","Images","Audio","Models","Scripts"})
+            CHECK(fs::is_directory(parent/"Assets"/dir));
+        CHECK(std::distance(fs::directory_iterator(parent),fs::directory_iterator{})==2);
+        CHECK_FALSE(fs::exists(parent/"New Project.salixproj.editor-layout"));
+        CHECK(fs::current_path()==cwd);CHECK(g_project_root_path==global);
+        const auto moved=temp.root/"Moved";
+        fs::rename(parent,moved);
+        REQUIRE(read_editor_project_selection(moved/descriptor.filename(),config,realm,error));
+        CHECK(realm==moved/"Assets/Realms/Main.yaml");
+        CHECK(fs::path(config.project_data.project_path)==moved);
+    }
+
+    TEST_CASE("New authored project rejects invalid filenames and nonempty folders without overwriting") {
+        DescriptorRoot temp;
+        const auto parent=temp.root/"Empty";
+        REQUIRE(fs::create_directory(parent));
+        std::string error;
+        for(const auto& path:{fs::path{},fs::path("Relative.salixproj"),parent/"Wrong.json",
+                parent/"NUL.salixproj",parent/"Bad.name.salixproj",parent/"Bad name .salixproj",
+                temp.root/"Missing"/"New.salixproj"}) {
+            CHECK_FALSE(create_authored_project(path,error));CHECK_FALSE(error.empty());
+            CHECK(fs::is_empty(parent));
+        }
+        const auto descriptor=parent/"New.salixproj";
+        REQUIRE(create_authored_project(descriptor,error));
+        auto bytes=[](const fs::path& p){std::ifstream in(p,std::ios::binary);std::ostringstream out;out<<in.rdbuf();return out.str();};
+        const auto before=bytes(descriptor);
+        const auto realm=parent/"Assets/Realms/Main.yaml";
+        const auto source=bytes(realm);
+        CHECK_FALSE(create_authored_project(descriptor,error));
+        CHECK_FALSE(create_authored_project(parent/"Different.salixproj",error));
+        CHECK(bytes(descriptor)==before);CHECK(bytes(realm)==source);
+        CHECK_FALSE(fs::exists(parent/"Different.salixproj"));
+        CHECK(std::distance(fs::directory_iterator(parent),fs::directory_iterator{})==2);
+    }
+}

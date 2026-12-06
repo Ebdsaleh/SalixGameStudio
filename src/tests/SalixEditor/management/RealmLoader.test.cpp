@@ -15,6 +15,7 @@
 #include <iterator>
 #include <Salix/assets/AssetManager.h>
 #include <Salix/core/InitContext.h>
+#include <Salix/management/ProjectDescriptor.h>
 
 namespace {
 using namespace EditorCri;
@@ -1185,5 +1186,39 @@ Entities:
                 CHECK(am[col][row]==doctest::Approx(em[col][row]));
         }
         CHECK(read_text(f.file.path())==source);
+    }
+}
+
+
+TEST_SUITE("CRI077j_Starter") {
+    using namespace EditorCri;
+    TEST_CASE("Generated authored starter passes strict conversion and verified publication without assets") {
+        namespace fs=std::filesystem;
+        TempRealm temp;
+        const auto root=fs::path(temp.path()).parent_path()/"Starter";
+        REQUIRE(fs::create_directory(root));
+        const auto descriptor=root/"Starter.salixproj";
+        std::string error;
+        REQUIRE(create_authored_project(descriptor,error));
+        ProjectConfig config;fs::path source;
+        REQUIRE(read_editor_project_selection(descriptor,config,source,error));
+        const auto descriptor_bytes=read_text(descriptor.string()),source_bytes=read_text(source.string());
+        auto authored=load_archetypes_from_file(source.string());
+        REQUIRE(authored.size()==1);CHECK(authored[0].id==id(11));
+        auto candidate=build_planar_realm_for_conversion(source.string(),root.string(),config.rendering_settings);
+        INFO(candidate.error);REQUIRE(candidate.realm);
+        CHECK(candidate.realm->get_main_camera_entity_id()==id(11));
+        auto* camera=candidate.realm->get_entity_by_id(id(11));REQUIRE(camera);
+        CHECK(camera->get_transform()->get_position()==Vector3(6.4f,3.6f,10.f));
+        ConversionTextureProbe renderer;renderer.ppu=23;
+        const auto artifact=root/"Assets/Realms/Main runtime.json";
+        const auto result=publish_planar_realm_for_conversion(source.string(),root.string(),
+            config.rendering_settings,renderer,artifact.string());
+        INFO(result.error);REQUIRE(result.published);CHECK(result.error.empty());
+        CHECK(result.cleanup_warning.empty());CHECK(result.bytes_written>0);
+        CHECK(fs::file_size(artifact)==result.bytes_written);
+        CHECK(renderer.paths.empty());CHECK(renderer.ppu==23);
+        CHECK(read_text(descriptor.string())==descriptor_bytes);
+        CHECK(read_text(source.string())==source_bytes);
     }
 }

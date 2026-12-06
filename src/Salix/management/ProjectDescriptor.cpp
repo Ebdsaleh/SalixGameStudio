@@ -5,6 +5,18 @@
 #include <stdexcept>
 #include <unordered_set>
 #include <utility>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <iostream>
+#include <system_error>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <Windows.h>
 
 namespace Salix {
     namespace {
@@ -193,6 +205,131 @@ namespace Salix {
             error=e.what();
             return false;
         }
+    }
+
+    bool create_authored_project(const fs::path& file,std::string& error) {
+        fs::path root,stage,descriptor;
+        bool assets_published=false,published=false;
+        constexpr std::array<const char*,5> asset_dirs{"Realms","Images","Audio","Models","Scripts"};
+        const auto move_without_replacement=[](const fs::path& from,const fs::path& to) {
+            if (!MoveFileExW(from.c_str(),to.c_str(),0))
+                throw std::system_error(static_cast<int>(GetLastError()),std::system_category(),
+                    "Could not publish new project file or directory");
+        };
+        try {
+            require(file.is_absolute() && file.has_filename(),"Choose an absolute new .salixproj path");
+            auto extension=file.extension().string();
+            for(auto& ch:extension) if(ch>='A' && ch<='Z') ch=static_cast<char>(ch-'A'+'a');
+            require(extension==".salixproj","New project filename must end in .salixproj");
+            const auto name=file.stem().string();
+            const auto alnum=[](unsigned char ch) {
+                return (ch>='a'&&ch<='z')||(ch>='A'&&ch<='Z')||(ch>='0'&&ch<='9');
+            };
+            require(!name.empty() && name.size()<=120 && alnum(name.front()) &&
+                name.back()!=' ',"Invalid project name");
+            for(unsigned char ch:name)
+                require(alnum(ch)||ch==' '||ch=='_'||ch=='-',"Invalid project name");
+            auto upper=name;
+            for(auto& ch:upper) if(ch>='a'&&ch<='z') ch=static_cast<char>(ch-'a'+'A');
+            require(upper!="CON" && upper!="PRN" && upper!="AUX" && upper!="NUL" &&
+                !(upper.size()==4 && (upper.substr(0,3)=="COM"||upper.substr(0,3)=="LPT") &&
+                  upper[3]>='0'&&upper[3]<='9'),"Reserved project name");
+            root=fs::canonical(file.parent_path());
+            require(fs::is_directory(root),"Choose an existing project directory");
+            // A project owns its Assets tree. Never mix a starter with
+            // another project's data, even when the chosen name is unused.
+            require(fs::is_empty(root),"Choose an empty project directory; existing projects are never overwritten");
+            descriptor=root/file.filename();
+            static std::atomic<unsigned long long> serial{0};
+            for(int attempt=0;attempt<32;++attempt) {
+                const auto next=root/("salix-new-project-stage-"+std::to_string(
+                    std::chrono::steady_clock::now().time_since_epoch().count())+"-"+std::to_string(++serial));
+                if(fs::create_directory(next)) {stage=next;break;}
+            }
+            require(!stage.empty(),"Could not reserve project staging directory");
+            require(fs::create_directory(stage/"Assets"),"Could not create starter Assets");
+            for(const auto* dir:asset_dirs)
+                require(fs::create_directory(stage/"Assets"/dir),"Could not create starter asset directory");
+            const auto write=[](const fs::path& path,const std::string& bytes) {
+                std::ofstream out(path,std::ios::binary);
+                require(out.is_open(),"Could not open staged project file");
+                out.write(bytes.data(),static_cast<std::streamsize>(bytes.size()));
+                out.close();
+                require(out.good(),"Could not write staged project file");
+            };
+            // Safe filename subset above permits explicit quoting without
+            // introducing YAML escape sequences. Use the existing defaults.
+            const ProjectRenderingSettings settings{};
+            const std::string source=
+                "format_version: 1\nproject_data:\n"
+                "  project_name: \""+name+"\"\n"
+                "  realms: [{name: Main, path: Assets/Realms/Main.yaml}]\n"
+                "  starting_realm: Main\nbuild_settings:\n"
+                "  engine_version: \""+BuildSettings{}.engine_version+"\"\n"
+                "  game_dll_name: \""+name+".dll\"\n"
+                "rendering_settings:\n"
+                "  version: 1\n  intent: Planar2D\n"
+                "  logical_width: "+std::to_string(settings.logical_width)+"\n"
+                "  logical_height: "+std::to_string(settings.logical_height)+"\n"
+                "  pixels_per_unit: "+std::to_string(settings.pixels_per_unit)+"\n"
+                "  presentation: Fit\n";
+            const std::string realm=R"yaml(RealmFileVersion: 1.0
+Settings: {name: Main}
+Entities:
+  - id: 11
+    name: Main Camera
+    elements:
+      Transform: {id: 21, position: {x: 6.4, y: 3.6, z: 10}}
+      BoxCollider: {id: 22}
+      Camera: {id: 23, active: true, projection_mode: Orthographic, orthographic_size: 7.2}
+)yaml";
+            write(stage/file.filename(),source);
+            write(stage/"Assets/Realms/Main.yaml",realm);
+            ProjectConfig checked;
+            fs::path checked_realm;
+            std::string diagnostic;
+            if(!read_editor_project_selection(stage/file.filename(),checked,checked_realm,diagnostic))
+                throw std::runtime_error("Starter project verification failed: "+diagnostic);
+            require(checked.project_data.project_name==name &&
+                checked.rendering_settings.intent==ProjectRenderingIntent::Planar2D &&
+                checked_realm==stage/"Assets/Realms/Main.yaml","Unexpected starter project configuration");
+            // Move the complete asset tree first. The descriptor is the
+            // commit point; no cross-volume copy or replace flags.
+            move_without_replacement(stage/"Assets",root/"Assets");
+            assets_published=true;
+            move_without_replacement(stage/file.filename(),descriptor);
+            published=true;
+            error.clear();
+        } catch(const std::exception& ex) {
+            error=ex.what();
+            if(assets_published && !published) {
+                try {
+                    move_without_replacement(root/"Assets",stage/"Assets");
+                } catch(const std::exception& rollback) {
+                    error+="; starter Assets retained: "+std::string(rollback.what());
+                }
+            }
+        }
+        if(!stage.empty()) {
+            // Only known owned files and empty directories, no recursive
+            // removal and never delete the selected project directory.
+            bool clean=true;
+            const auto remove_owned=[&](const fs::path& p) {
+                std::error_code ec;fs::remove(p,ec);
+                if(ec) clean=false;
+            };
+            remove_owned(stage/file.filename());
+            remove_owned(stage/"Assets/Realms/Main.yaml");
+            for(const auto* dir:asset_dirs) remove_owned(stage/"Assets"/dir);
+            remove_owned(stage/"Assets");
+            remove_owned(stage);
+            if(!clean) {
+                const std::string warning="New project staging cleanup incomplete: "+stage.string();
+                if(published) std::cerr<<"[ProjectDescriptor] "<<warning<<'\n';
+                else error+="; "+warning;
+            }
+        }
+        return published;
     }
 
     bool read_editor_project_selection(const fs::path& file,ProjectConfig& output,

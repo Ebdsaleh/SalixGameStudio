@@ -61,3 +61,12 @@ instead of deprecated _wgetenv; retain absolute-path requirement.
 Expected case counts unchanged; native acceptance still pending.
 MSB8028 remains a separate build maintenance issue. Manual layout
 reopening and outstanding Ghost checks remain unverified.
+
+## Manual layout acceptance
+
+Owner confirms project and personal layouts work as expected.
+Three real OpenGL Editor captures show initial layout, project save,
+project restore across restarts, default save and restore, exit 0.
+Cross-project inheritance accepted on owner report. New Project
+attempts exposed the placeholder launcher callback; addressed separately
+in CRI077j. No fresh coverage or manual SDL gameplay claim.

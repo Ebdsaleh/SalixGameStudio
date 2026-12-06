@@ -12,6 +12,13 @@ namespace Salix {
                                            ProjectConfig& output,
                                            std::string& error);
 
+    // Create a minimal authored Planar2D project in an existing empty
+    // directory. Exact absolute .salixproj target; never overwrite. Stage
+    // and preflight before publication. No selection, activation or root
+    // changes. On failure error explains rejection/partial cleanup.
+    SALIX_API bool create_authored_project(const std::filesystem::path& file,
+                                           std::string& error);
+
     // Preflight an Editor selection without activating a runtime Project.
     // Require a declared starting Realm with the authored Entities sequence.
     // This checks the document shape, not the validity of every Entity.
