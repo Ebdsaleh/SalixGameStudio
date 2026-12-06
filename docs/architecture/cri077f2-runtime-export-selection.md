@@ -29,3 +29,13 @@ Two Engine launcher cases; two Game cases including SDL native pixels
 and removed-artifact failure without fallback. The native test uses
 a runtime-generated fixture, not the Editor publication API. Expected
 Engine 8600, Editor 1238, Game 22 (9860 total). No fresh coverage.
+
+## Native acceptance — CRI077f2
+
+Owner-native ERIDU Windows Debug transcript 11175 lines, SHA-256
+4bb82981dc438901484341b6679cf2526a85329cbe8b56befaf50d818a0eee95.
+HEAD 016ef4b7 line 23; all four builds successful (59,92,111,130).
+Focused Engine 293/927 (8307 filtered), Game 8/363 (14 filtered).
+Full Engine 8600/29265, Editor 1238/9053, Game 22/610; total
+9860/38928; zero failed/skipped. +4 cases/+79 assertions. MSB8028
+remains. Accepted for continued development; no manual UI or coverage claim.

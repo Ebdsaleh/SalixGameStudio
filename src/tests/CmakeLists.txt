@@ -62,7 +62,9 @@ create_salix_test_suite(SalixEditor SalixEngine)
 file(GLOB_RECURSE GAME_TEST_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/Game/*.test.cpp")
 add_executable(Game_tests main.cpp ${GAME_TEST_SOURCES})
-target_link_libraries(Game_tests PRIVATE Game SalixEngine doctest)
+# CRI077f3: only the test executable crosses the Editor publication and
+# Game runtime boundary. Neither production DLL links the other.
+target_link_libraries(Game_tests PRIVATE Game SalixEditor SalixEngine doctest)
 # Use the same discovery convention as Engine/Editor so the external
 # salix.bat scope selector can consume Game_tests_include-*.cmake.
 doctest_discover_tests(Game_tests

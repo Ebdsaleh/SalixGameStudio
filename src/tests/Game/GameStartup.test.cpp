@@ -1,6 +1,8 @@
 // CRI060: characterize the public Game.dll boundary without opening a project.
 #include <doctest.h>
 #include <Game/GameAPI.h>
+#include <Editor/management/AuthoredRealmBuilder.h>
+#include <Salix/management/ProjectDescriptor.h>
 #include <Salix/core/InitContext.h>
 #include <Salix/core/EngineInterface.h>
 #include <Salix/assets/AssetManager.h>
@@ -1056,5 +1058,158 @@ TEST_SUITE("CRI077f2_Game") {
         CHECK(cri064_read_bytes(ordinary)==before);
         CHECK(cri064_read_bytes(directory.descriptor())==descriptor_before);
         state->on_exit();
+    }
+}
+
+
+namespace {
+    template<class Pixel>
+    void cri077f3_published_game(const IsolatedStartupDirectory& directory,
+        Salix::IRenderer& renderer, Pixel pixel) {
+        namespace fs=std::filesystem;
+        using namespace Salix;
+        const auto descriptor=directory.descriptor();
+        const auto root=descriptor.parent_path();
+        const auto authored=root/"Assets/Realms/Nested/Level.realm";
+        const auto artifact=root/"Assets/Realms/Ghost runtime.json";
+        const auto image=root/"Assets/Images/Green.bmp";
+        auto bytes=cri077p2b_yaml();
+        bytes.replace(bytes.find("640"),3,"32");
+        bytes.replace(bytes.find("480"),3,"64");
+        const std::string old_ppu="pixels_per_unit: 80";
+        bytes.replace(bytes.find(old_ppu),old_ppu.size(),"pixels_per_unit: 10");
+        cri077p2b_write(descriptor,bytes);
+        // A child before its parent in authored traversal; the child is
+        // centered only if the serialized hierarchy survives Game load.
+        // A higher-layer hidden black sprite would obscure the green sample
+        // if its authored entity visibility were lost.
+        const std::string source=R"yaml(Settings: {name: Ghost Integration}
+Entities:
+  - {id: 12, name: Ghost, parent: 11, elements: {Transform: {id: 24, scale: {x: -1, y: 1, z: 1}}, BoxCollider: {id: 25}, Sprite2D: {id: 26, texture_path: Assets/Images/Green.bmp, width: 8, height: 8}}}
+  - {id: 11, name: Anchor, elements: {Transform: {id: 21, position: {x: 1.6, y: 3.2, z: 0}}, BoxCollider: {id: 22}}}
+  - {id: 13, name: Camera, elements: {Transform: {id: 31, position: {x: 1.6, y: 3.2, z: 10}}, BoxCollider: {id: 32}, Camera: {id: 33, active: true, projection_mode: Orthographic, orthographic_size: 6.4}}}
+  - {id: 14, name: Hidden, visible: false, parent: 11, elements: {Transform: {id: 41}, BoxCollider: {id: 42}, Sprite2D: {id: 43, texture_path: Assets/Images/Green.bmp, color: {r: 0, g: 0, b: 0, a: 1}, sorting_layer: 10}}}
+)yaml";
+        cri077p2b_write(authored,source);
+        fs::create_directories(image.parent_path());
+        {
+            std::unique_ptr<SDL_Surface,decltype(&SDL_FreeSurface)> surface(
+                SDL_CreateRGBSurfaceWithFormat(0,8,8,32,SDL_PIXELFORMAT_RGBA32),SDL_FreeSurface);
+            REQUIRE(surface);
+            REQUIRE(SDL_FillRect(surface.get(),nullptr,SDL_MapRGBA(surface->format,0,255,0,255))==0);
+            REQUIRE(SDL_SaveBMP(surface.get(),image.string().c_str())==0);
+        }
+        const auto image_bytes=cri064_read_bytes(image);
+        const auto original_root=g_project_root_path;
+        const auto cwd=fs::current_path();
+        ProjectConfig config;
+        fs::path selected_source;
+        std::string error;
+        REQUIRE(read_editor_project_selection(descriptor,config,selected_source,error));
+        REQUIRE(selected_source.lexically_normal()==authored.lexically_normal());
+        renderer.set_pixels_per_unit(23);
+        // Call the exported Editor DLL publication operation used by f1,
+        // not Realm::save_to_file or a runtime-generated substitute.
+        const auto published=publish_planar_realm_for_conversion(
+            selected_source.string(),root.string(),config.rendering_settings,
+            renderer,artifact.string());
+        INFO(published.error);
+        REQUIRE(published.published);
+        CHECK(published.error.empty());CHECK(published.cleanup_warning.empty());
+        REQUIRE(fs::is_regular_file(artifact));
+        CHECK(fs::file_size(artifact)==published.bytes_written);
+        const auto published_bytes=cri064_read_bytes(artifact);
+        CHECK(g_project_root_path==original_root);CHECK(fs::current_path()==cwd);
+        CHECK(renderer.get_pixels_per_unit()==23);
+        CHECK(cri064_read_bytes(authored)==source);
+        CHECK(cri064_read_bytes(descriptor)==bytes);
+        CHECK(cri064_read_bytes(image)==image_bytes);
+
+        StartupEngineStub engine;engine.running=true;
+        AssetManager assets;assets.initialize(&renderer);
+        ProjectManager selection;
+        REQUIRE(selection.select_runtime_export(descriptor.string(),"Ghost runtime.json",error));
+        CHECK(error.empty());
+        CHECK(selection.get_active_project()==nullptr);
+        InitContext context{};
+        context.engine=&engine;context.asset_manager=&assets;context.renderer=&renderer;
+        context.project_manager=&selection;context.engine_mode=EngineMode::Game;
+        std::unique_ptr<IAppState> state(create_game_state(AppStateType::Game));
+        REQUIRE(state);
+        ErrorCapture errors;
+        OutputCapture064 output;
+        state->on_enter(context);
+        INFO(errors.str());INFO(output.str());
+        REQUIRE(output.str().find("Starting Realm instantiated.")!=std::string::npos);
+        REQUIRE(output.str().find("Planar2D window session acquired.")!=std::string::npos);
+        CHECK(engine.running);CHECK(renderer.get_pixels_per_unit()==10);
+        CHECK(g_project_root_path==root.lexically_normal());
+        const auto measured=measure_planar_window(renderer,32,64);
+        REQUIRE(measured);
+        const auto& fit=measured->fit;
+        REQUIRE(fit.origin.x>0);
+        renderer.begin_frame();
+        state->update(.016f);
+        state->render(&renderer);
+        pixel(fit.origin.x+fit.extent.x/2,fit.origin.y+fit.extent.y/2,0,255,0);
+        pixel(0,fit.drawable_extent.y/2,0,0,0);
+        renderer.end_frame();
+        CHECK(errors.str().find("Planar frame rejected or incomplete")==std::string::npos);
+        state->on_exit();state->on_exit();
+        CHECK(engine.running);CHECK(renderer.get_pixels_per_unit()==23);
+        CHECK(g_project_root_path==original_root);CHECK(fs::current_path()==cwd);
+        CHECK(selection.get_active_project()==nullptr);
+        CHECK(selection.consume_runtime_export_filename().empty());
+        CHECK(cri064_read_bytes(artifact)==published_bytes);
+        CHECK(cri064_read_bytes(authored)==source);
+        CHECK(cri064_read_bytes(descriptor)==bytes);
+        CHECK(cri064_read_bytes(image)==image_bytes);
+        ProjectConfig reopened;
+        fs::path reopened_source;
+        REQUIRE(read_editor_project_selection(descriptor,reopened,reopened_source,error));
+        CHECK(reopened_source.lexically_normal()==authored.lexically_normal());
+        CHECK(reopened.project_data.starting_realm=="Start");
+    }
+}
+
+TEST_SUITE("CRI077f3") {
+    TEST_CASE("Editor published authored hierarchy renders through Game DLL on native SDL") {
+        IsolatedStartupDirectory directory;
+        Cri077c2SDL sdl;REQUIRE(sdl.ready);
+        Salix::SDLRenderer renderer;
+        Salix::WindowConfig config;config.title="CRI077f3 Editor to Game SDL";config.width=128;config.height=96;
+        REQUIRE(renderer.initialize(config));
+        auto* native=renderer.get_sdl_renderer();REQUIRE(native);
+        renderer.on_window_resize(64,48);
+        cri077f3_published_game(directory,renderer,[&](int x,int y,int r,int g,int b){
+            Uint8 rgba[4]{};SDL_Rect sample{x,y,1,1};
+            REQUIRE(SDL_RenderReadPixels(native,&sample,SDL_PIXELFORMAT_RGBA32,rgba,4)==0);
+            CHECK(std::abs(int(rgba[0])-r)<=2);
+            CHECK(std::abs(int(rgba[1])-g)<=2);
+            CHECK(std::abs(int(rgba[2])-b)<=2);
+        });
+        int lw=0,lh=0;SDL_RenderGetLogicalSize(native,&lw,&lh);
+        CHECK(lw==64);CHECK(lh==48);
+    }
+    TEST_CASE("Editor published authored hierarchy renders through Game DLL on native OpenGL") {
+        const auto shaders=cri077c2_shader_source();
+        IsolatedStartupDirectory directory;
+        std::filesystem::create_directories(directory.root()/"Assets/Shaders");
+        std::filesystem::copy(shaders,directory.root()/"Assets/Shaders",
+            std::filesystem::copy_options::recursive);
+        Cri077c2SDL sdl;REQUIRE(sdl.ready);
+        Salix::OpenGLRenderer renderer;
+        Salix::WindowConfig config;config.title="CRI077f3 Editor to Game GL";config.width=128;config.height=96;
+        REQUIRE(renderer.initialize(config));
+        const auto read=reinterpret_cast<PFNGLREADPIXELSPROC>(SDL_GL_GetProcAddress("glReadPixels"));
+        REQUIRE(read);
+        cri077f3_published_game(directory,renderer,[&](int x,int y,int r,int g,int b){
+            int dw=0,dh=0;SDL_GL_GetDrawableSize(renderer.get_sdl_window(),&dw,&dh);
+            unsigned char rgba[4]{};
+            read(x,dh-1-y,1,1,GL_RGBA,GL_UNSIGNED_BYTE,rgba);
+            CHECK(std::abs(int(rgba[0])-r)<=2);
+            CHECK(std::abs(int(rgba[1])-g)<=2);
+            CHECK(std::abs(int(rgba[2])-b)<=2);
+        });
     }
 }
