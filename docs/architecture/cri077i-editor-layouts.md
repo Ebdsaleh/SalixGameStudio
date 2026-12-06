@@ -40,3 +40,24 @@ authored state preservation, independent default and malformed restore,
 fresh-context precedence and floating geometry. Preserve central leaf.
 Expected Engine 8609, Editor 1243, Game 24 = 9876. Native build and
 actual docking/close/reopen/default inheritance still pending.
+
+## CRI077i1 — Native validation correction
+
+At e752513e all four Debug builds succeeded. Two focused Editor runs
+each selected 271 cases and passed 270 / 1665 assertions, with one
+failed assertion and 972 intentionally filtered. Full Engine passed
+8609/29434; full Editor passed 1242 of 1243 and 9271 of 9272
+assertions. Game did not execute in the chained full command.
+All three failures identify the same malformed-layout preservation
+assertion: fixture written in text mode, read_text reads raw bytes.
+Windows newline translation explains the visually identical strings.
+Actual failed fixture bytes were not independently captured.
+Correct test setup with explicit LF and CRLF binary writes, checked
+close and exact readback before restore, then verify rejection,
+visibility and byte preservation in both cases. No weakened check,
+retry or production layout format/docking changes.
+Use owned _wdupenv_s result with RAII free for LOCALAPPDATA lookup
+instead of deprecated _wgetenv; retain absolute-path requirement.
+Expected case counts unchanged; native acceptance still pending.
+MSB8028 remains a separate build maintenance issue. Manual layout
+reopening and outstanding Ghost checks remain unverified.

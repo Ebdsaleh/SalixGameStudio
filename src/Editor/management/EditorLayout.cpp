@@ -16,6 +16,7 @@
 #include <fstream>
 #include <iomanip>
 #include <locale>
+#include <memory>
 #include <sstream>
 #include <stdexcept>
 #include <system_error>
@@ -121,9 +122,12 @@ namespace Salix::editor_layout {
     }
 
     fs::path user_default_path() {
-        const auto* env=_wgetenv(L"LOCALAPPDATA");
-        if (!env || !*env) return {};
-        const fs::path root(env);
+        wchar_t* raw=nullptr;
+        std::size_t count=0;
+        const auto status=_wdupenv_s(&raw,&count,L"LOCALAPPDATA");
+        const std::unique_ptr<wchar_t,decltype(&std::free)> env(raw,&std::free);
+        if (status!=0 || !env || count<=1 || !*env.get()) return {};
+        const fs::path root(env.get());
         if (!root.is_absolute()) return {};
         return root/"SalixGameStudio"/"EditorLayout.v1";
     }

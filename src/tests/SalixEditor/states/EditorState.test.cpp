@@ -1220,11 +1220,21 @@ TEST_SUITE("CRI077i_Layout") {
         state.request_layout_for_testing(false,true);f.frame();f.frame();
         CHECK_FALSE(tree->get_visibility());
         CHECK(read_text("fixture.salixproj.editor-layout")==project);
-        {std::ofstream out("fixture.salixproj.editor-layout",std::ios::trunc);out<<"SALIX_EDITOR_LAYOUT_V1\n999999\n";}
-        state.request_layout_for_testing(false,false);f.frame();
-        CHECK(state.layout_status_for_testing().find("Restore rejected:")==0);
-        CHECK_FALSE(tree->get_visibility());
-        CHECK(read_text("fixture.salixproj.editor-layout")=="SALIX_EDITOR_LAYOUT_V1\n999999\n");
+        // read_text reads bytes. Explicit binary fixture writes avoid the
+        // Windows CRT translating LF to CRLF before the preservation check.
+        // Reject both encodings without changing a single original byte.
+        for (const std::string malformed : {"SALIX_EDITOR_LAYOUT_V1\n999999\n",
+                                           "SALIX_EDITOR_LAYOUT_V1\r\n999999\r\n"}) {
+            std::ofstream out("fixture.salixproj.editor-layout",std::ios::binary|std::ios::trunc);
+            out.write(malformed.data(),static_cast<std::streamsize>(malformed.size()));
+            out.close();
+            REQUIRE(out.good());
+            REQUIRE(read_text("fixture.salixproj.editor-layout")==malformed);
+            state.request_layout_for_testing(false,false);f.frame();
+            CHECK(state.layout_status_for_testing().find("Restore rejected:")==0);
+            CHECK_FALSE(tree->get_visibility());
+            CHECK(read_text("fixture.salixproj.editor-layout")==malformed);
+        }
     }
 
     TEST_CASE("Saved project arrangement wins over default in a fresh Editor context") {
