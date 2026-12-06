@@ -1,5 +1,6 @@
 #include <doctest.h>
 #include <Salix/management/ProjectDescriptor.h>
+#include <Salix/management/ProjectManager.h>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -204,5 +205,89 @@ TEST_SUITE("CRI077p1") {
             CHECK_FALSE(error.empty());
             CHECK(output.project_data.project_name=="Keep");
         }
+    }
+}
+
+
+TEST_SUITE("CRI077g3_Formats") {
+    using namespace Salix;
+    TEST_CASE("Historical Sandbox descriptor is JSON but its original runtime Realm is incomplete") {
+        const auto root=repo_root();
+        REQUIRE_FALSE(root.empty());
+        const auto dir=root/"src/Sandbox/TestProject";
+        const auto historical=dir/"TestProject.salixproj";
+        const auto authored=dir/"TestProjectYaml.salixproj";
+        const auto runtime=dir/"Assets/Scenes/Default.scene";
+        const auto bytes=[](const fs::path& path) {
+            std::ifstream in(path,std::ios::binary);
+            REQUIRE(in.is_open());
+            std::ostringstream out;out<<in.rdbuf();return out.str();
+        };
+        const auto old_descriptor=bytes(historical);
+        const auto old_runtime=bytes(runtime);
+        const auto old_authored=bytes(authored);
+        ProjectConfig config;
+        std::string error;
+        REQUIRE(read_project_descriptor(historical,config,error));
+        CHECK(config.project_data.project_name=="TestProject");
+        CHECK(config.project_data.starting_realm=="Default");
+        fs::path realm;
+        REQUIRE(read_editor_project_selection(authored,config,realm,error));
+        CHECK(realm==dir/"Assets/Scenes/default_realm.yaml");
+        ProjectManager projects;
+        projects.set_project_to_load("Previous.salixproj");
+        projects.set_loaded_project_directory("Previous");
+        const auto previous_root=g_project_root_path;
+        CHECK_FALSE(projects.select_runtime_project(historical.string(),error));
+        CHECK(error.find("Malformed or incomplete runtime JSON")!=std::string::npos);
+        CHECK(error.find("Default.scene")!=std::string::npos);
+        CHECK_FALSE(projects.select_runtime_project(authored.string(),error));
+        CHECK(error.find("export authored YAML before running")!=std::string::npos);
+        CHECK(projects.get_project_to_load()=="Previous.salixproj");
+        CHECK(projects.get_loaded_project_directory()=="Previous");
+        CHECK(projects.get_active_project()==nullptr);
+        CHECK(projects.consume_runtime_export_filename().empty());
+        CHECK(g_project_root_path==previous_root);
+        CHECK(bytes(historical)==old_descriptor);
+        CHECK(bytes(runtime)==old_runtime);
+        CHECK(bytes(authored)==old_authored);
+    }
+
+    TEST_CASE("Runtime preflight distinguishes malformed JSON binary-like data and wrong envelope then recovers") {
+        DescriptorRoot temp;
+        fs::create_directories(temp.root/"Assets/Realms");
+        const auto descriptor=temp.write("Ghost.salixproj",yaml);
+        const auto relative="Assets/Realms/start.yaml";
+        ProjectManager projects;
+        projects.set_project_to_load("Previous.salixproj");
+        projects.set_loaded_project_directory("Previous");
+        const auto previous_root=g_project_root_path;
+        std::string error;
+        const std::vector<std::pair<std::string,std::string>> invalid{
+            {"Entities: []","export authored YAML before running"},
+            {"{\"value0\": {","Malformed or incomplete runtime JSON"},
+            {std::string("ab\0cd",5),"Binary-like data"},
+            {"{}","invalid runtime Realm document shape"},
+            {"{\"value0\":{\"name\":\"Ghost\"}}","invalid runtime Realm document shape"}
+        };
+        for (const auto& example:invalid) {
+            temp.write(relative,example.first);
+            CHECK_FALSE(projects.select_runtime_project(descriptor.string(),error));
+            INFO(error);
+            CHECK(error.find(example.second)!=std::string::npos);
+            CHECK(error.find("start.yaml")!=std::string::npos);
+            CHECK(projects.get_project_to_load()=="Previous.salixproj");
+            CHECK(projects.get_loaded_project_directory()=="Previous");
+            CHECK(projects.get_active_project()==nullptr);
+            CHECK(projects.consume_runtime_export_filename().empty());
+            CHECK(g_project_root_path==previous_root);
+        }
+        temp.write(relative,R"({"value0":{"name":"Ghost","path":"Undefined","entities":[]}})");
+        REQUIRE(projects.select_runtime_project(descriptor.string(),error));
+        CHECK(error.empty());
+        CHECK(fs::path(projects.get_project_to_load())==descriptor);
+        CHECK(projects.get_active_project()==nullptr);
+        CHECK(g_project_root_path==previous_root);
+        CHECK(projects.consume_runtime_export_filename().empty());
     }
 }

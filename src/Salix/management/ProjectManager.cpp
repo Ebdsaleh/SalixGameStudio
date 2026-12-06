@@ -508,16 +508,47 @@ namespace Salix {
         rj::IStreamWrapper stream(realm);
         rj::Document doc;
         doc.ParseStream<rj::kParseFullPrecisionFlag|rj::kParseValidateEncodingFlag>(stream);
-        if (realm.bad() || doc.HasParseError() || !doc.IsObject() ||
-            !doc.HasMember("value0") || !doc["value0"].IsObject()) {
-            error="Could not load starting realm: expected Cereal JSON runtime Realm; authored YAML conversion is not supported.";
+        if (realm.bad()) {
+            error="Could not load starting realm: read error at '"+starting_file.generic_string()+"'.";
+            return false;
+        }
+        if (doc.HasParseError()) {
+            // Diagnose failed parses only. This prefix is a hint, not a
+            // second format parser or permission to load binary archives.
+            realm.clear();
+            realm.seekg(0);
+            std::string prefix(256,'\0');
+            realm.read(prefix.data(),static_cast<std::streamsize>(prefix.size()));
+            prefix.resize(static_cast<std::size_t>(realm.gcount()));
+            bool binary_hint=false;
+            for (unsigned char ch:prefix)
+                if (ch<32 && ch!='\t' && ch!='\r' && ch!='\n') {
+                    binary_hint=true;
+                    break;
+                }
+            if (prefix.compare(0,3,"\xef\xbb\xbf")==0) prefix.erase(0,3);
+            const auto first=prefix.find_first_not_of(" \t\r\n");
+            const bool json_hint=first!=std::string::npos &&
+                (prefix[first]=='{' || prefix[first]=='[');
+            error="Could not load starting realm '"+starting_file.generic_string()+"': ";
+            if (binary_hint)
+                error+="Binary-like data; binary runtime Realm loading is not supported.";
+            else if (json_hint)
+                error+="Malformed or incomplete runtime JSON (parse offset "+
+                    std::to_string(doc.GetErrorOffset())+"). Restore a valid runtime Realm or export from authored source.";
+            else
+                error+="Expected Cereal JSON runtime Realm; export authored YAML before running. Binary archives are not supported.";
+            return false;
+        }
+        if (!doc.IsObject() || !doc.HasMember("value0") || !doc["value0"].IsObject()) {
+            error="Could not load starting realm '"+starting_file.generic_string()+"': invalid runtime Realm document shape (expected Cereal JSON value0 object).";
             return false;
         }
         const auto& body=doc["value0"];
         if (!body.HasMember("name") || !body["name"].IsString() ||
             !body.HasMember("path") || !body["path"].IsString() ||
             !body.HasMember("entities") || !body["entities"].IsArray()) {
-            error="Could not load starting realm: invalid runtime Realm document shape.";
+            error="Could not load starting realm '"+starting_file.generic_string()+"': invalid runtime Realm document shape (expected name, path and entities).";
             return false;
         }
         realm.close();
