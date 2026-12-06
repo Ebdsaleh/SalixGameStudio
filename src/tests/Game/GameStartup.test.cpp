@@ -851,9 +851,16 @@ namespace {
     }
 
     template<class Pixel>
-    void cri077c2_native_game(const IsolatedStartupDirectory& directory,Salix::IRenderer& renderer,Pixel pixel,int camera_kind) {
+    void cri077c2_native_game(const IsolatedStartupDirectory& directory,Salix::IRenderer& renderer,Pixel pixel,int camera_kind,bool exported=false) {
         cri077c2_write_project(directory,camera_kind);
-        const auto file=directory.descriptor().parent_path()/"Assets/Realms/Nested/Level.realm";
+        auto file=directory.descriptor().parent_path()/"Assets/Realms/Nested/Level.realm";
+        const auto authored=file;
+        const std::string authored_bytes="Entities: []";
+        if (exported) {
+            file=directory.descriptor().parent_path()/"Assets/Realms/Ghost runtime.json";
+            std::filesystem::rename(authored,file);
+            cri077p2b_write(authored,authored_bytes);
+        }
         const auto before=cri064_read_bytes(file);
         const auto descriptor_before=cri064_read_bytes(directory.descriptor());
         const auto root_before=Salix::g_project_root_path;
@@ -861,7 +868,11 @@ namespace {
         Salix::AssetManager assets;
         assets.initialize(&renderer);
         Salix::ProjectManager selection;
-        selection.set_project_to_load(directory.descriptor().string());
+        if (exported) {
+            std::string error;
+            REQUIRE(selection.select_runtime_export(directory.descriptor().string(),"Ghost runtime.json",error));
+            CHECK(error.empty());
+        } else selection.set_project_to_load(directory.descriptor().string());
         Salix::InitContext context{};
         context.engine=&engine;
         context.asset_manager=&assets;
@@ -906,6 +917,10 @@ namespace {
         CHECK(selection.get_active_project()==nullptr);
         CHECK(cri064_read_bytes(file)==before);
         CHECK(cri064_read_bytes(directory.descriptor())==descriptor_before);
+        if (exported) {
+            CHECK(cri064_read_bytes(authored)==authored_bytes);
+            CHECK(selection.consume_runtime_export_filename().empty());
+        }
     }
 }
 TEST_SUITE("CRI077c2") {
@@ -992,5 +1007,54 @@ TEST_SUITE("CRI077c2") {
             CHECK(std::abs(int(rgba[1])-g)<=2);
             CHECK(std::abs(int(rgba[2])-b)<=2);
         },camera_kind);
+    }
+}
+
+
+TEST_SUITE("CRI077f2_Game") {
+    TEST_CASE("Game DLL runs explicitly selected runtime export with authored starting Realm untouched") {
+        IsolatedStartupDirectory directory;
+        Cri077c2SDL sdl;REQUIRE(sdl.ready);
+        Salix::SDLRenderer renderer;
+        Salix::WindowConfig config;config.title="CRI077f2 export SDL";config.width=128;config.height=96;
+        REQUIRE(renderer.initialize(config));
+        auto* native=renderer.get_sdl_renderer();REQUIRE(native);
+        renderer.on_window_resize(64,48);
+        cri077c2_native_game(directory,renderer,[&](int x,int y,int r,int g,int b){
+            Uint8 rgba[4]{};SDL_Rect sample{x,y,1,1};
+            REQUIRE(SDL_RenderReadPixels(native,&sample,SDL_PIXELFORMAT_RGBA32,rgba,4)==0);
+            CHECK(std::abs(int(rgba[0])-r)<=2);CHECK(std::abs(int(rgba[1])-g)<=2);CHECK(std::abs(int(rgba[2])-b)<=2);
+        },1,true);
+        int lw=0,lh=0;SDL_RenderGetLogicalSize(native,&lw,&lh);
+        CHECK(lw==64);CHECK(lh==48);
+    }
+
+    TEST_CASE("Selected export removed before Game entry is rejected without fallback or persistent override") {
+        IsolatedStartupDirectory directory;
+        cri077c2_write_project(directory,1);
+        const auto root=directory.descriptor().parent_path();
+        const auto ordinary=root/"Assets/Realms/Nested/Level.realm";
+        const auto exported=root/"Assets/Realms/Ghost.json";
+        std::filesystem::copy_file(ordinary,exported);
+        const auto before=cri064_read_bytes(ordinary);
+        const auto descriptor_before=cri064_read_bytes(directory.descriptor());
+        const auto global=Salix::g_project_root_path;
+        Salix::ProjectManager selection;std::string error;
+        REQUIRE(selection.select_runtime_export(directory.descriptor().string(),"Ghost.json",error));
+        REQUIRE(std::filesystem::remove(exported));
+        StartupEngineStub engine;
+        CRI065TextureRenderer renderer;Salix::AssetManager assets;assets.initialize(&renderer);
+        Salix::InitContext context{};context.engine=&engine;context.asset_manager=&assets;
+        context.project_manager=&selection;context.renderer=&renderer;context.engine_mode=Salix::EngineMode::Game;
+        std::unique_ptr<Salix::IAppState> state(create_game_state(Salix::AppStateType::Game));REQUIRE(state);
+        ErrorCapture errors;OutputCapture064 output;
+        state->on_enter(context);
+        CHECK(errors.str().find("Could not load project from file")!=std::string::npos);
+        CHECK(output.str().find("Starting Realm instantiated.")==std::string::npos);
+        CHECK(renderer.attempts==0);CHECK(Salix::g_project_root_path==global);
+        CHECK(selection.consume_runtime_export_filename().empty());
+        CHECK(cri064_read_bytes(ordinary)==before);
+        CHECK(cri064_read_bytes(directory.descriptor())==descriptor_before);
+        state->on_exit();
     }
 }

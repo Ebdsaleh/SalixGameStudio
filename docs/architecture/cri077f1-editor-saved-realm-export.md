@@ -36,3 +36,13 @@ and full application export on ERIDU remain unverified. Expected
 Engine 8598, Editor 1238, Game 20. No timer changes or coverage claims.
 Next: explicit runtime artifact selection and launch integration,
 without repurposing the authored starting Realm.
+
+## Native acceptance — CRI077f1
+
+ERIDU capture 11822 lines, SHA-256 cf824a7a3df8b091526f12c9b3e6784b6e738445f39918c2d5d588b3000f8d71.
+Exact HEAD ec9326e7 at line 19; all four builds successful (44,69,90,106).
+Focused Editor 135/1112, 1103 filtered (3063–3065). Full Engine
+8598/29247, Editor 1238/9053, Game 20/549, total 9856/38849, all passed
+zero failed/skipped. +4/+56. MSB8028 remains. Accepted with full
+revision/build/focused/full execution transcript; no manual menu or
+fresh coverage claim.

@@ -920,3 +920,51 @@ TEST_SUITE("CRI077p2a_Launch") {
         CHECK(engine.switch_state_calls==0);
     }
 }
+
+
+TEST_SUITE("CRI077f2_Launch") {
+    TEST_CASE("Explicit runtime export selection requests Game without changing root or descriptor") {
+        Batch7247ProjectRootGuard guard;
+        Batch7247ImGuiFrame frame;MockEngineInterface engine;Batch7247LaunchGui gui;
+        Salix::ProjectManager projects;Cri077p2OpenProject project;
+        auto descriptor=project.descriptor("Ghost.salixproj");
+        {std::ofstream out(descriptor,std::ios::app);out<<"rendering_settings: {version: 1, intent: Planar2D, logical_width: 640, logical_height: 480, pixels_per_unit: 80, presentation: Fit}\n";}
+        std::filesystem::create_directories(project.root/"Assets/Realms");
+        {std::ofstream out(project.root/"Assets/Realms/Ghost runtime.json");out<<R"({"value0":{"name":"Ghost","path":"Undefined","entities":[]}})";}
+        const auto root=Salix::g_project_root_path;
+        Salix::LaunchState state;state.on_enter(batch7247_launch_context(engine,&gui,&projects));
+        state.set_runtime_export_filename_for_testing("Ghost runtime.json");
+        Salix::FileDialogResult result{};result.is_ok=true;result.file_path_name=descriptor;
+        gui.queue_result("ChooseExistingProjectToRun",result);
+        frame.run([&]{state.update(0);});
+        CHECK(engine.switch_state_calls==1);CHECK(engine.current_state==Salix::AppStateType::Game);
+        CHECK(projects.get_active_project()==nullptr);
+        CHECK(std::filesystem::path(projects.get_project_to_load()).lexically_normal()==std::filesystem::path(descriptor).lexically_normal());
+        CHECK(Salix::g_project_root_path==root);
+        CHECK(projects.consume_runtime_export_filename()=="Ghost runtime.json");
+        CHECK(projects.consume_runtime_export_filename().empty());
+        CHECK(std::filesystem::is_regular_file(project.root/"start.yaml"));
+    }
+    TEST_CASE("Invalid explicit export does not transition and normal selection clears override") {
+        Batch7247ImGuiFrame frame;MockEngineInterface engine;Batch7247LaunchGui gui;
+        Salix::ProjectManager projects;Cri077p2OpenProject project;
+        auto descriptor=project.descriptor("Ghost.salixproj");
+        {std::ofstream out(descriptor,std::ios::app);out<<"rendering_settings: {version: 1, intent: Planar2D, logical_width: 640, logical_height: 480, pixels_per_unit: 80, presentation: Fit}\n";}
+        std::filesystem::create_directories(project.root/"Assets/Realms");
+        {std::ofstream out(project.root/"Assets/Realms/Good.json");out<<R"({"value0":{"name":"Ghost","path":"Undefined","entities":[]}})";}
+        std::string error;
+        REQUIRE(projects.select_runtime_export(descriptor,"Good.json",error));
+        Salix::LaunchState state;state.on_enter(batch7247_launch_context(engine,&gui,&projects));
+        Salix::FileDialogResult result{};result.is_ok=true;result.file_path_name=descriptor;
+        for(const auto* filename:{"Missing.json","../start.yaml","NUL.json"}) {
+            state.set_runtime_export_filename_for_testing(filename);
+            gui.queue_result("ChooseExistingProjectToRun",result);
+            frame.run([&]{state.update(0);});
+            CHECK(engine.switch_state_calls==0);
+        }
+        gui.queue_result("ChooseExistingProjectToRun",result);
+        frame.run([&]{state.update(0);});
+        CHECK(engine.switch_state_calls==1);
+        CHECK(projects.consume_runtime_export_filename().empty());
+    }
+}

@@ -17,7 +17,8 @@
 #include <fstream>     
 #include <iostream>
 #include <string>
-#include <iomanip>     
+#include <iomanip>
+#include <stdexcept>     
 // For std::setw if you want formatted JSON output
 // Cereal headers required for ProjectConfig and RealmData manifest
 #include <cereal/cereal.hpp>
@@ -40,6 +41,7 @@ namespace Salix {
         std::unique_ptr<Project> active_project;
         InitContext context;
         std::string project_to_load;
+        std::string runtime_export_filename;
         std::string loaded_project_directory;
     };
 
@@ -61,6 +63,7 @@ namespace Salix {
 
     void ProjectManager::set_project_to_load(const std::string full_project_file_path) {
         pimpl->project_to_load = full_project_file_path;
+        pimpl->runtime_export_filename.clear();
     }
 
     const std::string ProjectManager::get_loaded_project_directory() const {
@@ -418,29 +421,65 @@ namespace Salix {
         return activate_loaded_config(loaded_config);
     }
 
-    Project* ProjectManager::load_runtime_project_from_file(const std::string& project_file_path) {
+    namespace {
+    bool prepare_runtime_config(const std::string& project_file_path,
+        const std::string& export_filename, ProjectConfig& config, std::string& error) {
         namespace fs=std::filesystem;
         namespace rj=CEREAL_RAPIDJSON_NAMESPACE;
-        ProjectConfig config;
-        std::string error;
         if (!read_project_descriptor(project_file_path,config,error)) {
-            std::cerr << "ProjectManager Error: Failed to deserialize project config from '"
-                      << project_file_path << "': " << error << '\n';
-            return nullptr;
+            error="Failed to deserialize project config from '"+project_file_path+"': "+error;
+            return false;
         }
 
-        const auto& data=config.project_data;
+        auto& data=config.project_data;
+        if (!export_filename.empty()) {
+            try {
+                if (!fs::path(project_file_path).is_absolute() ||
+                    config.rendering_settings.intent!=ProjectRenderingIntent::Planar2D)
+                    throw std::runtime_error("runtime export requires an absolute descriptor and explicit Planar2D");
+                // Match the create-only Editor filename subset, not a path or ADS.
+                const auto alnum=[](unsigned char ch) {
+                    return (ch>='A' && ch<='Z') || (ch>='a' && ch<='z') || (ch>='0' && ch<='9');
+                };
+                if (!alnum(export_filename.front()) || export_filename.back()=='.' ||
+                    export_filename.back()==' ')
+                    throw std::runtime_error("invalid runtime export filename");
+                for (unsigned char ch:export_filename)
+                    if (!alnum(ch) && ch!='_' && ch!='-' && ch!='.' && ch!=' ')
+                        throw std::runtime_error("invalid runtime export filename");
+                auto stem=export_filename.substr(0,export_filename.find('.'));
+                while (!stem.empty() && stem.back()==' ') stem.pop_back();
+                for (auto& ch:stem) if (ch>='a' && ch<='z') ch-='a'-'A';
+                if (stem=="CON" || stem=="PRN" || stem=="AUX" || stem=="NUL" ||
+                    (stem.size()==4 && (stem.substr(0,3)=="COM" || stem.substr(0,3)=="LPT") &&
+                     stem[3]>='0' && stem[3]<='9'))
+                    throw std::runtime_error("invalid runtime export filename");
+                const auto root=fs::canonical(fs::path(data.project_path));
+                const auto relative=fs::path("Assets")/"Realms"/export_filename;
+                const auto expected=root/relative;
+                // Reject aliases/reparse redirects outside the exact expected
+                // canonical path. Cooperative filesystem, not hostile race defense.
+                if (fs::canonical(expected)!=expected || !fs::is_regular_file(expected))
+                    throw std::runtime_error("runtime export must be a regular file in project Assets/Realms");
+                // This configuration exists only for this runtime session. Do
+                // not repurpose the authored Realm identity or save a descriptor.
+                data.realms={RealmInfo{"Runtime Export",relative.generic_string()}};
+                data.starting_realm="Runtime Export";
+            } catch (const std::exception& ex) {
+                error=ex.what();return false;
+            }
+        }
         // Project still derives a DLL basename from its name. Do not
         // widen that legacy policy to descriptor-selected native paths.
         if (data.project_name=="." || data.project_name==".." ||
             data.project_name.find_first_of("/\\:<>|\"?*")!=std::string::npos) {
-            std::cerr << "ProjectManager Error: Invalid runtime project name for legacy DLL basename.\n";
-            return nullptr;
+            error="Invalid runtime project name for legacy DLL basename.";
+            return false;
         }
         for (unsigned char ch:data.project_name) {
             if (ch<32 || ch==127) {
-                std::cerr << "ProjectManager Error: Invalid control character in runtime project name.\n";
-                return nullptr;
+                error="Invalid control character in runtime project name.";
+            return false;
             }
         }
 
@@ -458,30 +497,68 @@ namespace Salix {
         // on_load remain in GameState; this is not a native trust boundary.
         std::error_code ec;
         if (starting_file.empty() || !fs::is_regular_file(starting_file,ec)) {
-            std::cerr << "ProjectManager Error: Could not load starting realm: missing regular file.\n";
-            return nullptr;
+            error="Could not load starting realm: missing regular file.";
+            return false;
         }
         std::ifstream realm(starting_file,std::ios::binary);
         if (!realm.is_open()) {
-            std::cerr << "ProjectManager Error: Could not load starting realm: cannot open file.\n";
-            return nullptr;
+            error="Could not load starting realm: cannot open file.";
+            return false;
         }
         rj::IStreamWrapper stream(realm);
         rj::Document doc;
         doc.ParseStream<rj::kParseFullPrecisionFlag|rj::kParseValidateEncodingFlag>(stream);
         if (realm.bad() || doc.HasParseError() || !doc.IsObject() ||
             !doc.HasMember("value0") || !doc["value0"].IsObject()) {
-            std::cerr << "ProjectManager Error: Could not load starting realm: expected Cereal JSON runtime Realm; authored YAML conversion is not supported.\n";
-            return nullptr;
+            error="Could not load starting realm: expected Cereal JSON runtime Realm; authored YAML conversion is not supported.";
+            return false;
         }
         const auto& body=doc["value0"];
         if (!body.HasMember("name") || !body["name"].IsString() ||
             !body.HasMember("path") || !body["path"].IsString() ||
             !body.HasMember("entities") || !body["entities"].IsArray()) {
-            std::cerr << "ProjectManager Error: Could not load starting realm: invalid runtime Realm document shape.\n";
-            return nullptr;
+            error="Could not load starting realm: invalid runtime Realm document shape.";
+            return false;
         }
         realm.close();
+        error.clear();
+        return true;
+    }
+    } // namespace
+
+    bool ProjectManager::select_runtime_export(const std::string& absolute_descriptor,
+        const std::string& filename, std::string& error) {
+        if (filename.empty()) {error="runtime export filename required";return false;}
+        ProjectConfig config;
+        if (!prepare_runtime_config(absolute_descriptor,filename,config,error)) return false;
+        auto descriptor=(std::filesystem::path(config.project_data.project_path)/
+            config.project_data.project_file_name).generic_string();
+        auto directory=config.project_data.project_path;
+        auto pending=filename;
+        pimpl->project_to_load.swap(descriptor);
+        pimpl->loaded_project_directory.swap(directory);
+        pimpl->runtime_export_filename.swap(pending);
+        return true;
+    }
+
+    std::string ProjectManager::consume_runtime_export_filename() {
+        std::string filename;
+        filename.swap(pimpl->runtime_export_filename);
+        return filename;
+    }
+
+    Project* ProjectManager::load_runtime_project_from_file(const std::string& project_file_path) {
+        return load_runtime_project_from_file(project_file_path,{});
+    }
+
+    Project* ProjectManager::load_runtime_project_from_file(const std::string& project_file_path,
+        const std::string& export_filename) {
+        ProjectConfig config;
+        std::string error;
+        if (!prepare_runtime_config(project_file_path,export_filename,config,error)) {
+            std::cerr<<"ProjectManager Error: "<<error<<'\n';
+            return nullptr;
+        }
         return activate_loaded_config(config);
     }
 

@@ -9,6 +9,8 @@
 #include <Salix/management/ProjectManager.h>
 #include <Salix/management/ProjectDescriptor.h>
 #include <filesystem>
+#include <array>
+#include <algorithm>
 #include <Salix/window/IWindow.h>
 #include <Salix/gui/ITheme.h>
 #include <Salix/gui/IThemeManager.h>
@@ -33,6 +35,8 @@ namespace Salix {
         bool should_quit_engine = false;
         bool should_close_dialog = false;
         bool is_first_frame = true;
+        std::array<char,256> runtime_export_filename{};
+        std::string runtime_export_error;
 
 
         // dialog box references
@@ -59,6 +63,8 @@ namespace Salix {
     void LaunchState::on_enter(const InitContext& new_context) {
         std::cout << "Entering LaunchState..." << std::endl;
         pimpl->context = new_context;
+        pimpl->runtime_export_filename.fill('\0');
+        pimpl->runtime_export_error.clear();
         pimpl->context.engine->set_mode(EngineMode::Launch);
         // Reset flags on entry to ensure a clean state
         pimpl->reset_transition_flags();
@@ -143,7 +149,7 @@ namespace Salix {
         // --- NEW: Center the launcher window on the screen ---
         const ImGuiViewport* viewport = ImGui::GetMainViewport();
         // Define a fixed size for your launcher window
-        ImVec2 window_size(450, 220); 
+        ImVec2 window_size(450, 310); 
         // Calculate the position to center it
         ImVec2 window_pos = viewport->GetCenter();
         window_pos.x -= window_size.x * 0.5f;
@@ -161,6 +167,10 @@ namespace Salix {
         if (ImGui::Button("Open Project", ImVec2(-1, 0))) {
             context.gui->show_dialog_by_key(open_project_key);
         }
+        ImGui::TextUnformatted("Optional: exported runtime filename (Assets/Realms)");
+        ImGui::InputText("##RuntimeExportFilename",runtime_export_filename.data(),runtime_export_filename.size());
+        ImGui::TextUnformatted("Leave empty to run the descriptor's starting Realm.");
+        if (!runtime_export_error.empty()) ImGui::TextWrapped("%s",runtime_export_error.c_str());
         if (ImGui::Button("Run Project", ImVec2(-1, 0))) {
             context.gui->show_dialog_by_key(run_project_key);
         }
@@ -277,11 +287,26 @@ namespace Salix {
                     return;
                 }
                 const auto descriptor = selected.lexically_normal();
-                context.project_manager->set_project_to_load(descriptor.generic_string());
-                context.project_manager->set_loaded_project_directory(descriptor.parent_path().generic_string());
+                const std::string filename(runtime_export_filename.data());
+                runtime_export_filename.fill('\0');
+                runtime_export_error.clear();
+                if (!filename.empty()) {
+                    // Preflight the explicit export before requesting transition.
+                    // GameState revalidates at consumption; never fall back.
+                    if (!context.project_manager->select_runtime_export(
+                            descriptor.generic_string(),filename,runtime_export_error)) {
+                        std::cerr<<"[LaunchState] Runtime export rejected: "<<runtime_export_error<<'\n';
+                        return;
+                    }
+                } else {
+                    context.project_manager->set_project_to_load(descriptor.generic_string());
+                    context.project_manager->set_loaded_project_directory(descriptor.parent_path().generic_string());
+                }
                 this->should_switch_to_game = true;
                 std::cout << "Action: Run Project selected (via callback)." << std::endl; // Add a debug message
             } else {
+                runtime_export_filename.fill('\0');
+                runtime_export_error.clear();
                 std::cout << "Action: Run Project dialog canceled (via callback)." << std::endl;
             }
         });
@@ -289,6 +314,14 @@ namespace Salix {
     }
     
    
+#ifdef SALIX_TESTS_ENABLED
+    void LaunchState::set_runtime_export_filename_for_testing(const std::string& filename) {
+        pimpl->runtime_export_filename.fill('\0');
+        const auto count=(std::min)(filename.size(),pimpl->runtime_export_filename.size()-1);
+        std::copy_n(filename.data(),count,pimpl->runtime_export_filename.data());
+    }
+#endif
+
     void LaunchState::Pimpl::setup_ui() {
         
         create_dialog_boxes();

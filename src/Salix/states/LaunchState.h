@@ -18,6 +18,9 @@ namespace Salix {
             void update(float delta_time) override;
             void render(class IRenderer* renderer) override;
         
+        #ifdef SALIX_TESTS_ENABLED
+            void set_runtime_export_filename_for_testing(const std::string& filename);
+        #endif
         private:
         // Non-owning pointers to the systems we need to talk to.
         struct Pimpl;

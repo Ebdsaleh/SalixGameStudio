@@ -70,6 +70,10 @@ namespace Salix {
             // A new enter replaces the old session, even if the new request fails.
             release_session();
             context = new_context;
+            // One-shot override, including unsuccessful entry. A later normal
+            // Run Project must never reuse a previous export selection.
+            const auto export_filename=context.project_manager
+                ? context.project_manager->consume_runtime_export_filename() : std::string{};
             reported_planar_failure=false;
 
             // --- VALIDATE CONTEXT FIRST ---
@@ -106,7 +110,7 @@ namespace Salix {
 
             std::cout << "[GameState] Loading project from " << project_file_path << std::endl;
 
-            Project* current_project = pending_manager->load_runtime_project_from_file(project_file_path.string());
+            Project* current_project = pending_manager->load_runtime_project_from_file(project_file_path.string(),export_filename);
 
             if (!current_project) {
                 std::cerr << "[GameState] FATAL: Could not load project from file.\n";
