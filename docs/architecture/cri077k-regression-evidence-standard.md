@@ -128,3 +128,18 @@ members and valid CRC, matching combined and separate doctest reports.
 Engine 8612/29515, Editor 1247/9374, Game 24/737; all process exits 0,
 zero failed/skipped; total 9883/39626. Native failure path remains
 unobserved. No fresh coverage or intermittent incident closure.
+
+## CRI077h3b1a — avoid stale executables after a failed build
+
+Use explicit `call build_debug.bat regression` in VS Developer CMD before
+focused or full regression after a source change. This mode invalidates
+only the three generated Debug test EXEs before configuration, checks they
+are absent, then invokes CMake for all four consumers together. No test
+execution is implicit. Stop on any build error; partial fresh outputs may
+remain but old test EXEs are absent if invalidation completed. This is not
+a binary provenance manifest or protection against other build entry points,
+concurrent builds, locked files or manually copied binaries. Existing single
+target and no-argument modes are unchanged. For changed shared layouts or
+an interrupted/failed build, explicitly clean Debug targets first. Always
+check focused test count (zero executed is not acceptance), then run
+run_regression.bat as before. No change to the regression logging contract.

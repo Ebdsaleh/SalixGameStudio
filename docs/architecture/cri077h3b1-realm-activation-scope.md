@@ -40,3 +40,28 @@ association. Existing full session teardown/listener lifetime issues
 and audit findings remain separate. Weak token usage assumes callbacks
 only observe expiration, do not retain strong ownership; single-threaded
 Editor frame contract. No current coverage claim.
+
+## Native RED and h3b1a correction
+
+At 29b19088, application, Engine tests and Game tests built; Editor tests
+failed C2872 (unqualified FileDialogResult at ScryingMirrorPanel.test.cpp:773)
+with follow-on C2664. The prior Editor EXE remained on disk: SHA256
+4ddf03cdc853ab599b6c7f9a49525e63af93c7e84af4f02c5f76ee06cff0908c,
+identical to both green h3a reports at b31911b4. Focused h3b1 executed
+zero cases, 1255 skipped. Broader run crashed in EditorContext.test.cpp:9;
+full run crashed in ArchetypeFactory.test.cpp:54 (9 passed, 1 crashed,
+1245 skipped, 40 assertions passed). RTC #2 stack around c corrupted.
+New EditorContext layout with old EXE is the strong explanation; a
+successful clean native rebuild is necessary to rule out residual defects.
+Engine 8612/29524 and Game 24/737 passed; archive CRC good, seven reports,
+process results 0/1/0. Not a valid h3b1 test result.
+
+Correct the test to use Salix::FileDialogResult; no assertion or production
+lifecycle changes. New explicit build_debug.bat regression mode removes
+only the three generated Debug test EXEs before configure, then builds all
+four consumers in one CMake invocation and verifies expected outputs.
+Existing targeted/all build mode unchanged. On failure stop; partial fresh
+outputs may exist, but old test EXEs were removed if invalidation completed.
+For this ABI-changing recovery, first clean configured Debug targets with
+cmake --build build --config Debug --target clean; then use regression mode.
+No native execution by assistant, no coverage change, six h3b1 cases retained.

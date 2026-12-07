@@ -770,7 +770,7 @@ TEST_SUITE("CRI077h3b1_RealmScope") {
         m.f.panel.reset_realm_interaction();
         CHECK_FALSE(m.f.panel.get_selected_entity_id_for_testing().is_valid());
         CHECK_FALSE(m.f.panel.get_selected_element_id_for_testing().is_valid());
-        FileDialogResult result{};result.is_ok=true;result.file_path_name=m.temp.write("fixture");
+        Salix::FileDialogResult result{};result.is_ok=true;result.file_path_name=m.temp.write("fixture");
         stale(result);
         CHECK(m.f.c.ctx.deferred_commands.empty());
         m.f.c.ctx.begin_realm_edit_scope(); // A -> B -> A
