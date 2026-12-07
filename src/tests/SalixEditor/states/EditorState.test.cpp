@@ -1444,3 +1444,144 @@ TEST_SUITE("CRI077h3b1_RealmScope") {
         CHECK(manager->get_archetype(id(11))->name=="Startup");
     }
 }
+
+#include <Editor/management/EditorRealmWorkspace.h>
+#include <Editor/panels/WorldTreePanel.h>
+TEST_SUITE("CRI077h3b2_RealmBinding") {
+    using namespace EditorCri;
+    TEST_CASE("Frame boundary switches authored managers and live preview while retaining unsaved edits") {
+        FrameFixture f;f.frame();f.frame();
+        auto& state=f.startup.f.state;auto* ctx=f.context();
+        const auto* workspace=state.realm_workspace_for_testing();REQUIRE(workspace);
+        auto* first=workspace->active_document();REQUIRE(first);
+        auto* original=ctx->editor_realm_manager.get();
+        const auto* snapshot=original->get_snapshot();REQUIRE(snapshot);
+        const auto source=std::filesystem::absolute("Assets/Realms/start.yaml");
+        const auto other=std::filesystem::absolute("Assets/Realms/Other.yaml");
+        const auto descriptor=read_text("fixture.salixproj");
+        const auto original_bytes=read_text(source.string());
+        {std::ofstream out(other,std::ios::binary);out<<cri077f1_source;out.close();REQUIRE(out.good());}
+        auto* mirror=dynamic_cast<ScryingMirrorPanel*>(state.get_panel_for_testing("Scrying Mirror Panel"));
+        REQUIRE(mirror);
+        ctx->selected_entity_id=id(11);
+        ctx->selected_entity=ctx->preview_realm->get_entity_by_id(id(11));
+        REQUIRE(ctx->selected_entity);
+        EntitySelectedEvent e(id(11),ctx->selected_entity);mirror->on_event(e);
+        auto token=ctx->realm_edit_token();
+        ctx->add_deferred_command([ctx]{ctx->editor_realm_manager->get_archetype(id(11))->name="Unsaved A";});
+        state.request_realm_open_for_testing(other.string());
+        CHECK(ctx->editor_realm_manager.get()==original);
+        f.frame();
+        INFO(state.realm_open_status_for_testing());
+        REQUIRE(state.realm_open_status_for_testing().find("Opened Realm:")==0);
+        CHECK(token.expired());CHECK(workspace->size()==2);
+        CHECK(first->is_dirty());CHECK(first->manager().get_snapshot()==snapshot);
+        CHECK(first->manager().get_archetype(id(11))->name=="Unsaved A");
+        auto* second=workspace->active_document();REQUIRE(second);
+        auto* second_manager=ctx->editor_realm_manager.get();
+        CHECK(second_manager!=original);CHECK(&second->manager()==second_manager);
+        CHECK_FALSE(second->is_dirty());
+        REQUIRE(ctx->preview_realm->get_entity_by_id(id(12)));
+        CHECK(ctx->preview_realm->get_entity_by_id(id(12))->get_name()=="Ghost");
+        CHECK(ctx->active_realm==ctx->preview_realm.get());
+        REQUIRE(ctx->main_camera);
+        auto* live_camera_owner=ctx->preview_realm->get_entity_by_id(id(11));
+        REQUIRE(live_camera_owner);
+        CHECK(ctx->main_camera==live_camera_owner->get_element<Camera>());
+        CHECK(f.startup.renderer.camera==ctx->editor_camera);
+        CHECK_FALSE(ctx->selected_entity_id.is_valid());CHECK(ctx->selected_entity==nullptr);
+        CHECK_FALSE(mirror->get_selected_entity_id_for_testing().is_valid());
+        state.request_runtime_export_for_testing("Active.json");f.frame();
+        INFO(state.runtime_export_status_for_testing());
+        REQUIRE(state.runtime_export_status_for_testing().find("Published:")==0);
+        auto runtime=Realm::load_from_file("Assets/Realms/Active.json",InitContext{});
+        REQUIRE(runtime);REQUIRE(runtime->get_entity_by_id(id(12)));
+        auto* tree=dynamic_cast<WorldTreePanel*>(state.get_panel_for_testing("World Tree Panel"));
+        REQUIRE(tree);
+        tree->rename_entity_for_testing(id(12),"Unsaved B");
+        CHECK(second->is_dirty());
+        state.request_realm_activate_for_testing(first->id());f.frame();
+        INFO(state.realm_open_status_for_testing());
+        REQUIRE(state.realm_open_status_for_testing().find("Opened Realm:")==0);
+        CHECK(ctx->editor_realm_manager.get()==original);CHECK(original->get_snapshot()==snapshot);
+        REQUIRE(ctx->preview_realm->get_entity_by_id(id(11)));
+        CHECK(ctx->preview_realm->get_entity_by_id(id(11))->get_name()=="Unsaved A");
+        CHECK(ctx->main_camera==nullptr);CHECK(second->is_dirty());
+        state.request_realm_open_for_testing(other.string());f.frame();
+        REQUIRE(state.realm_open_status_for_testing().find("Opened Realm:")==0);
+        CHECK(ctx->editor_realm_manager.get()==second_manager);
+        REQUIRE(ctx->preview_realm->get_entity_by_id(id(12)));
+        CHECK(ctx->preview_realm->get_entity_by_id(id(12))->get_name()=="Unsaved B");
+        CHECK(first->is_dirty());CHECK(second->is_dirty());
+        CHECK(read_text("fixture.salixproj")==descriptor);CHECK(read_text(source.string())==original_bytes);
+        CHECK(read_text(other.string())==cri077f1_source);
+        CHECK(ctx->project_config.project_data.starting_realm=="Start");
+    }
+
+    TEST_CASE("Malformed and unsupported open preserve the original activation and preview") {
+        FrameFixture f;f.frame();f.frame();
+        auto& state=f.startup.f.state;auto* ctx=f.context();
+        const auto* workspace=state.realm_workspace_for_testing();REQUIRE(workspace);
+        auto* manager=ctx->editor_realm_manager.get();auto* preview=ctx->preview_realm.get();
+        auto token=ctx->realm_edit_token();
+        manager->get_archetype(id(11))->name="Retain edits";
+        const auto bad=std::filesystem::absolute("Assets/Realms/Bad.yaml");
+        const auto custom=std::filesystem::absolute("Assets/Realms/Custom.yaml");
+        {std::ofstream out(bad);out<<"Entities: [";}
+        {std::ofstream out(custom);out<<"Entities: [{id: 11, name: Custom, elements: {CustomElement: {id: 21}}}]";}
+        for (const auto& path : {bad,custom}) {
+            state.request_realm_open_for_testing(path.string());f.frame();
+            INFO(state.realm_open_status_for_testing());
+            CHECK(state.realm_open_status_for_testing().find("Open rejected:")==0);
+            CHECK(workspace->size()==1);CHECK(ctx->editor_realm_manager.get()==manager);
+            CHECK(ctx->preview_realm.get()==preview);CHECK_FALSE(token.expired());
+            CHECK(manager->get_archetype(id(11))->name=="Retain edits");
+            CHECK(workspace->active_document()->is_dirty());
+        }
+    }
+
+    TEST_CASE("Pending next-frame edit rejects switch without dropping commands; retry retains edit") {
+        FrameFixture f;f.frame();f.frame();
+        auto& state=f.startup.f.state;auto* ctx=f.context();
+        const auto* workspace=state.realm_workspace_for_testing();REQUIRE(workspace);
+        const auto other=std::filesystem::absolute("Assets/Realms/Empty.yaml");
+        {std::ofstream out(other);out<<"Settings: {name: Empty}\nEntities: []\n";}
+        auto* first=workspace->active_document();
+        ctx->add_deferred_command([ctx]{
+            ctx->add_deferred_command([ctx]{ctx->editor_realm_manager->get_archetype(id(11))->name="Next frame";});
+        });
+        state.request_realm_open_for_testing(other.string());f.frame();
+        CHECK(state.realm_open_status_for_testing().find("pending edits")!=std::string::npos);
+        CHECK(workspace->size()==1);CHECK(ctx->deferred_commands.size()==1);
+        f.frame();
+        CHECK(ctx->editor_realm_manager->get_archetype(id(11))->name=="Next frame");
+        state.request_realm_open_for_testing(other.string());f.frame();
+        INFO(state.realm_open_status_for_testing());
+        REQUIRE(state.realm_open_status_for_testing().find("Opened Realm:")==0);
+        CHECK(workspace->size()==2);CHECK(first->is_dirty());
+        CHECK(ctx->editor_realm_manager->get_realm_size()==0);
+        CHECK(ctx->preview_realm->get_entities().empty());
+        CHECK_FALSE(workspace->active_document()->is_dirty());
+        auto token=ctx->realm_edit_token();
+        state.request_realm_open_for_testing(other.string());f.frame();
+        CHECK(state.realm_open_status_for_testing()=="Realm already active.");
+        CHECK_FALSE(token.expired());CHECK(workspace->size()==2);
+        const auto empty_id=workspace->active_document()->id();
+        std::filesystem::remove(other);
+        state.request_realm_activate_for_testing(first->id());f.frame();
+        REQUIRE(state.realm_open_status_for_testing().find("Opened Realm:")==0);
+        REQUIRE(ctx->preview_realm->get_entity_by_id(id(11)));
+        CHECK(ctx->preview_realm->get_entity_by_id(id(11))->get_name()=="Next frame");
+        state.request_realm_activate_for_testing(empty_id);f.frame();
+        REQUIRE(state.realm_open_status_for_testing().find("Opened Realm:")==0);
+        CHECK(ctx->preview_realm->get_entities().empty());
+        CHECK_FALSE(workspace->active_document()->source_matches_disk());
+        CHECK_FALSE(workspace->active_document()->is_dirty());
+        state.request_runtime_export_for_testing("Missing source.json");f.frame();
+        CHECK(state.runtime_export_status_for_testing().find("saved source changed")!=std::string::npos);
+        CHECK_FALSE(std::filesystem::exists("Assets/Realms/Missing source.json"));
+        state.request_realm_activate_for_testing(9999);f.frame();
+        CHECK(state.realm_open_status_for_testing().find("unknown Realm document ID")!=std::string::npos);
+        CHECK(workspace->active_document()->id()==empty_id);
+    }
+}

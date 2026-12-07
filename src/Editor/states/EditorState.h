@@ -9,11 +9,13 @@
 #include <Salix/events/IEventListener.h>
 
 #include <memory>
+#include <cstdint>
 #include <string>
 
 namespace Salix {
     struct EditorContext;
     class IPanel;
+    class EditorRealmWorkspace;
 
     class EDITOR_API EditorState : public IAppState, public IEventListener{
     public:
@@ -28,6 +30,10 @@ namespace Salix {
         void on_event(IEvent& event) override;
 #ifdef SALIX_TESTS_ENABLED
         EditorContext* get_context_for_testing() const;
+        void request_realm_open_for_testing(const std::string& absolute_source);
+        void request_realm_activate_for_testing(std::uint64_t document_id);
+        std::string realm_open_status_for_testing() const;
+        const EditorRealmWorkspace* realm_workspace_for_testing() const;
         void show_panel_for_testing(const std::string& name);
         void draw_main_menu_for_testing();
         IPanel* get_panel_for_testing(const std::string& name) const;

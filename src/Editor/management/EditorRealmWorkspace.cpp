@@ -1,5 +1,6 @@
 #include <Editor/management/EditorRealmWorkspace.h>
 #include <Editor/management/RealmLoader.h>
+#include <Editor/EditorContext.h>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -108,6 +109,10 @@ namespace Salix {
         fs::path source;
         std::string bytes, name, baseline;
         std::unique_ptr<EditorRealmManager> manager;
+        EditorRealmManager* bound_manager = nullptr;
+        EditorRealmManager* current_manager() const noexcept {
+            return bound_manager ? bound_manager : manager.get();
+        }
     };
     EditorRealmDocument::EditorRealmDocument() : pimpl(std::make_unique<Pimpl>()) {}
     EditorRealmDocument::~EditorRealmDocument() = default;
@@ -116,23 +121,29 @@ namespace Salix {
     const std::string& EditorRealmDocument::source_bytes() const { return pimpl->bytes; }
     const std::string& EditorRealmDocument::name() const { return pimpl->name; }
     void EditorRealmDocument::set_name(const std::string& name) { pimpl->name = name; }
-    const EditorRealmManager& EditorRealmDocument::manager() const { return *pimpl->manager; }
+    const EditorRealmManager& EditorRealmDocument::manager() const { return *pimpl->current_manager(); }
     EntityArchetype* EditorRealmDocument::edit_entity(SimpleGuid id) {
-        return pimpl->manager->get_archetype(id);
+        return pimpl->current_manager()->get_archetype(id);
     }
     bool EditorRealmDocument::is_dirty() const {
         try {
-            return authored_baseline(pimpl->name, pimpl->manager->get_realm()) != pimpl->baseline;
+            return authored_baseline(pimpl->name, manager().get_realm()) != pimpl->baseline;
         } catch (const std::exception&) {
             // Invalid/unrepresentable edits are never silently clean.
             return true;
         }
     }
 
+    bool EditorRealmDocument::source_matches_disk() const {
+        try { return fs::is_regular_file(pimpl->source) && read_bytes(pimpl->source) == pimpl->bytes; }
+        catch (const std::exception&) { return false; }
+    }
+
     struct EditorRealmWorkspace::Pimpl {
         fs::path root;
         std::vector<std::unique_ptr<EditorRealmDocument>> documents;
         EditorRealmDocument* active = nullptr;
+        EditorContext* bound_context = nullptr;
     };
     EditorRealmWorkspace::EditorRealmWorkspace(const fs::path& absolute_project_root)
         : pimpl(std::make_unique<Pimpl>()) {
@@ -148,6 +159,7 @@ namespace Salix {
     const EditorRealmDocument* EditorRealmWorkspace::active_document() const { return pimpl->active; }
 
     bool EditorRealmWorkspace::activate(std::uint64_t document_id) {
+        if (pimpl->bound_context) return false;
         for (const auto& document : pimpl->documents) {
             if (document->id() == document_id) {
                 pimpl->active = document.get();
@@ -157,8 +169,84 @@ namespace Salix {
         return false;
     }
 
-    bool EditorRealmWorkspace::open(const fs::path& absolute_source, std::string& error) {
+    bool EditorRealmWorkspace::bind_active(EditorContext& context, std::string& error) {
         try {
+            if (pimpl->bound_context || !pimpl->active || !context.editor_realm_manager)
+                throw std::runtime_error("cannot adopt startup manager");
+            auto& document = *pimpl->active->pimpl;
+            if (authored_baseline(document.name, context.editor_realm_manager->get_realm()) != document.baseline)
+                throw std::runtime_error("startup recovery model differs from strict authored source");
+            document.manager.reset();
+            document.bound_manager = context.editor_realm_manager.get();
+            document.bound_manager->bind_document_context(&context);
+            pimpl->bound_context = &context;
+            error.clear();
+            return true;
+        } catch (const std::exception& e) {
+            error = e.what();
+            return false;
+        }
+    }
+
+    void EditorRealmWorkspace::select(EditorRealmDocument& document, EditorContext* context,
+                                       const PrepareActivation& prepare) {
+        if (&document == pimpl->active) return;
+        if (context) {
+            auto& old = *pimpl->active->pimpl;
+            auto& next = *document.pimpl;
+            if (!next.manager || old.bound_manager != context->editor_realm_manager.get())
+                throw std::runtime_error("inconsistent active manager ownership");
+            prepare(document); // may throw; no ownership has moved
+            old.bound_manager->bind_document_context(nullptr);
+            old.manager = std::move(context->editor_realm_manager);
+            old.bound_manager = nullptr;
+            context->editor_realm_manager = std::move(next.manager);
+            next.bound_manager = context->editor_realm_manager.get();
+            next.bound_manager->bind_document_context(context);
+        }
+        pimpl->active = &document;
+    }
+
+    bool EditorRealmWorkspace::open(const fs::path& absolute_source, std::string& error) {
+        return open_impl(absolute_source, nullptr, {}, error);
+    }
+
+    bool EditorRealmWorkspace::open_bound(const fs::path& source, EditorContext& context,
+                                         const PrepareActivation& prepare, std::string& error) {
+        if (!prepare || pimpl->bound_context != &context || !pimpl->active ||
+            !context.editor_realm_manager ||
+            pimpl->active->pimpl->bound_manager != context.editor_realm_manager.get()) {
+            error = "no matching bound authoring context";
+            return false;
+        }
+        return open_impl(source, &context, prepare, error);
+    }
+
+    bool EditorRealmWorkspace::activate_bound(std::uint64_t id, EditorContext& context,
+                                             const PrepareActivation& prepare, std::string& error) {
+        try {
+            if (!prepare || pimpl->bound_context != &context || !pimpl->active ||
+                !context.editor_realm_manager ||
+                pimpl->active->pimpl->bound_manager != context.editor_realm_manager.get())
+                throw std::runtime_error("no matching bound authoring context");
+            for (const auto& document : pimpl->documents) {
+                if (document->id() != id) continue;
+                select(*document, &context, prepare);
+                error.clear();
+                return true;
+            }
+            throw std::runtime_error("unknown Realm document ID");
+        } catch (const std::exception& e) {
+            error = e.what();
+            return false;
+        }
+    }
+
+    bool EditorRealmWorkspace::open_impl(const fs::path& absolute_source, EditorContext* context,
+                                         const PrepareActivation& prepare, std::string& error) {
+        try {
+            if (pimpl->bound_context != context)
+                throw std::runtime_error("bound workspace requires frame-boundary activation");
             if (!absolute_source.is_absolute())
                 throw std::runtime_error("absolute authored Realm path required");
             const auto realms = fs::canonical(pimpl->root / "Assets" / "Realms");
@@ -173,7 +261,7 @@ namespace Salix {
                 std::error_code ec;
                 if (source == document->source_path() ||
                     fs::equivalent(source, document->source_path(), ec)) {
-                    pimpl->active = document.get();
+                    select(*document, context, prepare);
                     error.clear();
                     return true;
                 }
@@ -192,9 +280,11 @@ namespace Salix {
             next.baseline = authored_baseline(next.name, parsed.document->entities);
             next.manager = std::make_unique<EditorRealmManager>();
             next.manager->initialize_detached_document(std::move(parsed.document->entities));
-            auto* selected = candidate.get();
+            // Reserve before preparing the live preview so publication only
+            // performs non-allocating unique_ptr moves after preparation.
+            pimpl->documents.reserve(pimpl->documents.size() + 1);
+            select(*candidate, context, prepare);
             pimpl->documents.push_back(std::move(candidate));
-            pimpl->active = selected;
             error.clear();
             return true;
         } catch (const std::exception& e) {

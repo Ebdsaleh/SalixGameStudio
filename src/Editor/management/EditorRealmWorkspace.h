@@ -5,9 +5,11 @@
 #include <memory>
 #include <string>
 #include <cstdint>
+#include <functional>
 
 namespace Salix {
-    // Detached authoring record. No live Realm, renderer or event context.
+    // Authoring record. Inactive managers are owned here; the active manager
+    // can be lent to the existing EditorContext as its sole owner.
     // Stable address and ID until workspace destruction. Entity IDs remain
     // local to this document, not global across the workspace.
     class EDITOR_API EditorRealmDocument {
@@ -24,6 +26,7 @@ namespace Salix {
         // a bound EditorContext and are not exposed at this gate.
         EntityArchetype* edit_entity(SimpleGuid id);
         bool is_dirty() const;
+        bool source_matches_disk() const;
     private:
         friend class EditorRealmWorkspace;
         EditorRealmDocument();
@@ -31,18 +34,31 @@ namespace Salix {
         std::unique_ptr<Pimpl> pimpl;
     };
 
-    // Project-root scoped collection with one selected document, no panel or
-    // preview binding yet. Never reload an already open source on activation.
+    // Project-root scoped collection. Never reload an already open source.
+    // Bound mode is coordinated only at the EditorState frame boundary.
     class EDITOR_API EditorRealmWorkspace {
     public:
         explicit EditorRealmWorkspace(const std::filesystem::path& absolute_project_root);
         ~EditorRealmWorkspace();
         bool open(const std::filesystem::path& absolute_source, std::string& error);
         bool activate(std::uint64_t document_id);
+        // Adopt the existing startup manager only if it matches the strict
+        // source baseline. Context must outlive the bound workspace.
+        bool bind_active(EditorContext& context, std::string& error);
+        // Prepare is invoked before ownership publication, only on a real
+        // switch. It may throw to reject; caller must stage all fallible work.
+        using PrepareActivation = std::function<void(const EditorRealmDocument&)>;
+        bool open_bound(const std::filesystem::path& source, EditorContext& context,
+                        const PrepareActivation& prepare, std::string& error);
+        // Activate retained in-memory data even if its saved source vanished.
+        bool activate_bound(std::uint64_t id, EditorContext& context,
+                            const PrepareActivation& prepare, std::string& error);
         EditorRealmDocument* active_document();
         const EditorRealmDocument* active_document() const;
         std::size_t size() const;
     private:
+        bool open_impl(const std::filesystem::path&, EditorContext*, const PrepareActivation&, std::string&);
+        void select(EditorRealmDocument&, EditorContext*, const PrepareActivation&);
         struct Pimpl;
         std::unique_ptr<Pimpl> pimpl;
     };

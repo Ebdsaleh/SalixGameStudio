@@ -65,3 +65,9 @@ outputs may exist, but old test EXEs were removed if invalidation completed.
 For this ABI-changing recovery, first clean configured Debug targets with
 cmake --build build --config Debug --target clean; then use regression mode.
 No native execution by assistant, no coverage change, six h3b1 cases retained.
+
+Native h3b1a acceptance at 981dbb98: explicit clean and regression build
+successful, exit 0; focused 6/73; broad 479/3248; full Engine 8612/29524,
+Editor 1261/9641, Game 24/737 = 9897/39902. Zero failures/skips in full.
+Fresh Editor executable digest, no observed stack corruption. ZIP CRC
+valid, seven file reports. New build mode accepted for successful path.
