@@ -533,16 +533,44 @@ TEST_SUITE("Salix::assets::AssetManagerBatch3647") {
     }
 
     TEST_CASE("batch3647 shutdown clears cached texture but retains active renderer for reload") {
-        CountingAssetRenderer renderer;
+        // The cache owns its textures. Comparing a freed address against a
+        // later allocation is not an identity test: allocators may reuse it.
+        struct TrackedTexture final : MockITexture {
+            int& destroyed;
+            TrackedTexture(int generation, int& count)
+                : MockITexture(16 + generation, 16), destroyed(count) {}
+            ~TrackedTexture() override { ++destroyed; }
+        };
+        struct LifetimeRenderer final : MockIRenderer {
+            int calls = 0;
+            int destroyed = 0;
+            Salix::ITexture* load_texture(const char*) override {
+                return new TrackedTexture(++calls, destroyed);
+            }
+        } renderer;
+        // Renderer/counters outlive the cache even on an early REQUIRE failure.
         Salix::AssetManager assets;
         assets.initialize(&renderer);
-        auto* first = assets.get_texture("assets/reload3647.png");
-        REQUIRE(first != nullptr);
+        {
+            auto* first = assets.get_texture("assets/reload3647.png");
+            REQUIRE(first != nullptr);
+            CHECK(first->get_width() == 17);
+            CHECK(renderer.calls == 1);
+            CHECK(renderer.destroyed == 0);
+        }
         assets.shutdown();
+        REQUIRE(renderer.destroyed == 1);
         auto* second = assets.get_texture("assets/reload3647.png");
         REQUIRE(second != nullptr);
-        CHECK(first != second);
+        CHECK(second->get_width() == 18);
         CHECK(renderer.calls == 2);
+        CHECK(renderer.destroyed == 1);
+        CHECK(assets.get_texture("assets/reload3647.png") == second);
+        CHECK(renderer.calls == 2);
+        assets.shutdown();
+        CHECK(renderer.destroyed == 2);
+        assets.shutdown();
+        CHECK(renderer.destroyed == 2);
     }
 
     TEST_CASE("batch3647 failed load can recover through a replacement renderer") {
