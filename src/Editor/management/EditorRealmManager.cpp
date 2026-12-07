@@ -173,6 +173,14 @@ namespace Salix {
         take_snapshot(); // Take a new snapshot of the freshly loaded realm
     }
 
+    void EditorRealmManager::initialize_detached_document(std::vector<EntityArchetype> entities) {
+        // Strict parser already reconstructed inverse links. Do not repeat
+        // the permissive file reader's recovery or append children twice.
+        pimpl->realm = std::move(entities);
+        synchronize();
+        take_snapshot();
+    }
+
     void EditorRealmManager::take_snapshot() {
         // This single line does all the work:
         // 1. It calls the static factory function on the RealmSnapshot class.

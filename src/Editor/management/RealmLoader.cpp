@@ -195,10 +195,9 @@ namespace Salix {
         }
     }
 
-    AuthoredRealmReadResult read_authored_realm_for_conversion(const std::string& filepath) {
+    static AuthoredRealmReadResult parse_authored_realm(const std::vector<YAML::Node>& documents) {
         std::string where = "Realm";
         try {
-            const auto documents = YAML::LoadAllFromFile(filepath);
             if (documents.size() != 1) throw std::runtime_error("expected exactly one YAML document");
             const auto& root = documents.front();
             require_mapping(root, where, {"RealmFileVersion", "Settings", "Entities"});
@@ -295,6 +294,47 @@ namespace Salix {
             return {std::nullopt, where + ": " + error.what()};
         }
     }
+    AuthoredRealmReadResult read_authored_realm_for_conversion(const std::string& filepath) {
+        try {
+            return parse_authored_realm(YAML::LoadAllFromFile(filepath));
+        } catch (const std::exception& error) {
+            return {std::nullopt, std::string("Realm: ") + error.what()};
+        }
+    }
+
+    namespace {
+        // Bound the authoring-workspace input before copying or snapshotting
+        // unknown properties. Recursive aliases also exhaust this depth limit.
+        void check_workspace_yaml(const YAML::Node& node, unsigned depth, std::size_t& budget) {
+            if (depth > 64 || budget == 0)
+                throw std::runtime_error("authored document too deep or large");
+            --budget;
+            if (node.IsMap()) {
+                require_mapping(node, "authored document");
+                for (const auto& entry : node)
+                    check_workspace_yaml(entry.second, depth+1, budget);
+            } else if (node.IsSequence()) {
+                for (const auto& item : node)
+                    check_workspace_yaml(item, depth+1, budget);
+            } else if (!node.IsScalar() && !node.IsNull()) {
+                throw std::runtime_error("undefined authored property");
+            }
+        }
+    }
+
+    AuthoredRealmReadResult read_authored_realm_text(const std::string& bytes) {
+        try {
+            const auto documents = YAML::LoadAll(bytes);
+            if (documents.size() != 1)
+                throw std::runtime_error("expected exactly one YAML document");
+            std::size_t budget = 1000000;
+            check_workspace_yaml(documents.front(), 0, budget);
+            return parse_authored_realm(documents);
+        } catch (const std::exception& error) {
+            return {std::nullopt, std::string("Realm: ") + error.what()};
+        }
+    }
+
     namespace {
         float finite_number(const YAML::Node& node) {
             const float value = node.as<float>();

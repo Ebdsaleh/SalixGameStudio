@@ -11,6 +11,7 @@
 namespace Salix {
 
     class RealmSnapshot;
+    class EditorRealmWorkspace;
     struct EditorContext; 
     class EDITOR_API EditorRealmManager {
     public:
@@ -68,6 +69,9 @@ namespace Salix {
         struct Pimpl;
         std::unique_ptr<Pimpl> pimpl;
         
+        friend class EditorRealmWorkspace;
+        // Only a new detached manager may adopt strict, already indexed input.
+        void initialize_detached_document(std::vector<EntityArchetype> entities);
         void synchronize();
     };
 }

@@ -22,3 +22,7 @@ session/exit rejection. Button activation and manual interaction still
 require native acceptance. Expected Engine 8612, Editor 1251, Game 24 =
 9887 cases. Native build and regression pending. No fresh coverage,
 intermittent Engine incident closure or independent audit closure.
+
+Manual draft artifact acceptance: Ghost_realm.yaml (3050 bytes), name
+Ghost Draft, six entities and 17 elements, original source/descriptor
+and three PNG hashes match the kit manifest. No manual reopening claim.

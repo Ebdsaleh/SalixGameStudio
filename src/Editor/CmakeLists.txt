@@ -26,6 +26,7 @@ add_library(SalixEditor SHARED
     reflection/PropertyHandleFactory.cpp
     reflection/ui/TypeDrawer.cpp
     management/EditorRealmManager.cpp
+    management/EditorRealmWorkspace.cpp
     management/RealmLoader.cpp
     management/AuthoredRealmBuilder.cpp
     management/RealmSnapshot.cpp

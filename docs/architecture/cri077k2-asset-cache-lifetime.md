@@ -32,3 +32,9 @@ and focused repeat pending. Incident not closed merely by green rerun.
 The owner requested multi-Realm editing. Keep that implementation
 separate until this reliability gate is green; ownership review in
 cri078-realm-authoring-workspace.md.
+
+Native acceptance at 0a817694: targeted case 1/13; AssetManager family
+114/464; two distinct full archives both 9887/39700, all three exits 0,
+zero failures/skips. Engine rebuilt successfully. All three executable
+hashes matched across the two runs. Captured pointer-comparison incident
+accepted as corrected; historical unidentified failures not attributed.

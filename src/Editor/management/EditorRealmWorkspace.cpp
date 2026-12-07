@@ -1,0 +1,205 @@
+#include <Editor/management/EditorRealmWorkspace.h>
+#include <Editor/management/RealmLoader.h>
+#include <fstream>
+#include <sstream>
+#include <stdexcept>
+#include <vector>
+#include <unordered_set>
+#include <utility>
+
+namespace Salix {
+    namespace fs = std::filesystem;
+    namespace {
+        // Paths are canonical before this check. Compare actual ancestor
+        // identity to handle Windows case aliases without lowercasing paths.
+        bool below(const fs::path& child, const fs::path& parent) {
+            auto current = child.parent_path();
+            while (!current.empty()) {
+                if (fs::equivalent(current, parent)) return true;
+                auto next = current.parent_path();
+                if (next == current) break;
+                current = std::move(next);
+            }
+            return false;
+        }
+
+        std::string read_bytes(const fs::path& file) {
+            std::ifstream input(file, std::ios::binary);
+            if (!input) throw std::runtime_error("cannot read authored Realm");
+            std::string bytes;
+            char chunk[8192];
+            while (input.read(chunk, sizeof chunk))
+                bytes.append(chunk, sizeof chunk);
+            bytes.append(chunk, static_cast<std::size_t>(input.gcount()));
+            if (input.bad() || !input.eof())
+                throw std::runtime_error("authored Realm read failed");
+            return bytes;
+        }
+
+        // Length-prefix every field: no delimiter collisions, no hash
+        // collision assumption. Map iteration order is conservatively retained.
+        void field(std::string& out, const std::string& value) {
+            out += std::to_string(value.size());
+            out += ':';
+            out += value;
+        }
+        template<class T>
+        void number(std::string& out, T value) {
+            field(out, std::to_string(value));
+        }
+        void property(std::string& out, const YAML::Node& node,
+                      unsigned depth, std::size_t& budget) {
+            if (depth > 64 || budget == 0)
+                throw std::runtime_error("authored property tree too deep or large");
+            --budget;
+            number(out, static_cast<int>(node.Type()));
+            if (node.IsDefined()) field(out, node.Tag());
+            if (node.IsScalar()) {
+                field(out, node.Scalar());
+            } else if (node.IsSequence()) {
+                number(out, node.size());
+                for (const auto& item : node) property(out, item, depth+1, budget);
+            } else if (node.IsMap()) {
+                number(out, node.size());
+                std::unordered_set<std::string> keys;
+                for (const auto& entry : node) {
+                    if (!entry.first.IsScalar() || entry.first.Scalar().empty() ||
+                        !keys.insert(entry.first.Scalar()).second)
+                        throw std::runtime_error("ambiguous authored property key");
+                    field(out, entry.first.Scalar());
+                    field(out, entry.first.Tag());
+                    property(out, entry.second, depth+1, budget);
+                }
+            }
+        }
+
+        std::string authored_baseline(const std::string& name,
+                                      const std::vector<EntityArchetype>& entities) {
+            std::string out;
+            field(out, name);
+            number(out, entities.size());
+            std::size_t budget = 1000000;
+            for (const auto& entity : entities) {
+                number(out, entity.id.get_value());
+                field(out, entity.name);
+                number(out, entity.parent_id.get_value());
+                number(out, entity.is_visible);
+                number(out, entity.display_order);
+                number(out, entity.child_ids.size());
+                for (const auto& child : entity.child_ids) number(out, child.get_value());
+                number(out, entity.elements.size());
+                for (const auto& element : entity.elements) {
+                    number(out, element.id.get_value());
+                    number(out, element.owner_id.get_value());
+                    field(out, element.type_name);
+                    field(out, element.name);
+                    number(out, element.is_visible);
+                    number(out, element.allows_duplication);
+                    number(out, element.display_order);
+                    property(out, element.data, 0, budget);
+                }
+            }
+            return out;
+        }
+    }
+
+    struct EditorRealmDocument::Pimpl {
+        std::uint64_t id = 0;
+        fs::path source;
+        std::string bytes, name, baseline;
+        std::unique_ptr<EditorRealmManager> manager;
+    };
+    EditorRealmDocument::EditorRealmDocument() : pimpl(std::make_unique<Pimpl>()) {}
+    EditorRealmDocument::~EditorRealmDocument() = default;
+    std::uint64_t EditorRealmDocument::id() const { return pimpl->id; }
+    const fs::path& EditorRealmDocument::source_path() const { return pimpl->source; }
+    const std::string& EditorRealmDocument::source_bytes() const { return pimpl->bytes; }
+    const std::string& EditorRealmDocument::name() const { return pimpl->name; }
+    void EditorRealmDocument::set_name(const std::string& name) { pimpl->name = name; }
+    const EditorRealmManager& EditorRealmDocument::manager() const { return *pimpl->manager; }
+    EntityArchetype* EditorRealmDocument::edit_entity(SimpleGuid id) {
+        return pimpl->manager->get_archetype(id);
+    }
+    bool EditorRealmDocument::is_dirty() const {
+        try {
+            return authored_baseline(pimpl->name, pimpl->manager->get_realm()) != pimpl->baseline;
+        } catch (const std::exception&) {
+            // Invalid/unrepresentable edits are never silently clean.
+            return true;
+        }
+    }
+
+    struct EditorRealmWorkspace::Pimpl {
+        fs::path root;
+        std::vector<std::unique_ptr<EditorRealmDocument>> documents;
+        EditorRealmDocument* active = nullptr;
+    };
+    EditorRealmWorkspace::EditorRealmWorkspace(const fs::path& absolute_project_root)
+        : pimpl(std::make_unique<Pimpl>()) {
+        if (!absolute_project_root.is_absolute())
+            throw std::invalid_argument("absolute project root required");
+        pimpl->root = fs::canonical(absolute_project_root);
+        if (!fs::is_directory(pimpl->root))
+            throw std::invalid_argument("project root must be a directory");
+    }
+    EditorRealmWorkspace::~EditorRealmWorkspace() = default;
+    std::size_t EditorRealmWorkspace::size() const { return pimpl->documents.size(); }
+    EditorRealmDocument* EditorRealmWorkspace::active_document() { return pimpl->active; }
+    const EditorRealmDocument* EditorRealmWorkspace::active_document() const { return pimpl->active; }
+
+    bool EditorRealmWorkspace::activate(std::uint64_t document_id) {
+        for (const auto& document : pimpl->documents) {
+            if (document->id() == document_id) {
+                pimpl->active = document.get();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool EditorRealmWorkspace::open(const fs::path& absolute_source, std::string& error) {
+        try {
+            if (!absolute_source.is_absolute())
+                throw std::runtime_error("absolute authored Realm path required");
+            const auto realms = fs::canonical(pimpl->root / "Assets" / "Realms");
+            const auto source = fs::canonical(absolute_source);
+            if (!fs::is_directory(realms) || !below(realms, pimpl->root) ||
+                !fs::is_regular_file(source) || !below(source, realms))
+                throw std::runtime_error("authored Realm must be a regular file below project Assets/Realms");
+
+            for (const auto& document : pimpl->documents) {
+                // Stored canonical name still identifies the open document
+                // even if an external editor replaced the file at that name.
+                std::error_code ec;
+                if (source == document->source_path() ||
+                    fs::equivalent(source, document->source_path(), ec)) {
+                    pimpl->active = document.get();
+                    error.clear();
+                    return true;
+                }
+            }
+
+            auto bytes = read_bytes(source);
+            auto parsed = read_authored_realm_text(bytes);
+            if (!parsed.document) throw std::runtime_error(parsed.error);
+            // Prepare all owning data and both baselines before publication.
+            auto candidate = std::unique_ptr<EditorRealmDocument>(new EditorRealmDocument());
+            auto& next = *candidate->pimpl;
+            next.id = static_cast<std::uint64_t>(pimpl->documents.size()) + 1;
+            next.source = source;
+            next.bytes = std::move(bytes);
+            next.name = std::move(parsed.document->name);
+            next.baseline = authored_baseline(next.name, parsed.document->entities);
+            next.manager = std::make_unique<EditorRealmManager>();
+            next.manager->initialize_detached_document(std::move(parsed.document->entities));
+            auto* selected = candidate.get();
+            pimpl->documents.push_back(std::move(candidate));
+            pimpl->active = selected;
+            error.clear();
+            return true;
+        } catch (const std::exception& e) {
+            error = std::string("Open authored Realm: ") + e.what();
+            return false;
+        }
+    }
+}
