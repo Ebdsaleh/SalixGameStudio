@@ -24,6 +24,8 @@ namespace Salix {
         bool is_panel_derived() const override { return true; }
 
         void on_event(IEvent& event) override;
+        // Reset document-local UI state without rebuilding or changing layout.
+        void reset_realm_interaction() noexcept;
 #ifdef SALIX_TESTS_ENABLED
         SimpleGuid get_selected_entity_id_for_testing() const;
         void queue_visibility_for_testing(SimpleGuid owner, bool visible);

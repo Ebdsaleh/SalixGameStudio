@@ -93,6 +93,12 @@ namespace Salix {
     }
 
 
+    void WorldTreePanel::reset_realm_interaction() noexcept {
+        pimpl->entity_to_rename_id = SimpleGuid::invalid();
+        pimpl->element_to_rename_id = SimpleGuid::invalid();
+        pimpl->rename_buffer[0] = '\0';
+    }
+
     // --- PIMPL Methods ---
 
     

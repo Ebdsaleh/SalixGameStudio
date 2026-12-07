@@ -1340,3 +1340,25 @@ TEST_SUITE("EditorCRI053_WorldTreePanel") {
         CHECK(capture.at(1).archetype.parent_id==id(14));
     }
 }
+
+TEST_SUITE("CRI077h3b1_RealmScope") {
+    using namespace EditorCri;
+    TEST_CASE("Old World Tree commands cannot purge an overlapping ID after activation changes") {
+        TreeFixture f;
+        f.panel.queue_entity_action_for_testing(id(11),TreeEntityAction::Purge);
+        REQUIRE(f.c.ctx.deferred_commands.size()==1);
+        auto first=std::move(f.c.ctx.editor_realm_manager);
+        f.c.ctx.begin_realm_edit_scope();
+        f.panel.reset_realm_interaction();
+        f.c.ctx.editor_realm_manager=std::make_unique<EditorRealmManager>(&f.c.ctx);
+        f.c.ctx.editor_realm_manager->load_realm_from_file(f.file.write("Entities: [{id: 11, name: Other Realm}]"));
+        run_tree_commands(f);
+        REQUIRE(f.root());CHECK(f.root()->name=="Other Realm");
+        REQUIRE(first->get_archetype(id(11)));CHECK(first->get_archetype(id(11))->name=="Root");
+        CHECK(f.c.events.is_queue_empty());
+        f.panel.queue_entity_action_for_testing(id(11),TreeEntityAction::Purge);
+        run_tree_commands(f);
+        CHECK(f.c.ctx.editor_realm_manager->realm_is_empty());
+        CHECK(first->get_realm_size()==1);
+    }
+}

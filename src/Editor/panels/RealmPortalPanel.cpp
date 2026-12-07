@@ -149,6 +149,12 @@ namespace Salix {
     bool RealmPortalPanel::has_planar_frame_for_testing() const { return pimpl->planar_frame_ready; }
 #endif
 
+    void RealmPortalPanel::reset_realm_interaction() noexcept {
+        pimpl->game_camera = nullptr;
+        pimpl->planar_frame_ready = false;
+        pimpl->is_panel_focused_this_frame = false;
+    }
+
     void RealmPortalPanel::on_gui_update() {
         if (!pimpl->is_visible || !pimpl->context || !pimpl->context->init_context || !pimpl->icon_manager) return;
         

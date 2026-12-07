@@ -148,6 +148,7 @@ namespace Salix {
 #endif
 
     void EditorState::on_enter(const InitContext& engine_context) {
+        if (pimpl->editor_context) pimpl->editor_context->end_realm_edit_scope();
         pimpl->export_session_ready=false;
         pimpl->layout_pending=true;
         pimpl->layout_action=Pimpl::LayoutAction::None;
@@ -383,6 +384,19 @@ namespace Salix {
 
 
     void EditorState::on_exit() {
+        // Expire old dialog results and queued work before later teardown.
+        if (pimpl->editor_context) {
+            pimpl->editor_context->end_realm_edit_scope();
+            pimpl->editor_context->clear_realm_selection();
+        }
+        if (pimpl->panel_manager) {
+            if (auto* panel = dynamic_cast<WorldTreePanel*>(pimpl->panel_manager->get_panel("World Tree Panel")))
+                panel->reset_realm_interaction();
+            if (auto* panel = dynamic_cast<ScryingMirrorPanel*>(pimpl->panel_manager->get_panel("Scrying Mirror Panel")))
+                panel->reset_realm_interaction();
+        }
+        if (pimpl->realm_designer) pimpl->realm_designer->reset_realm_interaction();
+        if (pimpl->realm_portal) pimpl->realm_portal->reset_realm_interaction();
         pimpl->layout_action=Pimpl::LayoutAction::None;
         pimpl->layout_pending=true;
         pimpl->export_session_ready=false;

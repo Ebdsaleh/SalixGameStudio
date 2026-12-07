@@ -347,6 +347,13 @@ namespace Salix {
   
 
     // MODIFIED: The main update loop now calls the new handle_input function.
+    void RealmDesignerPanel::reset_realm_interaction() noexcept {
+        pimpl->selected_entity_id = SimpleGuid::invalid();
+        pimpl->is_panel_focused_this_frame = false;
+        pimpl->planar_authoring_incomplete = false;
+        EntitySelectedEvent::block_selection = false;
+    }
+
     void RealmDesignerPanel::on_gui_update() {
         // The gizmo owns this transient selection block for the current frame.
         // A hidden/locked viewport, missing framebuffer, or missing selection

@@ -1413,3 +1413,34 @@ TEST_SUITE("CRI077h2_DraftMenu") {
         CHECK_FALSE(std::filesystem::exists("Assets/Realms/After.yaml"));
     }
 }
+
+#include <Editor/panels/ScryingMirrorPanel.h>
+TEST_SUITE("CRI077h3b1_RealmScope") {
+    using namespace EditorCri;
+    TEST_CASE("Editor exit expires document scope and clears selection without destroying authored data") {
+        FrameFixture f;f.frame();
+        auto* ctx=f.context();auto& state=f.startup.f.state;
+        auto* manager=ctx->editor_realm_manager.get();
+        auto* mirror=dynamic_cast<ScryingMirrorPanel*>(state.get_panel_for_testing("Scrying Mirror Panel"));
+        REQUIRE(mirror);
+        auto scope=ctx->realm_edit_token();
+        ctx->selected_entity_id=id(11);
+        ctx->selected_entity=ctx->preview_realm->get_entity_by_id(id(11));
+        REQUIRE(ctx->selected_entity);
+        EntitySelectedEvent selection(id(11),ctx->selected_entity);
+        mirror->on_event(selection);
+        CHECK(mirror->get_selected_entity_id_for_testing()==id(11));
+        int executed=0;
+        ctx->add_deferred_command([&]{++executed;});
+        REQUIRE(ctx->deferred_commands.size()==1);
+        state.on_exit();
+        CHECK(scope.expired());
+        CHECK_FALSE(ctx->selected_entity_id.is_valid());CHECK(ctx->selected_entity==nullptr);
+        CHECK_FALSE(mirror->get_selected_entity_id_for_testing().is_valid());
+        ctx->deferred_commands[0]();
+        CHECK(executed==0);
+        CHECK(ctx->editor_realm_manager.get()==manager);
+        REQUIRE(manager->get_archetype(id(11)));
+        CHECK(manager->get_archetype(id(11))->name=="Startup");
+    }
+}

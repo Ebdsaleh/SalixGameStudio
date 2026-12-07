@@ -67,6 +67,10 @@ namespace Salix {
     void ScryingMirrorPanel::initialize(EditorContext* context) {
         if(!context) { return; } // Cannot accept a null EditorContext pointer.
         LockablePanel::initialize(context); // CRUCIAL: Base init first
+        if (pimpl->context != context) {
+            pimpl->callback_lifetime = std::make_shared<int>(0);
+            reset_realm_interaction();
+        }
         pimpl->context = context;
         set_visibility(true);
         
@@ -77,6 +81,11 @@ namespace Salix {
         // Subscribe this panel to the Editor event category
         pimpl->context->event_manager->subscribe(EventCategory::Editor, this);
         std::cout << "ScryingMirrorPanel Initialized and subscribed to Editor events." << std::endl;
+    }
+
+    void ScryingMirrorPanel::reset_realm_interaction() noexcept {
+        pimpl->selected_entity_id = SimpleGuid::invalid();
+        pimpl->selected_element_id = SimpleGuid::invalid();
     }
 
     ImGuiWindowFlags ScryingMirrorPanel::get_window_flags() const {
@@ -119,12 +128,15 @@ namespace Salix {
             const std::string type_name = type_info->name;
 
             std::weak_ptr<int> lifetime = callback_lifetime;
-            dialog->set_callback([this, lifetime, entity_id, element_id, type_name, property_name](const FileDialogResult& result) {
-                if (lifetime.expired() || !context) return;
+            const auto realm_scope = context->realm_edit_token();
+            dialog->set_callback([this, lifetime, realm_scope, entity_id, element_id, type_name, property_name](const FileDialogResult& result) {
+                // A dialog can return after the active document changed,
+                // including a switch away and back to the original document.
+                if (lifetime.expired() || realm_scope.expired() || !context) return;
                 if (result.is_ok) {
                     const std::string selected_path = result.file_path_name;
-                    context->add_deferred_command([this, lifetime, entity_id, element_id, type_name, property_name, selected_path]() {
-                        if (lifetime.expired() || !context || !context->editor_realm_manager || !context->event_manager) return;
+                    context->add_deferred_command([this, lifetime, realm_scope, entity_id, element_id, type_name, property_name, selected_path]() {
+                        if (lifetime.expired() || realm_scope.expired() || !context || !context->editor_realm_manager || !context->event_manager) return;
                         auto* owner = context->editor_realm_manager->get_archetype(entity_id);
                         if (!owner || !owner->get_element_by_id(element_id)) return;
                         std::string relative_path = FileManager::convert_to_relative_path(

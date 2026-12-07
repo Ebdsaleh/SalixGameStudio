@@ -758,3 +758,42 @@ TEST_SUITE("EditorCRI074p_ScryingMirrorPanel") {
         CHECK_FALSE(x.f.c.ctx.editor_realm_manager->is_dirty());
     }
 }
+
+TEST_SUITE("CRI077h3b1_RealmScope") {
+    using namespace EditorCri;
+    TEST_CASE("Old file dialog result cannot reach a different Realm or a later activation of the same Realm") {
+        MediaFixture m;
+        auto* dialog=m.choose(UIHint::ImageFile,"SelectImageFile");
+        auto stale=dialog->get_callback();
+        REQUIRE(stale);
+        m.f.c.ctx.begin_realm_edit_scope();
+        m.f.panel.reset_realm_interaction();
+        CHECK_FALSE(m.f.panel.get_selected_entity_id_for_testing().is_valid());
+        CHECK_FALSE(m.f.panel.get_selected_element_id_for_testing().is_valid());
+        FileDialogResult result{};result.is_ok=true;result.file_path_name=m.temp.write("fixture");
+        stale(result);
+        CHECK(m.f.c.ctx.deferred_commands.empty());
+        m.f.c.ctx.begin_realm_edit_scope(); // A -> B -> A
+        stale(result);
+        CHECK(m.f.c.ctx.deferred_commands.empty());
+        CHECK(m.listener.calls==0);
+        dialog=m.choose(UIHint::ImageFile,"SelectImageFile");
+        m.result(dialog,true);
+        REQUIRE(m.f.c.ctx.deferred_commands.size()==1);
+        m.drain();
+        CHECK(m.listener.calls==1);CHECK(m.listener.owner==id(11));CHECK(m.listener.component==id(21));
+    }
+
+    TEST_CASE("Already queued file dialog and visibility work expire with their activation") {
+        MediaFixture m;
+        auto* dialog=m.choose(UIHint::ImageFile,"SelectImageFile");
+        m.result(dialog,true);
+        m.f.panel.queue_visibility_for_testing(id(11),false);
+        REQUIRE(m.f.c.ctx.deferred_commands.size()==2);
+        m.f.c.ctx.begin_realm_edit_scope();
+        m.drain();
+        CHECK(m.listener.calls==0);
+        CHECK(m.f.c.ctx.editor_realm_manager->get_archetype(id(11))->is_visible);
+        CHECK(m.sprite()->data["texture_path"].as<std::string>()=="old.png");
+    }
+}

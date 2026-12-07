@@ -41,3 +41,9 @@ No removed tests or production runtime changes. Expected Engine 8612,
 Editor 1255, Game 24, total 9891. Native build and execution pending.
 Next h3b: bind active manager and preview only after lifecycle review,
 generation-qualified callbacks and safe frame boundary tests.
+
+Native h3a acceptance at b31911b4: all four Debug builds successful,
+focused workspace 4/129, broader authoring 245/1825. Two full green
+archives, seven report files each and valid CRC, matching executable
+hashes: Engine 8612/29524, Editor 1255/9568, Game 24/737, total 9891/39829.
+No fresh coverage. MSB8028 and ThemeEditorPanel C4267/C4100 remain.
