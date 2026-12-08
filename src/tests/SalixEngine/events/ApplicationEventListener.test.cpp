@@ -5,6 +5,7 @@
 #include <Salix/core/Engine.h>
 #include <Salix/events/IEvent.h>
 #include <memory>
+#include <stdexcept>
 
 TEST_SUITE("Salix::events::ApplicationEventListenerBatch1147") {
     TEST_CASE("listener rejects null engine during initialization") {
@@ -1411,5 +1412,23 @@ TEST_SUITE("Salix::events::ApplicationEventListenerBatch6147") {
         listener.on_event(close);
         CHECK(close.handled);
         CHECK_FALSE(engine.is_running());
+    }
+}
+
+TEST_SUITE("CRI077h3d2_ShutdownLease") {
+    TEST_CASE("Window close and direct stop defer while session owns lease; release restores ordinary stop") {
+        Salix::Engine engine;engine.is_running(true);
+        auto request=engine.defer_shutdown_requests();REQUIRE(request);CHECK_FALSE(*request);
+        CHECK_THROWS_AS(engine.defer_shutdown_requests(),std::logic_error);
+        Salix::ApplicationEventListener listener;REQUIRE(listener.initialize(&engine));
+        Salix::WindowCloseEvent close;listener.on_event(close);
+        CHECK(engine.is_running());CHECK(*request);
+        *request=false;CHECK(engine.is_running(false));CHECK(*request);
+        engine.set_mode(Salix::EngineMode::Editor);
+        engine.switch_state(Salix::AppStateType::Launch);
+        CHECK(engine.get_mode()==Salix::EngineMode::Editor);
+        CHECK(engine.is_running());
+        request.reset();listener.on_event(close);CHECK_FALSE(engine.is_running());
+        engine.is_running(true);CHECK_FALSE(engine.is_running(false));
     }
 }

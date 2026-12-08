@@ -11,6 +11,7 @@
 #include <Salix/core/InitContext.h>
 #include <Salix/core/ApplicationConfig.h>
 #include <Salix/core/Engine.h>
+#include <stdexcept>
 #include <Salix/core/SDLTimer.h>
 #include <Salix/core/ChronoTimer.h>
 
@@ -91,6 +92,7 @@ namespace Salix {
 
     struct Engine::Pimpl {
         bool is_running;
+        std::weak_ptr<bool> shutdown_request;
         float time_scale = 1.0f;
         float dpi_scale = 1.0f;
         RendererType renderer_type;
@@ -664,6 +666,12 @@ namespace Salix {
                 return;
         }
 
+        // A state holding the shutdown lease must resolve its session
+        // before any replacement. Project-switch UI is a separate gate.
+        if (!pimpl->shutdown_request.expired()) {
+            std::cerr<<"Engine::switch_state - Active session must be closed first.\n";
+            return;
+        }
         if (pimpl->current_state) {
             try {
                 pimpl->current_state->on_exit();
@@ -826,7 +834,20 @@ namespace Salix {
     }
     EventManager* Engine::get_event_manager() { return pimpl->event_manager.get(); }
     bool Engine::is_running() const { return pimpl->is_running; }
+    std::shared_ptr<bool> Engine::defer_shutdown_requests() {
+        if (!pimpl->shutdown_request.expired())
+            throw std::logic_error("shutdown request lease already held");
+        auto request=std::make_shared<bool>(false);
+        pimpl->shutdown_request=request;
+        return request;
+    }
     const bool Engine::is_running(bool keep_running) {
+        if (!keep_running && pimpl->is_running) {
+            if (auto request=pimpl->shutdown_request.lock()) {
+                *request=true;
+                return true;
+            }
+        }
         pimpl->is_running = keep_running;
         return pimpl->is_running;
     }

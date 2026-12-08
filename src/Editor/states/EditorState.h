@@ -44,6 +44,9 @@ namespace Salix {
         IPanel* get_panel_for_testing(const std::string& name) const;
         void choose_projection_for_testing(bool orthographic);
         void request_exit_for_testing();
+        bool exit_confirmation_for_testing() const;
+        void resolve_exit_for_testing(bool save, bool discard);
+        std::string exit_status_for_testing() const;
         void request_runtime_export_for_testing(const std::string& filename);
         std::string runtime_export_status_for_testing() const;
         void request_authored_draft_for_testing(const std::string& filename, const std::string& name);

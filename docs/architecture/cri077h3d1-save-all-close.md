@@ -43,3 +43,7 @@ or project switch exposure yet. Next gate must address actual Engine
 close event path, avoid silent on_exit discard and account for legacy
 startup without bound workspace. No custom preview lifecycle expansion,
 fresh coverage, audit closure or release claim.
+
+Native acceptance 2026-12-08 at 11398bf3: build exit 0; focused 5/155;
+broader 361/2778; full Engine 8612/29524, Editor 1279/10202, Game 24/737
+= 9915/40463. All processes exit 0, ZIP CRC good, zero full-run skips.

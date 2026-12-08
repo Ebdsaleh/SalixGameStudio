@@ -3,6 +3,8 @@
 #include <Editor/states/EditorState.h>
 #include <Salix/rendering/sdl/ISDLRendererAccess.h>
 #include <Salix/core/EngineInterface.h>
+#include <Salix/core/Engine.h>
+#include <Salix/events/ApplicationEventListener.h>
 #include <Salix/assets/AssetManager.h>
 #include <Salix/management/ProjectManager.h>
 #include <Salix/gui/imgui/ImGuiThemeManager.h>
@@ -379,7 +381,10 @@ TEST_SUITE("EditorCRI013_EditorState") {
     }
 
     TEST_CASE("CRI013 EditorState: exit menu requests engine shutdown without destroying context") {
-        StartupFixture s;s.enter();s.f.engine.is_running(true);auto* context=s.f.state.get_context_for_testing();REQUIRE(context);s.f.state.request_exit_for_testing();CHECK_FALSE(s.f.engine.is_running());CHECK(s.f.state.get_context_for_testing()==context);
+        FrameFixture f;f.frame();f.frame();auto& s=f.startup;s.f.engine.is_running(true);
+        auto* context=s.f.state.get_context_for_testing();REQUIRE(context);
+        s.f.state.request_exit_for_testing();CHECK(s.f.engine.is_running());
+        f.frame();CHECK_FALSE(s.f.engine.is_running());CHECK(s.f.state.get_context_for_testing()==context);
     }
 
     TEST_CASE("CRI013 EditorState: unknown panel action leaves existing panel unchanged") {
@@ -508,6 +513,9 @@ TEST_SUITE("EditorCRI017_EditorState") {
         f.open("File");
         REQUIRE(f.startup.f.engine.is_running());
         f.activate("Exit");
+        CHECK(f.startup.f.engine.is_running());
+        f.gui.frame([&]{f.startup.f.state.update(.016f);});
+        f.gui.frame([&]{f.startup.f.state.update(.016f);});
         CHECK_FALSE(f.startup.f.engine.is_running());
         CHECK(f.startup.f.state.get_context_for_testing() == context);
     }
@@ -1869,5 +1877,100 @@ TEST_SUITE("CRI077h3d1_WorkspaceFrame") {
         CHECK(ctx->editor_realm_manager.get()==manager);CHECK(ctx->preview_realm.get()==preview);
         CHECK_FALSE(token.expired());CHECK(current->is_dirty());
         CHECK(std::filesystem::exists("Assets/Realms/start.yaml"));
+    }
+}
+
+TEST_SUITE("CRI077h3d2_Exit") {
+    using namespace EditorCri;
+    TEST_CASE("Window close routes through real Engine lease; cancel and save failure keep all documents") {
+        Salix::Engine engine;
+        GuiFrame gui;StartupFixture startup;
+        startup.f.init.engine=&engine;
+        ImGui::GetIO().ConfigFlags|=ImGuiConfigFlags_DockingEnable;
+        startup.f.state.set_default_layout_file_for_testing((std::filesystem::current_path()/"test-default.layout").string());
+        startup.enter();engine.is_running(true);
+        auto& state=startup.f.state;
+        auto frame=[&]{gui.frame([&]{state.update(.016f);});};
+        frame();frame();
+        auto* ctx=state.get_context_for_testing();REQUIRE(ctx);
+        const auto* w=state.realm_workspace_for_testing();REQUIRE(w);
+        const auto* first=w->active_document();REQUIRE(first);
+        ctx->editor_realm_manager->get_archetype(id(11))->name="Save on exit";
+        state.request_realm_new_for_testing("Untitled");frame();
+        REQUIRE(state.realm_open_status_for_testing().find("Created Realm:")==0);
+        const auto* second=w->active_document();REQUIRE(second);
+        Salix::ApplicationEventListener listener;REQUIRE(listener.initialize(&engine));
+        WindowCloseEvent close;listener.on_event(close);
+        CHECK(engine.is_running());frame();
+        REQUIRE(state.exit_confirmation_for_testing());
+        state.resolve_exit_for_testing(false,false);frame();
+        CHECK(engine.is_running());CHECK_FALSE(state.exit_confirmation_for_testing());
+        CHECK(first->is_dirty());CHECK(second->is_dirty());CHECK(w->size()==2);
+        listener.on_event(close);frame();REQUIRE(state.exit_confirmation_for_testing());
+        state.resolve_exit_for_testing(true,false);frame();
+        INFO(state.exit_status_for_testing());
+        CHECK(engine.is_running());REQUIRE(state.exit_confirmation_for_testing());
+        CHECK(state.exit_status_for_testing().find("requires Save As")!=std::string::npos);
+        CHECK_FALSE(first->is_dirty());CHECK(second->is_dirty());
+        CHECK(read_text("Assets/Realms/start.yaml").find("Save on exit")!=std::string::npos);
+        state.resolve_exit_for_testing(false,false);frame();
+        CHECK_FALSE(state.exit_confirmation_for_testing());
+        const auto target=std::filesystem::absolute("Assets/Realms/New.yaml");
+        state.request_realm_save_for_testing(target.string());frame();
+        REQUIRE(state.realm_save_status_for_testing().find("Saved Realm:")==0);
+        listener.on_event(close);frame();
+        CHECK_FALSE(engine.is_running());CHECK_FALSE(state.exit_confirmation_for_testing());
+        CHECK(w->size()==2);
+    }
+
+    TEST_CASE("Exit waits for pending commands and explicit discard leaves saved bytes intact") {
+        FrameFixture f;f.frame();f.frame();auto& state=f.startup.f.state;
+        auto* ctx=f.context();auto& engine=f.startup.f.engine;engine.is_running(true);
+        const auto before=read_text("Assets/Realms/start.yaml");
+        ctx->add_deferred_command([ctx]{ctx->add_deferred_command([ctx]{
+            ctx->editor_realm_manager->get_archetype(id(11))->name="Deferred edit";
+        });});
+        state.request_exit_for_testing();f.frame();
+        CHECK(engine.is_running());CHECK_FALSE(state.exit_confirmation_for_testing());
+        CHECK(ctx->deferred_commands.size()==1);
+        f.frame();REQUIRE(state.exit_confirmation_for_testing());
+        CHECK(engine.is_running());
+        auto token=ctx->realm_edit_token();
+        state.resolve_exit_for_testing(false,true);f.frame();
+        INFO(state.exit_status_for_testing());
+        CHECK_FALSE(engine.is_running());CHECK(token.expired());
+        CHECK(read_text("Assets/Realms/start.yaml")==before);
+        CHECK(ctx->editor_realm_manager->get_archetype(id(11))->name=="Deferred edit");
+    }
+
+    TEST_CASE("Save All and Exit publishes edits before stopping a saved session") {
+        FrameFixture f;f.frame();f.frame();auto& state=f.startup.f.state;
+        auto* ctx=f.context();auto& engine=f.startup.f.engine;engine.is_running(true);
+        ctx->editor_realm_manager->get_archetype(id(11))->name="Final save";
+        state.request_exit_for_testing();f.frame();REQUIRE(state.exit_confirmation_for_testing());
+        state.resolve_exit_for_testing(true,false);f.frame();
+        INFO(state.exit_status_for_testing());
+        CHECK_FALSE(engine.is_running());CHECK_FALSE(state.exit_confirmation_for_testing());
+        CHECK(read_text("Assets/Realms/start.yaml").find("Final save")!=std::string::npos);
+        CHECK_FALSE(state.realm_workspace_for_testing()->active_document()->is_dirty());
+    }
+
+    TEST_CASE("Clean retained model with externally changed source blocks exit save and supports cancel") {
+        FrameFixture f;f.frame();f.frame();auto& state=f.startup.f.state;
+        auto& engine=f.startup.f.engine;engine.is_running(true);
+        const auto* w=state.realm_workspace_for_testing();REQUIRE(w);
+        const auto* doc=w->active_document();REQUIRE(doc);
+        const auto original=doc->source_bytes();
+        {std::ofstream out("Assets/Realms/start.yaml",std::ios::binary|std::ios::trunc);
+         out<<"Entities: []";out.close();REQUIRE(out.good());}
+        CHECK_FALSE(doc->is_dirty());CHECK_FALSE(doc->source_matches_disk());
+        state.request_exit_for_testing();f.frame();REQUIRE(state.exit_confirmation_for_testing());
+        state.resolve_exit_for_testing(true,false);f.frame();
+        CHECK(engine.is_running());CHECK(state.exit_confirmation_for_testing());
+        CHECK(state.exit_status_for_testing().find("saved source changed")!=std::string::npos);
+        CHECK(doc->source_bytes()==original);CHECK(read_text("Assets/Realms/start.yaml")=="Entities: []");
+        state.resolve_exit_for_testing(false,false);f.frame();
+        CHECK(engine.is_running());CHECK_FALSE(state.exit_confirmation_for_testing());
+        CHECK(w->active_document()==doc);CHECK(doc->requires_close_confirmation());
     }
 }

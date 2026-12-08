@@ -42,6 +42,10 @@ namespace Salix {
             EventManager* get_event_manager();
             bool is_running() const override;
             bool const is_running(bool keep_running) override;
+            // Main-thread lease: while the state owns this flag, stop
+            // requests signal it instead of stopping the engine. Release
+            // only after the state has resolved its unsaved work.
+            std::shared_ptr<bool> defer_shutdown_requests();
             void push_state(IAppState* state);
             void pop_state();
             void change_state(IAppState* state);

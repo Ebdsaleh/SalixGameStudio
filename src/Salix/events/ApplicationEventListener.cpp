@@ -43,8 +43,9 @@ namespace Salix {
                 // Access the Engine's Pimpl (assuming it's accessible or through a public method like request_shutdown())
                 // For simplicity, directly accessing pimpl->is_running for now,
                 // but a public Engine::request_shutdown() method would be cleaner.
-                pimpl->engine_ptr->is_running(false); 
-                std::cout << "DEBUG: ApplicationEventListener - WindowCloseEvent received, signaling Engine to shut down." << std::endl;
+                const bool running=pimpl->engine_ptr->is_running(false);
+                std::cout << "DEBUG: ApplicationEventListener - WindowCloseEvent received, "
+                          << (running ? "shutdown deferred by active session." : "signaling Engine to shut down.") << std::endl;
                 
             }
         }
