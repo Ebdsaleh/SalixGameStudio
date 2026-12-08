@@ -28,3 +28,8 @@ Four Editor cases cover actual menu, dirty active/inactive + config,
 two unnamed destinations and cancellation, occupied path appearing
 after collection and retry, external descriptor conflict. Existing
 unused local C4189 removed. Expected 9944 (8620/1300/24). Native pending.
+
+Native acceptance at 626f184b: build exit 0, focused Editor 4/128,
+broader Editor 111/1307, descriptor 3/65; full Engine 8620/29671,
+Editor 1300/10778, Game 24/737 = 9944/41186, all exit 0, no failures/skips.
+Owner manual 12/12, native application exit 0. C4189 no longer emitted.

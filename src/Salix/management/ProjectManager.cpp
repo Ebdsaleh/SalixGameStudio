@@ -43,6 +43,7 @@ namespace Salix {
         std::string project_to_load;
         std::string runtime_export_filename;
         std::string loaded_project_directory;
+        std::string last_editor_project_directory;
     };
 
     // --- Constructor and Destructor ---
@@ -72,6 +73,22 @@ namespace Salix {
 
     void ProjectManager::set_loaded_project_directory(const std::string loaded_project_directory) {
         pimpl->loaded_project_directory = loaded_project_directory;
+    }
+
+    void ProjectManager::remember_editor_project_directory(const std::string& directory) {
+        std::error_code ec;
+        const std::filesystem::path path(directory);
+        if (path.is_absolute() && std::filesystem::is_directory(path,ec) && !ec)
+            pimpl->last_editor_project_directory=path.string();
+    }
+
+    std::string ProjectManager::editor_project_browse_directory() const {
+        std::error_code ec;
+        const std::filesystem::path path(pimpl->last_editor_project_directory);
+        if (path.is_absolute() && std::filesystem::is_directory(path,ec) && !ec)
+            return path.string();
+        // The remembered project may have moved or been removed.
+        return ".";
     }
 
     void ProjectManager::shutdown() {

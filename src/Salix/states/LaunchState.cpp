@@ -189,7 +189,14 @@ namespace Salix {
         ImGui::TextWrapped("Enter runs a typed path. Open Project opens an authored project descriptor.");
         if (ImGui::Button("Open Project", ImVec2(-1, 0))) {
             if (launch_target[0]) select_open_project(launch_target.data());
-            else context.gui->show_dialog_by_key(open_project_key);
+            else {
+                // Recheck at display time: the last folder may no longer
+                // exist, and the GUI registry may have reused a dialog.
+                if (auto* dialog=context.gui->get_dialog(open_project_key))
+                    dialog->set_default_path(context.project_manager
+                        ?context.project_manager->editor_project_browse_directory():".");
+                context.gui->show_dialog_by_key(open_project_key);
+            }
         }
         const bool clicked=ImGui::Button("Run Project", ImVec2(-1, 0));
         if (enter_target || enter_export || clicked) {
@@ -244,6 +251,7 @@ namespace Salix {
                 const auto selected=std::filesystem::path(data.project_path)/data.project_file_name;
                 context.project_manager->set_project_to_load(selected.string());
                 context.project_manager->set_loaded_project_directory(data.project_path);
+                context.project_manager->remember_editor_project_directory(data.project_path);
                 g_project_root_path=std::filesystem::path(data.project_path);
                 should_switch_to_editor=true;
                 std::cout<<"Action: Open Project selected."<<std::endl;
@@ -320,6 +328,8 @@ namespace Salix {
             return;
         }
         open_project_dialog->set_filters(std::string("Project descriptors{.salixproj,.json},All files (*.*){.*}"));
+        open_project_dialog->set_default_path(context.project_manager
+            ?context.project_manager->editor_project_browse_directory():".");
 
         open_project_dialog->set_callback([this,lifetime](const FileDialogResult& result) {
             if (lifetime.expired()) return;
