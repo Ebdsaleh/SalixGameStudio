@@ -53,6 +53,11 @@ namespace Salix {
         // Activate retained in-memory data even if its saved source vanished.
         bool activate_bound(std::uint64_t id, EditorContext& context,
                             const PrepareActivation& prepare, std::string& error);
+        // Empty destination saves the current source; otherwise create-only
+        // Save As and retarget this document, not the project descriptor.
+        // Bound callers must use the quiescent EditorState frame boundary.
+        bool save_active(const std::filesystem::path& destination,
+                         std::string& error, std::string& warning);
         EditorRealmDocument* active_document();
         const EditorRealmDocument* active_document() const;
         std::size_t size() const;

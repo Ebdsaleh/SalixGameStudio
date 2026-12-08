@@ -404,7 +404,8 @@ namespace Salix {
     }
 
     std::filesystem::path checked_publication_destination(
-        const std::string& absolute_project_root, const std::string& absolute_destination) {
+        const std::string& absolute_project_root, const std::string& absolute_destination,
+        bool replace_existing=false) {
         namespace fs=std::filesystem;
         const fs::path requested(absolute_destination), requested_root(absolute_project_root);
         if (!requested.is_absolute() || !requested_root.is_absolute())
@@ -429,7 +430,16 @@ namespace Salix {
         // Fail closed on access errors and on any occupied name, including
         // directories and dangling links. The move repeats the no-replace
         // guarantee at commit time; this early check is not the guard.
-        if ((ec && ec!=std::errc::no_such_file_or_directory) ||
+        if (replace_existing) {
+            // Replacing an alias or a hard-linked file could split identity.
+            // Reject reparse points, including Windows junction-like aliases.
+            const auto attributes=GetFileAttributesW(destination.c_str());
+            if (ec || status.type()!=fs::file_type::regular ||
+                attributes==INVALID_FILE_ATTRIBUTES ||
+                (attributes & (FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_READONLY)) ||
+                fs::hard_link_count(destination)!=1)
+                throw std::runtime_error("saved source missing, read-only or not an ordinary single-link file");
+        } else if ((ec && ec!=std::errc::no_such_file_or_directory) ||
             status.type()!=fs::file_type::not_found)
             throw std::runtime_error("destination already exists or cannot be inspected");
         return destination;
@@ -620,8 +630,9 @@ namespace Salix {
             return data;
         }
 
-        YAML::Node make_draft(const std::vector<EntityArchetype>& entities,const std::string& name) {
-            if(name.empty()) throw std::runtime_error("draft Realm name is empty");
+        YAML::Node make_draft(const std::vector<EntityArchetype>& entities,const std::string& name,
+                              bool allow_empty_name=false) {
+            if(name.empty() && !allow_empty_name) throw std::runtime_error("draft Realm name is empty");
             YAML::Node root(YAML::NodeType::Map);
             root["RealmFileVersion"]=1.0;
             root["Settings"]["name"]=name;
@@ -656,8 +667,34 @@ namespace Salix {
             return root;
         }
 
+        std::string explicit_yaml_tag(const YAML::Node& node) {
+            const auto tag=node.Tag();
+            return tag=="?" || tag=="!" ? std::string{} : tag;
+        }
+
+        bool verify_explicit_tags(const YAML::Node& a,const YAML::Node& b) {
+            if (explicit_yaml_tag(a)!=explicit_yaml_tag(b)) return false;
+            if (a.IsSequence()) {
+                for (std::size_t i=0;i<a.size();++i)
+                    if (!verify_explicit_tags(a[i],b[i])) return false;
+            } else if (a.IsMap()) {
+                for (const auto& entry:a) {
+                    bool found=false;
+                    for (const auto& actual:b) {
+                        if (entry.first.Scalar()!=actual.first.Scalar()) continue;
+                        if (!verify_explicit_tags(entry.first,actual.first) ||
+                            !verify_explicit_tags(entry.second,actual.second)) return false;
+                        found=true;
+                        break;
+                    }
+                    if (!found) return false;
+                }
+            }
+            return true;
+        }
+
         void verify_draft(const std::vector<EntityArchetype>& expected,const std::string& name,
-                          const AuthoredRealmDocument& actual) {
+                          const AuthoredRealmDocument& actual,bool preserve_explicit_tags=false) {
             const auto require=[](bool ok,const char* message) {
                 if(!ok) throw std::runtime_error(message);
             };
@@ -679,7 +716,10 @@ namespace Salix {
                 for(std::size_t j=0;j<a.elements.size();++j) {
                     const auto& x=a.elements[j];const auto& y=b.elements[j];
                     require(!x.base_properties_are_different(y),"draft component metadata mismatch");
-                    require(YAML::deep_compare_yaml(draft_element_data(x),y.data),"draft property mismatch");
+                    const auto expected_data=draft_element_data(x);
+                    require(YAML::deep_compare_yaml(expected_data,y.data),"draft property mismatch");
+                    if (preserve_explicit_tags)
+                        require(verify_explicit_tags(expected_data,y.data),"save explicit property tag mismatch");
                 }
             }
         }
@@ -720,6 +760,74 @@ namespace Salix {
             const std::string message="Authored draft staging cleanup failed";
             if(result.published) result.cleanup_warning=message;
             else result.error+="; "+message;
+        }
+        return result;
+    }
+
+    namespace {
+        std::string read_save_bytes(const std::filesystem::path& path) {
+            std::ifstream in(path,std::ios::binary);
+            if (!in) throw std::runtime_error("cannot read saved Realm bytes");
+            std::string bytes;
+            char chunk[8192];
+            while (in.read(chunk,sizeof chunk)) bytes.append(chunk,sizeof chunk);
+            bytes.append(chunk,static_cast<std::size_t>(in.gcount()));
+            if (in.bad() || !in.eof()) throw std::runtime_error("saved Realm read failed");
+            return bytes;
+        }
+    }
+
+    AuthoredRealmPublicationResult publish_workspace_realm_save(
+        const std::vector<EntityArchetype>& entities,const std::string& realm_name,
+        const std::string& absolute_project_root,const std::string& absolute_destination,
+        const std::optional<std::string>& expected_source,std::string& verified_bytes) {
+        PrivateRealmStage stage;
+        AuthoredRealmPublicationResult result;
+        verified_bytes.clear();
+        try {
+            const auto destination=checked_publication_destination(
+                absolute_project_root,absolute_destination,expected_source.has_value());
+            const auto extension=destination.extension().string();
+            if (extension!=".yaml" && extension!=".yml" &&
+                !(expected_source && extension==".realm"))
+                throw std::runtime_error("save requires .yaml or .yml (existing authored .realm also supported)");
+            if (expected_source && read_save_bytes(destination)!=*expected_source)
+                throw std::runtime_error("saved source changed outside the document");
+            YAML::Emitter emitter;
+            emitter<<make_draft(entities,realm_name,true);
+            if (!emitter.good()) throw std::runtime_error("save YAML emission failed");
+            std::string candidate=std::string(emitter.c_str())+'\n';
+            stage.create(destination.parent_path(),"candidate.yaml");
+            std::ofstream out(stage.file(),std::ios::binary);
+            out.write(candidate.data(),static_cast<std::streamsize>(candidate.size()));
+            out.close();
+            if (!out.good()) throw std::runtime_error("save stage write failed");
+            if (read_save_bytes(stage.file())!=candidate)
+                throw std::runtime_error("save stage byte mismatch");
+            auto checked=read_authored_realm_text(candidate);
+            if (!checked.document) throw std::runtime_error(checked.error);
+            verify_draft(entities,realm_name,*checked.document,true);
+            // All output allocations precede the move. Recheck immediately
+            // before it, not just when the document was opened.
+            result.bytes_written=candidate.size();
+            verified_bytes.swap(candidate);
+            if (checked_publication_destination(absolute_project_root,absolute_destination,
+                expected_source.has_value())!=destination)
+                throw std::runtime_error("save destination changed");
+            if (expected_source && read_save_bytes(destination)!=*expected_source)
+                throw std::runtime_error("saved source changed outside the document");
+            const DWORD flags=expected_source ? MOVEFILE_REPLACE_EXISTING : 0;
+            if (!MoveFileExW(stage.file().c_str(),destination.c_str(),flags))
+                throw std::system_error(static_cast<int>(GetLastError()),std::system_category(),
+                    "authored save publication failed");
+            result.published=true;
+        } catch(const std::exception& e) {
+            verified_bytes.clear();
+            result={false,0,std::string("Authored save: ")+e.what(),{}};
+        }
+        if (!stage.cleanup()) {
+            if (result.published) result.cleanup_warning="Authored save staging cleanup failed";
+            else result.error+="; authored save staging cleanup failed";
         }
         return result;
     }

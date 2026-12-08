@@ -73,6 +73,7 @@ namespace Salix {
         // Only a new detached manager may adopt strict, already indexed input.
         void initialize_detached_document(std::vector<EntityArchetype> entities);
         void bind_document_context(EditorContext* context) noexcept;
+        void accept_saved_snapshot(std::unique_ptr<RealmSnapshot> snapshot) noexcept;
         void synchronize();
     };
 }

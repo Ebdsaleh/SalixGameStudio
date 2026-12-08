@@ -185,6 +185,14 @@ namespace Salix {
         take_snapshot();
     }
 
+    void EditorRealmManager::accept_saved_snapshot(std::unique_ptr<RealmSnapshot> snapshot) noexcept {
+        pimpl->snapshot=std::move(snapshot);
+        for (auto& entity:pimpl->realm) {
+            entity.state=ArchetypeState::UnModified;
+            for (auto& element:entity.elements) element.state=ArchetypeState::UnModified;
+        }
+    }
+
     void EditorRealmManager::take_snapshot() {
         // This single line does all the work:
         // 1. It calls the static factory function on the RealmSnapshot class.

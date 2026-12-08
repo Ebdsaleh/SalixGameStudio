@@ -1585,3 +1585,97 @@ TEST_SUITE("CRI077h3b2_RealmBinding") {
         CHECK(workspace->active_document()->id()==empty_id);
     }
 }
+
+TEST_SUITE("CRI077h3c1_SaveFrame") {
+    using namespace EditorCri;
+    TEST_CASE("Save captures same-frame edit and rebinds Save As without replacing live preview") {
+        FrameFixture f;f.frame();f.frame();
+        auto& state=f.startup.f.state;auto* ctx=f.context();
+        const auto* w=state.realm_workspace_for_testing();REQUIRE(w);
+        const auto* doc=w->active_document();REQUIRE(doc);
+        auto* manager=ctx->editor_realm_manager.get();
+        auto* preview=ctx->preview_realm.get();
+        auto token=ctx->realm_edit_token();
+        const auto descriptor=read_text("fixture.salixproj");
+        auto* tree=dynamic_cast<WorldTreePanel*>(state.get_panel_for_testing("World Tree Panel"));
+        REQUIRE(tree);
+        ctx->add_deferred_command([tree]{tree->rename_entity_for_testing(id(11),"Saved edit");});
+        state.request_realm_save_for_testing();f.frame();
+        INFO(state.realm_save_status_for_testing());
+        REQUIRE(state.realm_save_status_for_testing().find("Saved Realm:")==0);
+        CHECK_FALSE(doc->is_dirty());CHECK_FALSE(manager->is_dirty());
+        CHECK(doc->source_matches_disk());
+        CHECK(read_text("Assets/Realms/start.yaml").find("Saved edit")!=std::string::npos);
+        CHECK(ctx->preview_realm.get()==preview);CHECK(ctx->editor_realm_manager.get()==manager);
+        CHECK_FALSE(token.expired());
+        const auto saved=read_text("Assets/Realms/start.yaml");
+        tree->rename_entity_for_testing(id(11),"New copy");
+        const auto copy=std::filesystem::absolute("Assets/Realms/Copy.yaml");
+        state.request_realm_save_for_testing(copy.string());f.frame();
+        INFO(state.realm_save_status_for_testing());
+        REQUIRE(state.realm_save_status_for_testing().find("Saved Realm:")==0);
+        CHECK_FALSE(doc->is_dirty());CHECK_FALSE(manager->is_dirty());
+        CHECK(std::filesystem::equivalent(doc->source_path(),copy));
+        CHECK(read_text("Assets/Realms/start.yaml")==saved);
+        CHECK(read_text(copy.string()).find("New copy")!=std::string::npos);
+        CHECK(ctx->preview_realm.get()==preview);CHECK(ctx->editor_realm_manager.get()==manager);
+        CHECK_FALSE(token.expired());CHECK(w->size()==1);
+        CHECK(read_text("fixture.salixproj")==descriptor);
+        CHECK(ctx->project_config.project_data.starting_realm=="Start");
+    }
+
+    TEST_CASE("Queued next-frame edits prevent save; explicit retry captures them") {
+        FrameFixture f;f.frame();f.frame();
+        auto& state=f.startup.f.state;auto* ctx=f.context();
+        const auto* w=state.realm_workspace_for_testing();REQUIRE(w);
+        const auto* doc=w->active_document();REQUIRE(doc);
+        const auto original=doc->source_bytes();
+        ctx->add_deferred_command([ctx]{
+            ctx->add_deferred_command([ctx]{ctx->editor_realm_manager->get_archetype(id(11))->name="Queued save";});
+        });
+        state.request_realm_save_for_testing();f.frame();
+        CHECK(state.realm_save_status_for_testing().find("pending edits")!=std::string::npos);
+        CHECK(ctx->deferred_commands.size()==1);CHECK(doc->source_bytes()==original);
+        CHECK(read_text("Assets/Realms/start.yaml")==original);
+        f.frame();CHECK(doc->is_dirty());
+        state.request_realm_save_for_testing();f.frame();
+        INFO(state.realm_save_status_for_testing());
+        REQUIRE(state.realm_save_status_for_testing().find("Saved Realm:")==0);
+        CHECK_FALSE(doc->is_dirty());CHECK(doc->source_matches_disk());
+        CHECK(read_text("Assets/Realms/start.yaml").find("Queued save")!=std::string::npos);
+    }
+
+    TEST_CASE("Runtime export after Save As follows newly saved source and refuses subsequent disk conflict") {
+        FrameFixture f;f.frame();f.frame();
+        auto& state=f.startup.f.state;auto* ctx=f.context();
+        const auto source=std::filesystem::absolute("Assets/Realms/Original.yaml");
+        {std::ofstream out(source,std::ios::binary);out<<cri077f1_source;out.close();REQUIRE(out.good());}
+        state.request_realm_open_for_testing(source.string());f.frame();
+        INFO(state.realm_open_status_for_testing());
+        REQUIRE(state.realm_open_status_for_testing().find("Opened Realm:")==0);
+        auto* tree=dynamic_cast<WorldTreePanel*>(state.get_panel_for_testing("World Tree Panel"));
+        REQUIRE(tree);
+        tree->rename_entity_for_testing(id(12),"Saved Ghost Copy");
+        const auto copy=std::filesystem::absolute("Assets/Realms/Saved.yaml");
+        state.request_realm_save_for_testing(copy.string());f.frame();
+        INFO(state.realm_save_status_for_testing());
+        REQUIRE(state.realm_save_status_for_testing().find("Saved Realm:")==0);
+        const auto* w=state.realm_workspace_for_testing();REQUIRE(w);
+        CHECK_FALSE(w->active_document()->is_dirty());
+        CHECK_FALSE(ctx->editor_realm_manager->is_dirty());
+        CHECK(read_text(source.string())==cri077f1_source);
+        state.request_runtime_export_for_testing("Saved.json");f.frame();
+        INFO(state.runtime_export_status_for_testing());
+        REQUIRE(state.runtime_export_status_for_testing().find("Published:")==0);
+        auto runtime=Realm::load_from_file("Assets/Realms/Saved.json",InitContext{});
+        REQUIRE(runtime);
+        auto* ghost=runtime->get_entity_by_id(id(12));REQUIRE(ghost);
+        CHECK(ghost->get_name()=="Saved Ghost Copy");
+        {std::ofstream out(copy,std::ios::binary|std::ios::trunc);out<<cri077f1_source;out.close();REQUIRE(out.good());}
+        state.request_runtime_export_for_testing("Conflict.json");f.frame();
+        CHECK(state.runtime_export_status_for_testing().find("saved source changed")!=std::string::npos);
+        CHECK_FALSE(std::filesystem::exists("Assets/Realms/Conflict.json"));
+        CHECK_FALSE(w->active_document()->is_dirty());
+        CHECK_FALSE(w->active_document()->source_matches_disk());
+    }
+}

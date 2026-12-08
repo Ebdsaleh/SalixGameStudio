@@ -32,6 +32,8 @@ namespace Salix {
         EditorContext* get_context_for_testing() const;
         void request_realm_open_for_testing(const std::string& absolute_source);
         void request_realm_activate_for_testing(std::uint64_t document_id);
+        void request_realm_save_for_testing(const std::string& absolute_destination = {});
+        std::string realm_save_status_for_testing() const;
         std::string realm_open_status_for_testing() const;
         const EditorRealmWorkspace* realm_workspace_for_testing() const;
         void show_panel_for_testing(const std::string& name);

@@ -76,6 +76,15 @@ namespace Salix {
         const std::vector<EntityArchetype>& entities, const std::string& realm_name,
         const std::string& absolute_project_root, const std::string& absolute_destination);
 
+    // Workspace save only: expected_source enables replacement of an
+    // existing authored file after exact-byte conflict checks. Otherwise
+    // create-only. Verified bytes are prepared before the publication point.
+    // Cooperative filesystem, not an atomic compare-and-swap with other writers.
+    EDITOR_API AuthoredRealmPublicationResult publish_workspace_realm_save(
+        const std::vector<EntityArchetype>& entities, const std::string& realm_name,
+        const std::string& absolute_project_root, const std::string& absolute_destination,
+        const std::optional<std::string>& expected_source, std::string& verified_bytes);
+
     // Create-only publication of the exact verified staged JSON. Destination
     // must be absolute, with an existing canonical parent below (or equal to)
     // project Assets/Realms, and an unused ordinary filename. Never replace.

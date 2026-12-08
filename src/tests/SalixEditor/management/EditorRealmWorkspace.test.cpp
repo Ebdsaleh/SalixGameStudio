@@ -165,3 +165,92 @@ TEST_SUITE("CRI077h3a_Workspace") {
         CHECK(f.read(source)==document->source_bytes());
     }
 }
+
+#include <Editor/management/RealmLoader.h>
+TEST_SUITE("CRI077h3c1_RealmSave") {
+    using namespace EditorCri;
+    TEST_CASE("Existing authored source save rebases only active document and preserves raw unknown data") {
+        WorkspaceFixture f;
+        const auto a=f.write(f.realms/"A.realm",f.authored("Alpha"));
+        const auto b=f.write(f.realms/"B.yaml",f.authored("Beta"));
+        EditorRealmWorkspace w(f.root);std::string error,warning;
+        REQUIRE(w.open(a,error));auto* first=w.active_document();REQUIRE(first);
+        auto* child=first->edit_entity(id(12));REQUIRE(child);
+        child->name="Edited A";child->state=ArchetypeState::Modified;
+        child->elements[0].data["values"][1]["nested"]="edited";
+        child->elements[0].state=ArchetypeState::New;
+        REQUIRE(w.open(b,error));auto* second=w.active_document();REQUIRE(second);
+        second->set_name("Dirty B");const auto other_bytes=second->source_bytes();
+        const auto* other_snapshot=second->manager().get_snapshot();
+        REQUIRE(w.activate(first->id()));
+        const auto* manager=&first->manager();const auto* old_snapshot=manager->get_snapshot();
+        INFO(error);REQUIRE(w.save_active({},error,warning));
+        CHECK_FALSE(first->is_dirty());CHECK(first->source_matches_disk());
+        CHECK(first->source_bytes()==f.read(a));CHECK(first->edit_entity(id(12))==child);
+        CHECK(&first->manager()==manager);CHECK(manager->get_snapshot()!=old_snapshot);
+        CHECK(child->state==ArchetypeState::UnModified);
+        CHECK(child->elements[0].state==ArchetypeState::UnModified);
+        auto parsed=read_authored_realm_text(f.read(a));REQUIRE(parsed.document);
+        REQUIRE(parsed.document->entities.size()==2);
+        CHECK(parsed.document->entities[0].name=="Edited A");
+        CHECK(parsed.document->entities[0].elements[0].data["values"][1]["nested"].as<std::string>()=="edited");
+        CHECK(second->is_dirty());CHECK(second->manager().get_snapshot()==other_snapshot);
+        CHECK(f.read(b)==other_bytes);CHECK(w.size()==2);
+        const auto* saved_snapshot=manager->get_snapshot();
+        const auto saved_bytes=f.read(a);
+        REQUIRE(w.save_active({},error,warning));
+        CHECK(f.read(a)==saved_bytes);CHECK(manager->get_snapshot()==saved_snapshot);
+    }
+
+    TEST_CASE("Conflict and failed Save As preserve bytes edits and snapshot; fresh Save As recovers") {
+        WorkspaceFixture f;
+        const auto a=f.write(f.realms/"A.yaml",f.authored("Alpha"));
+        const auto b=f.write(f.realms/"B.yaml",f.authored("Beta"));
+        EditorRealmWorkspace w(f.root);std::string error,warning;
+        REQUIRE(w.open(b,error));REQUIRE(w.open(a,error));
+        auto* doc=w.active_document();REQUIRE(doc);
+        doc->set_name("Edited");
+        const auto original=doc->source_bytes();const auto* snapshot=doc->manager().get_snapshot();
+        f.write(a,"Entities: []\n");
+        CHECK_FALSE(w.save_active({},error,warning));
+        CHECK(error.find("saved source changed")!=std::string::npos);
+        CHECK(f.read(a)=="Entities: []\n");
+        const auto occupied=f.write(f.realms/"Occupied.yaml","Do not overwrite");
+        for (const auto& target:{a,b,occupied,f.root/"Outside.yaml",f.realms/"Bad.json",f.realms/"NUL.yaml"}) {
+            CHECK_FALSE(w.save_active(target,error,warning));
+            CHECK(doc->source_bytes()==original);CHECK(doc->manager().get_snapshot()==snapshot);
+            CHECK(doc->is_dirty());
+        }
+        CHECK(f.read(occupied)=="Do not overwrite");
+        fs::remove(a);
+        CHECK_FALSE(w.save_active({},error,warning));
+        CHECK_FALSE(fs::exists(a));CHECK(doc->is_dirty());
+        const auto new_source=f.realms/"Recovered.yaml";
+        INFO(error);REQUIRE(w.save_active(new_source,error,warning));
+        CHECK(w.active_document()==doc);CHECK(w.size()==2);
+        CHECK(fs::equivalent(doc->source_path(),new_source));
+        CHECK(doc->source_matches_disk());CHECK_FALSE(doc->is_dirty());
+        CHECK_FALSE(fs::exists(a));CHECK(f.read(b)==f.authored("Beta"));
+        const auto bytes=f.read(new_source);
+        REQUIRE(w.open(new_source,error));CHECK(w.active_document()==doc);CHECK(w.size()==2);
+        CHECK(f.read(new_source)==bytes);
+    }
+
+    TEST_CASE("Unrepresentable duplicate component fails without overwriting existing authored bytes") {
+        WorkspaceFixture f;const auto a=f.write(f.realms/"A.yaml",f.authored("Alpha"));
+        EditorRealmWorkspace w(f.root);std::string error,warning;
+        REQUIRE(w.open(a,error));auto* doc=w.active_document();
+        auto* child=doc->edit_entity(id(12));REQUIRE(child);
+        auto duplicate=child->elements[0];duplicate.id=id(999);
+        child->elements.push_back(std::move(duplicate));
+        const auto* snapshot=doc->manager().get_snapshot();const auto bytes=f.read(a);
+        CHECK_FALSE(w.save_active({},error,warning));
+        CHECK(error.find("duplicate")!=std::string::npos);
+        CHECK(f.read(a)==bytes);CHECK(doc->source_bytes()==bytes);
+        CHECK(doc->manager().get_snapshot()==snapshot);CHECK(doc->is_dirty());
+        CHECK_FALSE(w.save_active(f.realms/"New.yaml",error,warning));
+        CHECK_FALSE(fs::exists(f.realms/"New.yaml"));
+        for (const auto& entry:fs::directory_iterator(f.realms))
+            CHECK(entry.path().filename()==a.filename());
+    }
+}

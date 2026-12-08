@@ -51,3 +51,8 @@ risks include existing renderer virtual call assumptions, callbacks from
 custom component types, and existing session teardown/listener issues.
 Native GUI switching not yet available. Next: normal save/rebase and
 dirty close gates before exposing user-facing document switching.
+
+Native acceptance 2026-12-08 at ed02ecde: regression build exit 0;
+focused 3/98, broader 537/3662, full Engine 8612/29524, Editor 1264/9739,
+Game 24/737 = 9900/40000, no failures or full-run skips. ZIP CRC good;
+all three processes exit 0. No native interactive switching or fresh coverage claim.

@@ -1,5 +1,7 @@
 #include <Editor/management/EditorRealmWorkspace.h>
 #include <Editor/management/RealmLoader.h>
+#include <Editor/management/AuthoredRealmBuilder.h>
+#include <Editor/management/RealmSnapshot.h>
 #include <Editor/EditorContext.h>
 #include <fstream>
 #include <sstream>
@@ -238,6 +240,75 @@ namespace Salix {
             throw std::runtime_error("unknown Realm document ID");
         } catch (const std::exception& e) {
             error = e.what();
+            return false;
+        }
+    }
+
+    bool EditorRealmWorkspace::save_active(const fs::path& requested,
+                                           std::string& error,std::string& warning) {
+        error.clear();warning.clear();
+        try {
+            if (!pimpl->active) throw std::runtime_error("no active Realm document");
+            auto& document=*pimpl->active->pimpl;
+            auto* manager=document.current_manager();
+            if (!manager || (pimpl->bound_context &&
+                pimpl->bound_context->editor_realm_manager.get()!=manager))
+                throw std::runtime_error("inconsistent active manager ownership");
+            const bool replace=requested.empty();
+            const auto target=replace ? document.source : requested;
+            if (!target.is_absolute()) throw std::runtime_error("absolute save path required");
+            for (const auto& part:target.relative_path())
+                if (part=="." || part=="..") throw std::runtime_error("save path contains dot segments");
+            const auto parent=fs::canonical(target.parent_path());
+            auto destination=parent/target.filename();
+            const auto realms=fs::canonical(pimpl->root/"Assets"/"Realms");
+            if (!below(realms,pimpl->root) ||
+                (!fs::equivalent(parent,realms) && !below(parent,realms)))
+                throw std::runtime_error("save destination must be below project Assets/Realms");
+            if (replace && (destination!=document.source ||
+                !pimpl->active->source_matches_disk()))
+                throw std::runtime_error("saved source changed outside the document");
+            if (!replace) {
+                for (const auto& other:pimpl->documents) {
+                    std::error_code ec;
+                    if (destination==other->source_path() ||
+                        fs::equivalent(destination,other->source_path(),ec))
+                        throw std::runtime_error("save destination belongs to an open document");
+                    // Windows case aliases of missing files are not equivalent.
+                    // Conservatively reserve their spellings within the same parent.
+                    auto left=destination.filename().wstring();
+                    auto right=other->source_path().filename().wstring();
+                    for (auto& ch:left) if(ch>=L'A' && ch<=L'Z') ch+=L'a'-L'A';
+                    for (auto& ch:right) if(ch>=L'A' && ch<=L'Z') ch+=L'a'-L'A';
+                    if (left==right && fs::equivalent(parent,other->source_path().parent_path(),ec))
+                        throw std::runtime_error("save destination belongs to an open document");
+                }
+            }
+            // No rewrite of unchanged source merely to normalize YAML.
+            if (replace && !pimpl->active->is_dirty()) return true;
+
+            // Prepare both baselines before any filesystem publication.
+            auto baseline=authored_baseline(document.name,manager->get_realm());
+            auto snapshot=std::make_unique<RealmSnapshot>(
+                RealmSnapshot::load_from_entity_archetype_vector(manager->get_realm()));
+            snapshot->set_source_file_path(destination.string());
+            std::optional<std::string> expected;
+            if (replace) expected=document.bytes;
+            std::string bytes;
+            auto result=publish_workspace_realm_save(manager->get_realm(),document.name,
+                pimpl->root.string(),destination.string(),expected,bytes);
+            if (!result.published) throw std::runtime_error(result.error);
+            // No reload, manager replacement, or selection invalidation.
+            // Raw baseline represents the exact current in-memory model;
+            // the writer canonicalizes reserved metadata in the saved YAML.
+            document.source.swap(destination);
+            document.bytes.swap(bytes);
+            document.baseline.swap(baseline);
+            manager->accept_saved_snapshot(std::move(snapshot));
+            warning.swap(result.cleanup_warning);
+            return true;
+        } catch (const std::exception& e) {
+            error=std::string("Save Realm: ")+e.what();
             return false;
         }
     }
