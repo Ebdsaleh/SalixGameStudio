@@ -12,6 +12,19 @@ namespace Salix {
                                            ProjectConfig& output,
                                            std::string& error);
 
+    // Capture the exact bytes from the same read used to validate the model.
+    // All outputs except error remain unchanged on failure.
+    SALIX_API bool read_project_descriptor_snapshot(const std::filesystem::path& file,
+        ProjectConfig& output,std::string& saved_bytes,std::string& error);
+
+    // Existing descriptor only. saved_bytes is the captured baseline, and is
+    // updated only on success. Unchanged config never rewrites the file.
+    // Changed canonical V1 YAML supported; reject unknown fields/JSON edits
+    // rather than lose unmodeled data. No workspace/Realm publication.
+    SALIX_API bool save_project_descriptor(const std::filesystem::path& file,
+        const ProjectConfig& config,std::string& saved_bytes,std::string& error,
+        std::string& warning);
+
     // Create a minimal authored Planar2D project in an existing empty
     // directory. Exact absolute .salixproj target; never overwrite. Stage
     // and preflight before publication. No selection, activation or root
@@ -23,6 +36,9 @@ namespace Salix {
     // Require a declared starting Realm with the authored Entities sequence.
     // This checks the document shape, not the validity of every Entity.
     // On failure both outputs remain unchanged.
+    SALIX_API bool read_editor_project_selection_snapshot(const std::filesystem::path& file,
+        ProjectConfig& output,std::filesystem::path& realm_file,std::string& saved_bytes,
+        std::string& error);
     SALIX_API bool read_editor_project_selection(const std::filesystem::path& file,
                                                  ProjectConfig& output,
                                                  std::filesystem::path& realm_file,

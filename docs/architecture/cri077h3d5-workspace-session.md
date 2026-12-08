@@ -58,3 +58,8 @@ changing strict parser, writer, descriptor scaffold, runtime selection,
 Open/Draft UI and external association. No blanket YAML association.
 No format code changes in h3d5. Guarded in-Editor New/Open Project,
 external Realm launch and F2 remain upcoming. Native validation pending.
+
+Native acceptance at 76f5c402: build exit 0; focused 3/61, broader 108/1210;
+full Engine 8617/29606, Editor 1296/10650, Game 24/737 = 9937/40993,
+zero failed/skipped. Owner manual 9/9. Automatic workspace restoration
+will become optional, separate from explicit Save Project.

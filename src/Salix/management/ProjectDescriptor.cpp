@@ -6,6 +6,7 @@
 #include <unordered_set>
 #include <utility>
 #include <array>
+#include <initializer_list>
 #include <atomic>
 #include <chrono>
 #include <iostream>
@@ -174,37 +175,193 @@ namespace Salix {
         }
     }
 
-    bool read_project_descriptor(const fs::path& file,ProjectConfig& output,std::string& error) {
+    namespace {
+        constexpr std::size_t descriptor_max_bytes=1024*1024;
+        std::string read_descriptor_bytes(const fs::path& file) {
+            require(fs::is_regular_file(file),"Project descriptor is not a regular file");
+            std::ifstream in(file,std::ios::binary);
+            require(in.is_open(),"Could not open project descriptor");
+            std::string bytes(descriptor_max_bytes+1,'\0');
+            in.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));
+            require(!in.bad(),"Could not read project descriptor");
+            bytes.resize(static_cast<std::size_t>(in.gcount()));
+            require(bytes.size()<=descriptor_max_bytes,"Project descriptor exceeds 1 MiB");
+            return bytes;
+        }
+        std::string descriptor_text(std::string bytes) {
+            require(bytes.find('\0')==std::string::npos,"Unsupported binary project descriptor");
+            if (bytes.compare(0,3,"\xef\xbb\xbf")==0) bytes.erase(0,3);
+            require(bytes.find_first_not_of(" \t\r\n")!=std::string::npos,"Empty project descriptor");
+            return bytes;
+        }
+        ProjectConfig parse_descriptor(const std::string& bytes) {
+            const auto content=descriptor_text(bytes);
+            const auto first=content.find_first_not_of(" \t\r\n");
+            auto next=content[first]=='{'?read_json(content):read_yaml(content);
+            validate(next);
+            return next;
+        }
+        bool same_config(const ProjectConfig& a,const ProjectConfig& b) {
+            const auto& x=a.project_data;const auto& y=b.project_data;
+            if(x.project_name!=y.project_name || x.starting_realm!=y.starting_realm ||
+                x.realms.size()!=y.realms.size()) return false;
+            for(std::size_t i=0;i<x.realms.size();++i)
+                if(x.realms[i].name!=y.realms[i].name || x.realms[i].path!=y.realms[i].path) return false;
+            const auto& r=a.rendering_settings;const auto& s=b.rendering_settings;
+            return a.build_settings.engine_version==b.build_settings.engine_version &&
+                a.build_settings.game_dll_name==b.build_settings.game_dll_name &&
+                r.version==s.version && r.intent==s.intent && r.logical_width==s.logical_width &&
+                r.logical_height==s.logical_height && r.pixels_per_unit==s.pixels_per_unit &&
+                r.presentation==s.presentation;
+        }
+        void known_fields(const YAML::Node& node,std::initializer_list<const char*> allowed) {
+            check_map(node);
+            for(const auto& field:node) {
+                bool known=false;
+                for(const auto* key:allowed) if(field.first.Scalar()==key) {known=true;break;}
+                require(known,"Descriptor contains unmodeled fields; explicit migration required");
+                require(field.first.Tag()=="?" || field.first.Tag()=="!" || field.first.Tag().empty(),
+                        "Explicit descriptor YAML tags require migration");
+            }
+        }
+        // Only ordinary V1 YAML is writable at this gate. In particular do
+        // not silently strip extension fields, legacy aliases or explicit tags.
+        void require_writable_yaml(const std::string& bytes) {
+            const auto content=descriptor_text(bytes);
+            require(content[content.find_first_not_of(" \t\r\n")]!='{',
+                    "Modified JSON descriptor requires explicit migration to editable YAML");
+            const auto root=YAML::Load(content);
+            known_fields(root,{"format_version","project_data","build_settings","rendering_settings"});
+            const auto data=root["project_data"];
+            known_fields(data,{"project_name","realms","starting_realm","project_path","project_file"});
+            for(const auto& realm:data["realms"]) known_fields(realm,{"name","path"});
+            known_fields(root["build_settings"],{"engine_version","game_dll_name"});
+            if(root["rendering_settings"].IsDefined())
+                known_fields(root["rendering_settings"],{"version","intent","logical_width",
+                    "logical_height","pixels_per_unit","presentation"});
+            // A bounded tree walk refuses explicit tags anywhere, including
+            // scalar values. No recursive alias graph traversal without a cap.
+            std::size_t budget=100000;
+            const auto inspect=[&](const auto& self,const YAML::Node& node,unsigned depth)->void {
+                require(depth<=32 && budget>0,"Descriptor property tree too complex");
+                --budget;
+                const auto tag=node.Tag();
+                require(tag=="?" || tag=="!" || tag.empty(),"Explicit descriptor YAML tags require migration");
+                if(node.IsMap()) for(const auto& entry:node) {self(self,entry.first,depth+1);self(self,entry.second,depth+1);}
+                else if(node.IsSequence()) for(const auto& item:node) self(self,item,depth+1);
+            };
+            inspect(inspect,root,0);
+        }
+        std::string emit_descriptor(const ProjectConfig& config) {
+            YAML::Node root(YAML::NodeType::Map);
+            root["format_version"]=1;
+            auto data=root["project_data"];
+            data["project_name"]=config.project_data.project_name;
+            YAML::Node realms(YAML::NodeType::Sequence);
+            for(const auto& realm:config.project_data.realms) {
+                YAML::Node item(YAML::NodeType::Map);
+                item["name"]=realm.name;item["path"]=realm.path;realms.push_back(item);
+            }
+            data["realms"]=realms;data["starting_realm"]=config.project_data.starting_realm;
+            auto build=root["build_settings"];
+            build["engine_version"]=config.build_settings.engine_version;
+            build["game_dll_name"]=config.build_settings.game_dll_name;
+            auto render=root["rendering_settings"];
+            const auto& r=config.rendering_settings;
+            render["version"]=r.version;
+            render["intent"]=r.intent==ProjectRenderingIntent::Planar2D?"Planar2D":
+                r.intent==ProjectRenderingIntent::Spatial?"Spatial":"Legacy";
+            render["logical_width"]=r.logical_width;render["logical_height"]=r.logical_height;
+            render["pixels_per_unit"]=r.pixels_per_unit;render["presentation"]=r.presentation;
+            YAML::Emitter emitter;
+            emitter<<root;
+            require(emitter.good(),"Project descriptor emission failed");
+            return std::string(emitter.c_str())+'\n';
+        }
+        void check_descriptor_destination(const fs::path& file) {
+            require(file.is_absolute() && fs::is_directory(file.parent_path()),"Absolute descriptor path required");
+            auto extension=file.extension().string();
+            for(auto& ch:extension) if(ch>='A'&&ch<='Z') ch=static_cast<char>(ch-'A'+'a');
+            require(extension==".salixproj","Expected .salixproj destination");
+            const auto attributes=GetFileAttributesW(file.c_str());
+            require(fs::symlink_status(file).type()==fs::file_type::regular &&
+                attributes!=INVALID_FILE_ATTRIBUTES && !(attributes&FILE_ATTRIBUTE_REPARSE_POINT) &&
+                fs::hard_link_count(file)==1,"Descriptor must be an ordinary single-link file");
+        }
+    }
+
+    bool read_project_descriptor_snapshot(const fs::path& file,ProjectConfig& output,
+                                          std::string& saved_bytes,std::string& error) {
         try {
             require(!file.empty(),"Empty project descriptor path");
             const auto selected=fs::absolute(file).lexically_normal();
-            require(fs::is_regular_file(selected),"Project descriptor is not a regular file");
-            constexpr std::size_t max_bytes=1024*1024;
-            std::ifstream in(selected,std::ios::binary);
-            require(in.is_open(),"Could not open project descriptor");
-            std::string content(max_bytes+1,'\0');
-            in.read(content.data(),static_cast<std::streamsize>(content.size()));
-            require(!in.bad(),"Could not read project descriptor");
-            content.resize(static_cast<std::size_t>(in.gcount()));
-            require(content.size()<=max_bytes,"Project descriptor exceeds 1 MiB");
-            require(content.find('\0')==std::string::npos,"Unsupported binary project descriptor");
-            if (content.compare(0,3,"\xef\xbb\xbf")==0) content.erase(0,3);
-            const auto first=content.find_first_not_of(" \t\r\n");
-            require(first!=std::string::npos,"Empty project descriptor");
-            // Block-style YAML is the canonical editable format. A
-            // leading JSON object selects strict JSON; no format guessing
-            // after a parse failure. Binary deployment is not implemented.
-            auto next=content[first]=='{'?read_json(content):read_yaml(content);
-            validate(next);
+            auto bytes=read_descriptor_bytes(selected);
+            auto next=parse_descriptor(bytes);
             next.project_data.project_path=selected.parent_path().string();
             next.project_data.project_file_name=selected.filename().string();
             output=std::move(next);
+            saved_bytes.swap(bytes);
             error.clear();
             return true;
-        } catch (const std::exception& e) {
-            error=e.what();
-            return false;
+        } catch(const std::exception& e) {error=e.what();return false;}
+    }
+
+    bool read_project_descriptor(const fs::path& file,ProjectConfig& output,std::string& error) {
+        std::string bytes;
+        return read_project_descriptor_snapshot(file,output,bytes,error);
+    }
+
+    bool save_project_descriptor(const fs::path& file,const ProjectConfig& config,
+                                 std::string& saved_bytes,std::string& error,std::string& warning) {
+        fs::path stage;
+        bool published=false;
+        error.clear();warning.clear();
+        try {
+            check_descriptor_destination(file);
+            const auto selected=fs::absolute(file).lexically_normal();
+            require(fs::path(config.project_data.project_path).is_absolute() &&
+                fs::equivalent(fs::path(config.project_data.project_path),selected.parent_path()) &&
+                fs::path(config.project_data.project_file_name)==selected.filename(),
+                "Project configuration identity does not match descriptor");
+            require(read_descriptor_bytes(selected)==saved_bytes,
+                    "Project descriptor changed outside the Editor");
+            const auto baseline=parse_descriptor(saved_bytes);
+            validate(config);
+            if(same_config(baseline,config)) return true;
+            require_writable_yaml(saved_bytes);
+            const auto attributes=GetFileAttributesW(selected.c_str());
+            require(attributes!=INVALID_FILE_ATTRIBUTES && !(attributes&FILE_ATTRIBUTE_READONLY),
+                    "Project descriptor is read-only");
+            auto candidate=emit_descriptor(config);
+            require(candidate.size()<=descriptor_max_bytes,"Project descriptor exceeds 1 MiB");
+            require(same_config(parse_descriptor(candidate),config),"Descriptor roundtrip mismatch");
+            static std::atomic<unsigned long long> serial{0};
+            for(int i=0;i<32;++i) {
+                auto path=selected.parent_path()/("salix-project-save-stage-"+std::to_string(
+                    std::chrono::steady_clock::now().time_since_epoch().count())+"-"+std::to_string(++serial));
+                if(fs::create_directory(path)) {stage=std::move(path);break;}
+            }
+            require(!stage.empty(),"Could not reserve descriptor stage");
+            const auto staged=stage/"descriptor";
+            std::ofstream out(staged,std::ios::binary);
+            out.write(candidate.data(),static_cast<std::streamsize>(candidate.size()));
+            out.close();require(out.good(),"Could not write descriptor stage");
+            require(read_descriptor_bytes(staged)==candidate,"Descriptor stage readback mismatch");
+            check_descriptor_destination(selected);
+            require(read_descriptor_bytes(selected)==saved_bytes,
+                    "Project descriptor changed outside the Editor");
+            if(!MoveFileExW(staged.c_str(),selected.c_str(),MOVEFILE_REPLACE_EXISTING))
+                throw std::system_error(static_cast<int>(GetLastError()),std::system_category(),
+                    "Project descriptor publication failed");
+            saved_bytes.swap(candidate);
+            published=true;
+        } catch(const std::exception& e) {error=e.what();}
+        if(!stage.empty()) {
+            std::error_code ec,dir_ec;
+            fs::remove(stage/"descriptor",ec);fs::remove(stage,dir_ec);
+            if(ec||dir_ec) warning="Project descriptor stage cleanup failed";
         }
+        return published;
     }
 
     bool create_authored_project(const fs::path& file,std::string& error) {
@@ -332,10 +489,11 @@ Entities:
         return published;
     }
 
-    bool read_editor_project_selection(const fs::path& file,ProjectConfig& output,
-                                       fs::path& realm_file,std::string& error) {
+    bool read_editor_project_selection_snapshot(const fs::path& file,ProjectConfig& output,
+                                       fs::path& realm_file,std::string& saved_bytes,std::string& error) {
         ProjectConfig next;
-        if (!read_project_descriptor(file,next,error)) return false;
+        std::string bytes;
+        if (!read_project_descriptor_snapshot(file,next,bytes,error)) return false;
         try {
             const auto& data=next.project_data;
             require(!data.starting_realm.empty(),"Editor requires a declared starting Realm");
@@ -355,11 +513,18 @@ Entities:
                     "Editor requires an authored Realm with an Entities sequence; runtime Realm conversion is not supported");
             output=std::move(next);
             realm_file=std::move(candidate);
+            saved_bytes.swap(bytes);
             error.clear();
             return true;
         } catch (const std::exception& e) {
             error=e.what();
             return false;
         }
+    }
+
+    bool read_editor_project_selection(const fs::path& file,ProjectConfig& output,
+                                       fs::path& realm_file,std::string& error) {
+        std::string bytes;
+        return read_editor_project_selection_snapshot(file,output,realm_file,bytes,error);
     }
 }

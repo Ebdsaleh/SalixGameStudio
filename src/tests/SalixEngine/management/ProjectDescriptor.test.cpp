@@ -349,3 +349,95 @@ TEST_SUITE("CRI077j_Project") {
         CHECK(std::distance(fs::directory_iterator(parent),fs::directory_iterator{})==2);
     }
 }
+
+TEST_SUITE("CRI078a1_ProjectDescriptorSave") {
+    using namespace Salix;
+    namespace fs=std::filesystem;
+    static std::string descriptor_bytes(const fs::path& p) {
+        std::ifstream in(p,std::ios::binary);std::ostringstream out;out<<in.rdbuf();return out.str();
+    }
+
+    TEST_CASE("Verified project configuration publication does not write Realms or workspace preferences") {
+        DescriptorRoot temp;
+        const auto file=temp.write("Ghost.salixproj",yaml);
+        REQUIRE(fs::create_directories(temp.root/"Assets/Realms"));
+        const auto realm=temp.write("Assets/Realms/start.yaml","Entities: []\n");
+        const auto workspace=temp.write("Ghost.salixproj.editor-workspace","retained workspace");
+        const auto layout=temp.write("Ghost.salixproj.editor-layout","retained layout");
+        ProjectConfig config;fs::path selected;
+        std::string bytes,error,warning;
+        REQUIRE(read_editor_project_selection_snapshot(file,config,selected,bytes,error));
+        CHECK(bytes==yaml);CHECK(fs::equivalent(selected,realm));
+        const auto old_time=fs::last_write_time(file);
+        REQUIRE(save_project_descriptor(file,config,bytes,error,warning));
+        CHECK(bytes==yaml);CHECK(fs::last_write_time(file)==old_time);
+        config.project_data.project_name="Changed project";
+        config.project_data.realms.emplace_back("Next","Assets/Realms/next.yaml");
+        config.build_settings.game_dll_name="NewGame.dll";
+        config.rendering_settings.logical_width=1920;
+        config.rendering_settings.pixels_per_unit=81.125f;
+        INFO(error);REQUIRE(save_project_descriptor(file,config,bytes,error,warning));
+        CHECK(error.empty());CHECK(bytes==descriptor_bytes(file));CHECK(bytes!=yaml);
+        ProjectConfig loaded;REQUIRE(read_project_descriptor(file,loaded,error));
+        CHECK(loaded.project_data.project_name=="Changed project");
+        CHECK(loaded.project_data.starting_realm=="Start");
+        REQUIRE(loaded.project_data.realms.size()==2);
+        CHECK(loaded.project_data.realms[1].path=="Assets/Realms/next.yaml");
+        CHECK(loaded.build_settings.game_dll_name=="NewGame.dll");
+        CHECK(loaded.rendering_settings.logical_width==1920);
+        CHECK(loaded.rendering_settings.pixels_per_unit==81.125f);
+        CHECK(descriptor_bytes(realm)=="Entities: []\n");
+        CHECK(descriptor_bytes(workspace)=="retained workspace");
+        CHECK(descriptor_bytes(layout)=="retained layout");
+        CHECK_FALSE(fs::exists(temp.root/"Assets/Realms/next.yaml"));
+        CHECK(std::distance(fs::directory_iterator(temp.root),fs::directory_iterator{})==4);
+    }
+
+    TEST_CASE("Conflict invalid configuration and identity mismatch retain exact descriptor baseline") {
+        DescriptorRoot temp;const auto file=temp.write("Ghost.salixproj",yaml);
+        ProjectConfig config;std::string bytes,error,warning;
+        REQUIRE(read_project_descriptor_snapshot(file,config,bytes,error));
+        config.project_data.starting_realm="Missing";
+        CHECK_FALSE(save_project_descriptor(file,config,bytes,error,warning));
+        CHECK(bytes==yaml);CHECK(descriptor_bytes(file)==yaml);
+        config.project_data.starting_realm="Start";
+        config.project_data.project_name="Edited";
+        const auto other=temp.write("Other.salixproj",yaml);
+        CHECK_FALSE(save_project_descriptor(other,config,bytes,error,warning));
+        CHECK(descriptor_bytes(other)==yaml);
+        const auto changed=yaml+"# External edit\n";
+        temp.write("Ghost.salixproj",changed);
+        CHECK_FALSE(save_project_descriptor(file,config,bytes,error,warning));
+        CHECK(error.find("changed outside")!=std::string::npos);
+        CHECK(bytes==yaml);CHECK(descriptor_bytes(file)==changed);
+        fs::remove(file);
+        CHECK_FALSE(save_project_descriptor(file,config,bytes,error,warning));
+        CHECK_FALSE(fs::exists(file));CHECK(bytes==yaml);
+    }
+
+    TEST_CASE("Unknown metadata and legacy JSON are preserved unchanged; edited unsupported formats fail closed") {
+        DescriptorRoot temp;
+        const auto extended=yaml+"editor: {workspace: [A, B]}\n";
+        const auto file=temp.write("Extended.salixproj",extended);
+        ProjectConfig config;std::string bytes,error,warning;
+        REQUIRE(read_project_descriptor_snapshot(file,config,bytes,error));
+        REQUIRE(save_project_descriptor(file,config,bytes,error,warning));
+        CHECK(bytes==extended);CHECK(descriptor_bytes(file)==extended);
+        config.project_data.project_name="Edited";
+        CHECK_FALSE(save_project_descriptor(file,config,bytes,error,warning));
+        CHECK(error.find("unmodeled")!=std::string::npos);
+        CHECK(bytes==extended);CHECK(descriptor_bytes(file)==extended);
+        const auto json=R"({"project_data":{"project_name":"Direct","realms":[],"starting_realm":""},"build_settings":{"engine_version":"0.1.0","game_dll_name":""}})";
+        const auto j=temp.write("Legacy.salixproj",json);
+        REQUIRE(read_project_descriptor_snapshot(j,config,bytes,error));
+        REQUIRE(save_project_descriptor(j,config,bytes,error,warning));
+        CHECK(descriptor_bytes(j)==json);
+        config.project_data.project_name="Edited JSON";
+        CHECK_FALSE(save_project_descriptor(j,config,bytes,error,warning));
+        CHECK(error.find("migration")!=std::string::npos);
+        CHECK(bytes==json);CHECK(descriptor_bytes(j)==json);
+        const auto broken=temp.write("Broken.salixproj","invalid");
+        CHECK_FALSE(read_project_descriptor_snapshot(broken,config,bytes,error));
+        CHECK(bytes==json);CHECK(config.project_data.project_name=="Edited JSON");
+    }
+}
