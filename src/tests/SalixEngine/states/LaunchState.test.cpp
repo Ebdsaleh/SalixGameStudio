@@ -1361,3 +1361,37 @@ TEST_SUITE("CRI078a2b_ProjectBrowseDirectory") {
         launch.on_exit();
     }
 }
+
+TEST_SUITE("CRI078b1_LaunchContinuation") {
+    TEST_CASE("Preselected Editor descriptor is consumed once and rejected continuation remains interactive") {
+        Batch7247ProjectRootGuard guard;
+        Batch7247ImGuiFrame frame;MockEngineInterface engine;Salix::ProjectManager projects;
+        Batch7247LaunchGui gui;
+        Cri077p2OpenProject project;
+        const auto descriptor=project.descriptor("Next.salixproj");
+        Salix::LaunchState next(descriptor);
+        next.on_enter(batch7247_launch_context(engine,&gui,&projects));
+        frame.run([&]{next.update(0);});
+        CHECK(engine.switch_state_calls==1);
+        CHECK(engine.current_state==Salix::AppStateType::Editor);
+        CHECK(projects.get_project_to_load()==descriptor);
+        CHECK(next.initial_editor_project().empty());
+        frame.run([&]{next.update(0);});
+        CHECK(engine.switch_state_calls==1);
+        next.on_exit();
+        projects.set_project_to_load("");projects.set_loaded_project_directory("");
+        Salix::g_project_root_path.clear();
+        Salix::LaunchState rejected((project.root/"Missing.salixproj").string());
+        rejected.on_enter(batch7247_launch_context(engine,&gui,&projects));
+        frame.run([&]{rejected.update(0);});
+        CHECK(rejected.initial_editor_project().empty());
+        CHECK(engine.switch_state_calls==1);
+        CHECK(projects.get_project_to_load().empty());
+        CHECK(Salix::g_project_root_path.empty());
+        rejected.set_launch_target_for_testing(descriptor);
+        REQUIRE(frame.activate_button("Welcome to Salix Game Studio!","Open Project",[&]{rejected.update(0);}));
+        CHECK(engine.switch_state_calls==2);
+        CHECK(projects.get_project_to_load()==descriptor);
+        rejected.on_exit();
+    }
+}

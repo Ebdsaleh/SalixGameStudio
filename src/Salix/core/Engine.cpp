@@ -47,6 +47,7 @@
 // Asset management includes
 #include <Salix/assets/AssetManager.h>
 #include <Salix/management/ProjectManager.h>
+#include <Salix/management/ProjectDescriptor.h>
 // Events includes
 #include <Salix/events/IEventPoller.h>
 #include <Salix/events/sdl/SDLEventPoller.h>
@@ -94,7 +95,7 @@ namespace Salix {
         bool is_running;
         std::weak_ptr<bool> shutdown_request;
         std::weak_ptr<bool> return_authorization;
-        std::unique_ptr<IAppState> pending_launcher;
+        std::unique_ptr<LaunchState> pending_launcher;
         float time_scale = 1.0f;
         float dpi_scale = 1.0f;
         RendererType renderer_type;
@@ -657,6 +658,11 @@ namespace Salix {
     }
 
     bool Engine::request_return_to_launcher(const std::shared_ptr<bool>& authorization) {
+        return request_return_to_launcher(authorization,{});
+    }
+
+    bool Engine::request_return_to_launcher(const std::shared_ptr<bool>& authorization,
+        const std::string& editor_project) {
         const auto active=pimpl->shutdown_request.lock();
         // This is a cooperative main-thread contract, not a general state
         // switch or proof of readiness. The Editor must resolve documents.
@@ -668,7 +674,14 @@ namespace Salix {
             return false;
         // Allocate before accepting the request, so failure cannot destroy
         // or otherwise disturb the outgoing session.
-        auto launcher=std::make_unique<LaunchState>();
+        if (!editor_project.empty()) {
+            ProjectConfig config;std::filesystem::path realm;std::string error;
+            if (!pimpl->editor_state_factory || !pimpl->gui_system ||
+                !std::filesystem::path(editor_project).is_absolute() ||
+                !read_editor_project_selection(editor_project,config,realm,error))
+                return false;
+        }
+        auto launcher=std::make_unique<LaunchState>(editor_project);
         pimpl->return_authorization=authorization;
         pimpl->pending_launcher=std::move(launcher);
         return true;
@@ -700,6 +713,16 @@ namespace Salix {
             if (authorization && authorization==pimpl->shutdown_request.lock())
                 *authorization=false;
             return;
+        }
+        // A selected project may have disappeared while the outgoing frame
+        // was presented. Do not detach the old Editor if preflight now fails.
+        if (!launcher->initial_editor_project().empty()) {
+            ProjectConfig config;std::filesystem::path realm;std::string error;
+            if (!read_editor_project_selection(launcher->initial_editor_project(),config,realm,error)) {
+                std::cerr<<"Engine::finish_return_to_launcher - Open Project rejected: "<<error<<'\n';
+                *authorization=false;
+                return;
+            }
         }
         // Platform window rendering can leave a different GL context current.
         // Restore the main context before deleting outgoing render targets.

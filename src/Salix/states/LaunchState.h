@@ -2,6 +2,7 @@
 #pragma once
 #include <Salix/core/InitContext.h>
 #include <Salix/states/IAppState.h>
+#include <string>
 
 namespace Salix {
 
@@ -10,6 +11,8 @@ namespace Salix {
     class SALIX_API LaunchState : public IAppState{
         public:
             LaunchState();
+            explicit LaunchState(const std::string& initial_editor_project);
+            const std::string& initial_editor_project() const;
             virtual ~LaunchState();
 
             // Implement IAppState interface

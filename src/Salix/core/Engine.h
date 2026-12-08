@@ -13,6 +13,7 @@
 #include <Salix/states/IAppState.h>     // This defines AppStateType.
 #include <Salix/core/EngineMode.h>
 #include <memory>                       // For std::unique_ptr.
+#include <string>
 #include <vector>                       // For the state stack.
 
 namespace Salix {
@@ -49,6 +50,10 @@ namespace Salix {
             // Only the active Editor's live shutdown lease can authorize
             // a return. Queue a fresh Launcher; never replace the state here.
             bool request_return_to_launcher(const std::shared_ptr<bool>& authorization);
+            // Same authorized post-frame teardown, then one automatic
+            // validated Editor selection through the fresh Launcher.
+            bool request_return_to_launcher(const std::shared_ptr<bool>& authorization,
+                const std::string& editor_project);
             void push_state(IAppState* state);
             void pop_state();
             void change_state(IAppState* state);

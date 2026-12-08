@@ -17,6 +17,11 @@ namespace Salix {
     SALIX_API bool read_project_descriptor_snapshot(const std::filesystem::path& file,
         ProjectConfig& output,std::string& saved_bytes,std::string& error);
 
+    // Compare modeled configuration with captured bytes, without disk I/O.
+    // Derived descriptor location fields are not authored configuration.
+    SALIX_API bool project_configuration_matches_snapshot(const ProjectConfig& config,
+        const std::string& saved_bytes);
+
     // Existing descriptor only. saved_bytes is the captured baseline, and is
     // updated only on success. Unchanged config never rewrites the file.
     // Changed canonical V1 YAML supported; reject unknown fields/JSON edits

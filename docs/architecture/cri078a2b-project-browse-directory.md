@@ -33,3 +33,7 @@ dialog config; real native directory browsing must be manually tested.
 Expected 9946 cases (8622/1300/24), native pending.
 Next: configuration dirty-state/close protection, then explicit
 Save Workspace and optional auto restoration. No recovery expansion.
+
+Native acceptance at 6ae8bce3: build exit 0; focused 2/35; broader
+Engine 287/849 and Editor 12/319; full 9946/41221, all processes exit 0,
+zero full failures/skips. Owner manual 7/7; application exit 0.

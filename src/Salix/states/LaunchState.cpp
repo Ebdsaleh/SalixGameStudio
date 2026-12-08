@@ -20,6 +20,7 @@
 #include <Salix/gui/DialogBox.h>
 #include <ImGuiFileDialog.h>
 #include <memory>
+#include <utility>
 #include <iostream>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -38,6 +39,7 @@ namespace Salix {
         std::array<char,4096> launch_target{};
         std::array<char,256> runtime_export_filename{};
         std::string runtime_export_error;
+        std::string initial_editor_project;
         // Dialog registry outlives states. Each entry has its own lifetime.
         std::shared_ptr<int> callback_lifetime;
 
@@ -63,6 +65,12 @@ namespace Salix {
         
      };
     LaunchState::LaunchState() : pimpl(std::make_unique<Pimpl>()) {}
+    LaunchState::LaunchState(const std::string& initial_editor_project) : LaunchState() {
+        pimpl->initial_editor_project=initial_editor_project;
+    }
+    const std::string& LaunchState::initial_editor_project() const {
+        return pimpl->initial_editor_project;
+    }
     LaunchState::~LaunchState() { pimpl->callback_lifetime.reset(); }
 
     void LaunchState::on_enter(const InitContext& new_context) {
@@ -107,7 +115,20 @@ namespace Salix {
             pimpl->is_first_frame = false;
         }
 
-        pimpl->reset_transition_flags(); 
+        pimpl->reset_transition_flags();
+
+        // One-shot continuation of an authorized Editor project switch.
+        // The ordinary Launcher selection performs the final preflight.
+        if (!pimpl->initial_editor_project.empty()) {
+            auto selected=std::move(pimpl->initial_editor_project);
+            pimpl->initial_editor_project.clear();
+            pimpl->select_open_project(selected);
+            if (pimpl->should_switch_to_editor) {
+                pimpl->handle_transitions();
+                return;
+            }
+            // Rejected after old session closed: leave Launcher interactive.
+        }
 
         if (pimpl->context.gui) {
             

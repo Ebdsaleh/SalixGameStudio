@@ -311,6 +311,12 @@ namespace Salix {
         return read_project_descriptor_snapshot(file,output,bytes,error);
     }
 
+    bool project_configuration_matches_snapshot(const ProjectConfig& config,
+        const std::string& saved_bytes) {
+        try { return same_config(parse_descriptor(saved_bytes),config); }
+        catch (const std::exception&) { return false; }
+    }
+
     bool save_project_descriptor(const fs::path& file,const ProjectConfig& config,
                                  std::string& saved_bytes,std::string& error,std::string& warning) {
         fs::path stage;
