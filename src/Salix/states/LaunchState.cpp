@@ -38,6 +38,8 @@ namespace Salix {
         std::array<char,4096> launch_target{};
         std::array<char,256> runtime_export_filename{};
         std::string runtime_export_error;
+        // Dialog registry outlives states. Each entry has its own lifetime.
+        std::shared_ptr<int> callback_lifetime;
 
 
         // dialog box references
@@ -61,10 +63,12 @@ namespace Salix {
         
      };
     LaunchState::LaunchState() : pimpl(std::make_unique<Pimpl>()) {}
-    LaunchState::~LaunchState() {}
+    LaunchState::~LaunchState() { pimpl->callback_lifetime.reset(); }
 
     void LaunchState::on_enter(const InitContext& new_context) {
         std::cout << "Entering LaunchState..." << std::endl;
+        pimpl->callback_lifetime=std::make_shared<int>(0);
+        pimpl->is_first_frame=true;
         pimpl->context = new_context;
         pimpl->launch_target.fill('\0');
         pimpl->runtime_export_filename.fill('\0');
@@ -84,6 +88,7 @@ namespace Salix {
 
 
     void LaunchState::on_exit() {
+        pimpl->callback_lifetime.reset();
         std::cout << "Exiting LaunchState..." << std::endl;
         if (pimpl->context.renderer) {
             
@@ -267,6 +272,7 @@ namespace Salix {
     }
 
     void LaunchState::Pimpl::create_dialog_boxes() {
+        const std::weak_ptr<int> lifetime=callback_lifetime;
 
         // New Project
         
@@ -276,9 +282,14 @@ namespace Salix {
             DialogType::File,
             true);
         
+        if (!new_project_dialog) {
+            runtime_export_error="Could not register New Project dialog.";
+            return;
+        }
         new_project_dialog->set_filters(std::string("Salix Project (*.salixproj){.salixproj},All files (*.*){.*}"));
 
-        new_project_dialog->set_callback([this](const FileDialogResult& result) {
+        new_project_dialog->set_callback([this,lifetime](const FileDialogResult& result) {
+            if (lifetime.expired()) return;
             
             if (result.is_ok) {
                 runtime_export_error.clear();
@@ -304,9 +315,14 @@ namespace Salix {
             DialogType::File,
             false);
 
+        if (!open_project_dialog) {
+            runtime_export_error="Could not register Open Project dialog.";
+            return;
+        }
         open_project_dialog->set_filters(std::string("Project descriptors{.salixproj,.json},All files (*.*){.*}"));
 
-        open_project_dialog->set_callback([this](const FileDialogResult& result) {
+        open_project_dialog->set_callback([this,lifetime](const FileDialogResult& result) {
+            if (lifetime.expired()) return;
             
             if (result.is_ok) {
                 select_open_project(result.file_path_name);
@@ -323,9 +339,14 @@ namespace Salix {
            DialogType::File,
            false);
 
+        if (!run_project_dialog) {
+            runtime_export_error="Could not register Run Project dialog.";
+            return;
+        }
         run_project_dialog->set_filters(std::string("Project or Runtime Realm{.salixproj,.json},Salix Project{.salixproj},Runtime JSON{.json},All files (*.*){.*}"));
 
-        run_project_dialog->set_callback([this](const FileDialogResult& result) {
+        run_project_dialog->set_callback([this,lifetime](const FileDialogResult& result) {
+            if (lifetime.expired()) return;
             
             if (result.is_ok) {
                 select_run_target(result.file_path_name);

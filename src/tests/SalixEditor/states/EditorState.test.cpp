@@ -154,7 +154,8 @@ struct StartupRenderer : OpenGLRenderer {
     void set_active_camera(ICamera* c)override{camera=c;}
     ICamera* get_active_camera()override{return camera;}
     ImTextureID get_framebuffer_texture_id(uint32_t)override{return ImTextureID(0);}
-    void delete_framebuffer(uint32_t)override{}
+    std::vector<uint32_t> deleted_targets;
+    void delete_framebuffer(uint32_t id)override{deleted_targets.push_back(id);}
 };
 struct StartupFixture {
     WindowProbe window; StartupRenderer renderer; ApplicationConfig app{};
@@ -990,6 +991,7 @@ TEST_SUITE("CRI077p2a_Editor") {
 
 
 #include <Editor/panels/RealmPortalPanel.h>
+#include <Editor/panels/RealmDesignerPanel.h>
 TEST_SUITE("CRI077d1a") {
     TEST_CASE("EditorState keeps Designer and GUI running when explicit planar Portal has no native context") {
         FrameFixture f("Planar2D");
@@ -2114,5 +2116,56 @@ TEST_SUITE("CRI077h3d3_RealmMenu") {
         CHECK(w->size()==1);CHECK(w->active_document()==first);
         CHECK_FALSE(first->is_dirty());
         CHECK(f.gui.current->StyleVarStack.Size==0);
+    }
+}
+
+TEST_SUITE("CRI077h3d4a_SessionExit") {
+    using namespace EditorCri;
+    TEST_CASE("Explicit Editor exit detaches subscribers and targets before fresh session on same services") {
+        FrameFixture f;f.frame();f.frame();
+        auto& startup=f.startup;auto& state=startup.f.state;
+        auto* ctx=f.context();REQUIRE(ctx);
+        auto* mirror=dynamic_cast<ScryingMirrorPanel*>(state.get_panel_for_testing("Scrying Mirror Panel"));
+        auto* designer=dynamic_cast<RealmDesignerPanel*>(state.get_panel_for_testing("Realm Designer Panel"));
+        auto* portal=dynamic_cast<RealmPortalPanel*>(state.get_panel_for_testing("Realm Portal Panel"));
+        REQUIRE(mirror);REQUIRE(designer);REQUIRE(portal);
+        auto a=designer->get_framebuffer_id(),b=portal->get_framebuffer_id();
+        REQUIRE(a!=0);REQUIRE(b!=0);REQUIRE(a!=b);
+        auto& renderer=startup.renderer;
+        const auto deleted=renderer.deleted_targets.size();
+        auto token=ctx->realm_edit_token();
+        const auto before=read_text("Assets/Realms/start.yaml");
+        state.on_exit();
+        CHECK(token.expired());CHECK(renderer.get_active_camera()==nullptr);
+        CHECK(designer->get_framebuffer_id()==0);CHECK(portal->get_framebuffer_id()==0);
+        REQUIRE(renderer.deleted_targets.size()==deleted+2);
+        CHECK(renderer.deleted_targets[deleted]==a);CHECK(renderer.deleted_targets[deleted+1]==b);
+        // A live old object makes failure deterministic rather than dereferencing
+        // freed memory if a subscription accidentally remains.
+        startup.f.events.dispatch(EntitySelectedEvent(id(11)));
+        startup.f.events.process_queue();
+        CHECK_FALSE(mirror->get_selected_entity_id_for_testing().is_valid());
+        CHECK_FALSE(ctx->selected_entity_id.is_valid());
+        const auto creates=renderer.creates;
+        f.frame();state.render(&renderer);
+        CHECK(renderer.creates==creates);CHECK(renderer.deleted_targets.size()==deleted+2);
+        CHECK(read_text("Assets/Realms/start.yaml")==before);
+        EditorState fresh;fresh.on_enter(startup.f.init);
+        auto* fresh_ctx=fresh.get_context_for_testing();REQUIRE(fresh_ctx);
+        REQUIRE(fresh_ctx!=ctx);
+        f.gui.frame([&]{fresh.update(.016f);});
+        f.gui.frame([&]{fresh.update(.016f);});
+        auto* fresh_camera=renderer.get_active_camera();REQUIRE(fresh_camera);
+        state.on_exit(); // Must not detach the new session's camera or targets.
+        CHECK(renderer.get_active_camera()==fresh_camera);
+        startup.f.events.dispatch(EntitySelectedEvent(id(11)));
+        startup.f.events.process_queue();
+        auto* fresh_mirror=dynamic_cast<ScryingMirrorPanel*>(fresh.get_panel_for_testing("Scrying Mirror Panel"));
+        REQUIRE(fresh_mirror);
+        CHECK(fresh_mirror->get_selected_entity_id_for_testing()==id(11));
+        CHECK_FALSE(mirror->get_selected_entity_id_for_testing().is_valid());
+        fresh.on_exit();
+        CHECK(renderer.get_active_camera()==nullptr);
+        CHECK(read_text("Assets/Realms/start.yaml")==before);
     }
 }

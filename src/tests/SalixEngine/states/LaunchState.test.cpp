@@ -22,6 +22,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <functional>
 
 namespace {
 
@@ -1211,5 +1212,68 @@ TEST_SUITE("CRI077j_Launch") {
         REQUIRE(Salix::read_editor_project_selection(descriptor,config,realm,error));
         CHECK(config.rendering_settings.intent==Salix::ProjectRenderingIntent::Planar2D);
         CHECK(realm==parent/"Assets/Realms/Main.yaml");
+    }
+}
+
+TEST_SUITE("CRI077h3d4a_LaunchCallbacks") {
+    TEST_CASE("Retained launcher callbacks expire on exit and destruction; new entry rebinds existing dialogs") {
+        Batch7247ProjectRootGuard guard;
+        Batch7247ImGuiFrame frame;MockEngineInterface engine;Salix::ProjectManager projects;
+        class ReusedGui : public Batch7247LaunchGui {
+        public:
+            Salix::DialogBox* create_dialog(std::string& key,std::string& title,
+                Salix::DialogType type,bool overwrite) override {
+                if (auto* existing=get_dialog(key)) return existing;
+                return Batch7247LaunchGui::create_dialog(key,title,type,overwrite);
+            }
+        } gui;
+        Cri077p2OpenProject project;
+        const auto descriptor=project.descriptor("Existing.salixproj");
+        Cri077p2OpenProject runtime_project;
+        Salix::FileDialogResult run{};run.is_ok=true;
+        run.file_path_name=runtime_project.runtime_descriptor("Runtime.salixproj");
+        const auto new_dir=project.root/"New";
+        REQUIRE(std::filesystem::create_directory(new_dir));
+        Salix::FileDialogResult open{};open.is_ok=true;open.file_path_name=descriptor;
+        Salix::FileDialogResult create{};create.is_ok=true;
+        create.file_path_name=(new_dir/"Never.salixproj").string();
+        const auto previous_root=Salix::g_project_root_path;
+        projects.set_project_to_load("Previous.salixproj");
+        std::function<void(const Salix::FileDialogResult&)> old_open,old_new,old_run;
+        {
+            Salix::LaunchState first;first.on_enter(batch7247_launch_context(engine,&gui,&projects));
+            frame.run([&]{first.update(0);});
+            old_open=gui.get_dialog("ChooseExistingProject")->get_callback();
+            old_new=gui.get_dialog("ChooseNewProjectLocation")->get_callback();
+            old_run=gui.get_dialog("ChooseExistingProjectToRun")->get_callback();
+            REQUIRE(old_open);REQUIRE(old_new);REQUIRE(old_run);
+            first.on_exit();old_open(open);old_new(create);old_run(run);
+            CHECK(projects.get_project_to_load()=="Previous.salixproj");
+            CHECK(std::filesystem::is_empty(new_dir));CHECK(Salix::g_project_root_path==previous_root);
+        }
+        old_open(open);old_new(create);old_run(run);
+        CHECK(projects.get_project_to_load()=="Previous.salixproj");CHECK(std::filesystem::is_empty(new_dir));
+        Salix::LaunchState second;second.on_enter(batch7247_launch_context(engine,&gui,&projects));
+        auto* existing=gui.get_dialog("ChooseExistingProject");REQUIRE(existing);
+        frame.run([&]{second.update(0);});
+        CHECK(gui.get_dialog("ChooseExistingProject")==existing);
+        old_open(open);CHECK(projects.get_project_to_load()=="Previous.salixproj");
+        gui.queue_result("ChooseExistingProject",open);
+        frame.run([&]{second.update(0);});
+        CHECK(engine.switch_state_calls==1);CHECK(engine.current_state==Salix::AppStateType::Editor);
+        CHECK(std::filesystem::path(projects.get_project_to_load())==std::filesystem::path(descriptor));
+        CHECK(Salix::g_project_root_path==project.root);
+        auto fresh_callback=existing->get_callback();
+        second.on_exit();projects.set_project_to_load("Retained.salixproj");
+        fresh_callback(open);CHECK(projects.get_project_to_load()=="Retained.salixproj");
+        std::function<void(const Salix::FileDialogResult&)> destroyed_callback;
+        {
+            Salix::LaunchState third;third.on_enter(batch7247_launch_context(engine,&gui,&projects));
+            frame.run([&]{third.update(0);});
+            destroyed_callback=gui.get_dialog("ChooseExistingProject")->get_callback();
+            REQUIRE(destroyed_callback);
+        } // Deliberately no explicit on_exit.
+        destroyed_callback(open);
+        CHECK(projects.get_project_to_load()=="Retained.salixproj");
     }
 }

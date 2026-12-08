@@ -65,3 +65,8 @@ Native rerun required; expected full 9924 cases (8613/1287/24), assertion
 count will increase as formerly aborted checks execute. Do not start
 project-switch work until green. Manual evidence remains applicable to
 unchanged production code. No fresh coverage or audit closure.
+
+Corrective h3d3a native acceptance 2026-12-08 at e314d93a: build exit 0,
+exact 1/59, focused 4/158, broader 112/1394, full Engine 8613/29536,
+Editor 1287/10428, Game 24/737 = 9924/40701, all exits 0, no full skips.
+Manual 15/15 evidence carried forward; production unchanged in correction.

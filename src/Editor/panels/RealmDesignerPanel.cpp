@@ -347,6 +347,16 @@ namespace Salix {
   
 
     // MODIFIED: The main update loop now calls the new handle_input function.
+    void RealmDesignerPanel::release_render_target() {
+        if (pimpl->framebuffer_id==0) return;
+        if (!pimpl->context || !pimpl->context->init_context) return;
+        auto* targets=dynamic_cast<IRenderTargetProvider*>(pimpl->context->init_context->renderer);
+        if (!targets) return;
+        targets->delete_framebuffer(pimpl->framebuffer_id);
+        pimpl->framebuffer_id=0;
+        reset_realm_interaction();
+    }
+
     void RealmDesignerPanel::reset_realm_interaction() noexcept {
         pimpl->selected_entity_id = SimpleGuid::invalid();
         pimpl->is_panel_focused_this_frame = false;

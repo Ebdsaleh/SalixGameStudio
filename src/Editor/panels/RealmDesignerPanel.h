@@ -25,6 +25,8 @@ namespace Salix {
             void on_event(IEvent& event) override;
             // Reset document-local UI state without rebuilding or changing layout.
             void reset_realm_interaction() noexcept;
+            // Explicit live-renderer teardown; never call after renderer destruction.
+            void release_render_target();
             void set_visibility(bool visibility) override;
             bool get_visibility() const override;
             void set_name(const std::string& new_name) override;

@@ -85,6 +85,7 @@ namespace Salix {
     // The Pimpl struct holds all the state's data
     struct EditorState::Pimpl {
         bool is_first_frame = true;
+        bool session_exited = false;
         float total_time = 0.0f;
 
         
@@ -204,6 +205,12 @@ namespace Salix {
 #endif
 
     void EditorState::on_enter(const InitContext& engine_context) {
+        // A state instance owns one Editor session. Engine transitions create a fresh state.
+        if (pimpl->editor_context) {
+            std::cerr<<"EditorState: reuse requires a fresh state instance.\n";
+            return;
+        }
+        pimpl->session_exited=false;
         pimpl->exit_request.reset();
         pimpl->exit_choice=Pimpl::ExitChoice::None;
         pimpl->exit_confirmation=false;
@@ -474,6 +481,8 @@ namespace Salix {
 
 
     void EditorState::on_exit() {
+        if (pimpl->session_exited) return;
+        pimpl->session_exited=true;
         pimpl->exit_request.reset();
         pimpl->exit_confirmation=false;
         pimpl->exit_choice=Pimpl::ExitChoice::None;
@@ -497,6 +506,23 @@ namespace Salix {
         }
         if (pimpl->realm_designer) pimpl->realm_designer->reset_realm_interaction();
         if (pimpl->realm_portal) pimpl->realm_portal->reset_realm_interaction();
+        // Explicit exit is called while Engine services are alive. Remove
+        // all state-owned subscribers before a future state can dispatch.
+        if (auto* ctx=pimpl->editor_context.get()) {
+            if (auto* events=ctx->event_manager) {
+                events->unsubscribe(EventCategory::Editor,this);
+                if (pimpl->panel_manager) {
+                    for (const auto* name:{"World Tree Panel","Scrying Mirror Panel",
+                                          "Realm Designer Panel","Realm Portal Panel"})
+                        if (auto* panel=pimpl->panel_manager->get_panel(name))
+                            events->unsubscribe(EventCategory::Editor,panel);
+                }
+            }
+            if (auto* spatial=dynamic_cast<IRenderer3D*>(ctx->renderer))
+                spatial->set_active_camera(nullptr);
+        }
+        if (pimpl->realm_designer) pimpl->realm_designer->release_render_target();
+        if (pimpl->realm_portal) pimpl->realm_portal->release_render_target();
         pimpl->layout_action=Pimpl::LayoutAction::None;
         pimpl->layout_pending=true;
         pimpl->export_session_ready=false;
@@ -599,7 +625,7 @@ namespace Salix {
     // --- TEST CODE ---
 
     void EditorState::update(float delta_time) {
-        if (!pimpl->editor_context) return;
+        if (pimpl->session_exited || !pimpl->editor_context) return;
         // ====================================================================
         // 1. BEGINNING-OF-FRAME SETUP
         // ====================================================================
@@ -697,7 +723,7 @@ namespace Salix {
 
 
     void EditorState::render(IRenderer* renderer_param) {
-        if (!pimpl->editor_context) return;
+        if (pimpl->session_exited || !pimpl->editor_context) return;
         // Resolve once at the frame boundary, not for each Entity or Element.
         auto* spatial_renderer = dynamic_cast<IRenderer3D*>(renderer_param);
         if (spatial_renderer) {
@@ -732,7 +758,7 @@ namespace Salix {
 
 
     void EditorState::on_event(IEvent& event) {
-        if (!pimpl->editor_context) return;
+        if (pimpl->session_exited || !pimpl->editor_context) return;
 
         // Check if the event is the one we care about
         if (event.get_event_type() == EventType::BeforeEntityPurged) {
