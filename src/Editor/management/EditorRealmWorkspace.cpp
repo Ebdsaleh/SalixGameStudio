@@ -146,6 +146,10 @@ namespace Salix {
         catch (const std::exception&) { return false; }
     }
 
+    std::string EditorRealmDocument::authored_edit_stamp() const {
+        return authored_baseline(pimpl->name,manager().get_realm());
+    }
+
     bool EditorRealmDocument::requires_close_confirmation() const {
         return is_dirty() || !source_matches_disk();
     }

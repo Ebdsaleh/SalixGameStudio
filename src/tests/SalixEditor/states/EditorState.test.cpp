@@ -1974,3 +1974,131 @@ TEST_SUITE("CRI077h3d2_Exit") {
         CHECK(w->active_document()==doc);CHECK(doc->requires_close_confirmation());
     }
 }
+
+TEST_SUITE("CRI077h3d3_RealmMenu") {
+    using namespace EditorCri;
+    TEST_CASE("Actual File menu creates a new Realm and routes first Save to Save As") {
+        StateMenuActionFixture f;
+        auto& state=f.startup.f.state;
+        auto frame=[&]{f.gui.frame([&]{state.update(.016f);});};
+        const auto* w=state.realm_workspace_for_testing();REQUIRE(w);
+        const auto* first=w->active_document();REQUIRE(first);
+        const auto descriptor=read_text("fixture.salixproj");
+        const auto original=read_text("Assets/Realms/start.yaml");
+        f.open("File");f.activate("New Realm...");
+        REQUIRE(state.realm_form_for_testing()=="New");
+        CHECK_FALSE(state.submit_realm_form_for_testing(" "));
+        REQUIRE(state.submit_realm_form_for_testing("Menu Realm"));frame();frame();
+        INFO(state.realm_open_status_for_testing());
+        REQUIRE(w->size()==2);
+        const auto* doc=w->active_document();REQUIRE(doc!=first);CHECK(doc->is_dirty());
+        f.open("File");f.activate("Save Realm");
+        REQUIRE(state.realm_form_for_testing()=="SaveAs");
+        CHECK_FALSE(state.submit_realm_form_for_testing("../Outside.yaml"));
+        CHECK_FALSE(state.submit_realm_form_for_testing("Wrong.json"));
+        REQUIRE(state.submit_realm_form_for_testing("Menu.yaml"));frame();frame();
+        INFO(state.realm_save_status_for_testing());
+        REQUIRE(doc->has_saved_source());CHECK_FALSE(doc->is_dirty());
+        CHECK(w->active_document()==doc);CHECK(std::filesystem::exists("Assets/Realms/Menu.yaml"));
+        CHECK(read_text("Assets/Realms/start.yaml")==original);
+        CHECK(read_text("fixture.salixproj")==descriptor);
+        f.open("File");f.activate("Open Realm...");
+        REQUIRE(state.realm_form_for_testing()=="Open");
+        REQUIRE(state.submit_realm_form_for_testing("start.yaml"));frame();frame();
+        REQUIRE(w->active_document()==first);CHECK(w->size()==2);
+        f.open("Realms");
+        const auto label="["+std::to_string(doc->id())+"] Menu Realm (Menu.yaml)";
+        f.activate(label.c_str());frame();frame();
+        CHECK(w->active_document()==doc);CHECK(w->size()==2);
+    }
+
+    TEST_CASE("Actual File Save All and close confirmation preserve independent unsaved work") {
+        StateMenuActionFixture f;auto& state=f.startup.f.state;
+        auto frame=[&]{f.gui.frame([&]{state.update(.016f);});};
+        frame();frame();
+        const auto* w=state.realm_workspace_for_testing();REQUIRE(w);
+        const auto* first=w->active_document();REQUIRE(first);
+        auto* ctx=state.get_context_for_testing();REQUIRE(ctx);
+        ctx->editor_realm_manager->get_archetype(id(11))->name="Save from menu";
+        state.request_realm_new_for_testing("Close me");frame();frame();
+        REQUIRE(w->size()==2);
+        const auto* second=w->active_document();const auto second_id=second->id();
+        f.open("File");f.activate("Save All Realms");frame();frame();
+        INFO(state.realm_save_status_for_testing());
+        CHECK(state.realm_save_status_for_testing().find("1 saved, 0 unchanged, 1 failed")!=std::string::npos);
+        CHECK_FALSE(first->is_dirty());CHECK(second->is_dirty());
+        f.open("File");f.activate("Close Realm");
+        REQUIRE(state.realm_form_for_testing()=="Close");
+        state.choose_realm_close_for_testing(false,false);
+        frame();CHECK(w->size()==2);CHECK(w->active_document()==second);
+        f.open("File");f.activate("Close Realm");
+        REQUIRE(state.realm_form_for_testing()=="Close");
+        state.choose_realm_close_for_testing(true,false);
+        REQUIRE(state.realm_form_for_testing()=="SaveAs");
+        const auto occupied=read_text("Assets/Realms/start.yaml");
+        REQUIRE(state.submit_realm_form_for_testing("start.yaml"));frame();frame();
+        CHECK(state.realm_save_status_for_testing().find("Save rejected:")==0);
+        CHECK(w->size()==2);CHECK(w->active_document()==second);CHECK(second->is_dirty());
+        CHECK(read_text("Assets/Realms/start.yaml")==occupied);
+        f.open("File");f.activate("Close Realm");
+        REQUIRE(state.realm_form_for_testing()=="Close");
+        state.choose_realm_close_for_testing(true,false);
+        REQUIRE(state.realm_form_for_testing()=="SaveAs");
+        REQUIRE(state.submit_realm_form_for_testing("Close me.yaml"));
+        frame();frame();
+        INFO(state.realm_open_status_for_testing());
+        REQUIRE(w->size()==1);CHECK(w->active_document()==first);
+        CHECK(std::filesystem::exists("Assets/Realms/Close me.yaml"));
+        CHECK(read_text("Assets/Realms/start.yaml").find("Save from menu")!=std::string::npos);
+        state.request_realm_activate_for_testing(second_id);frame();
+        CHECK(state.realm_open_status_for_testing().find("unknown Realm document ID")!=std::string::npos);
+    }
+
+    TEST_CASE("Discard confirmation rejects edits arriving after consent and allows explicit retry") {
+        StateMenuActionFixture f;auto& state=f.startup.f.state;
+        auto frame=[&]{f.gui.frame([&]{state.update(.016f);});};
+        frame();frame();auto* ctx=state.get_context_for_testing();REQUIRE(ctx);
+        const auto* w=state.realm_workspace_for_testing();REQUIRE(w);
+        const auto* first=w->active_document();REQUIRE(first);
+        state.request_realm_new_for_testing("Other");frame();frame();
+        REQUIRE(w->size()==2);
+        state.request_realm_activate_for_testing(first->id());frame();frame();
+        REQUIRE(w->active_document()==first);
+        ctx->editor_realm_manager->get_archetype(id(11))->name="First edit";
+        f.open("File");f.activate("Close Realm");
+        REQUIRE(state.realm_form_for_testing()=="Close");
+        state.choose_realm_close_for_testing(false,true);
+        ctx->add_deferred_command([ctx]{ctx->editor_realm_manager->get_archetype(id(11))->name="Late edit";});
+        frame();frame();
+        INFO(state.realm_open_status_for_testing());
+        CHECK(state.realm_open_status_for_testing().find("changed since discard")!=std::string::npos);
+        REQUIRE(w->size()==2);CHECK(w->active_document()==first);CHECK(first->is_dirty());
+        f.open("File");f.activate("Close Realm");
+        REQUIRE(state.realm_form_for_testing()=="Close");
+        state.choose_realm_close_for_testing(false,true);frame();frame();
+        REQUIRE(w->size()==1);
+        CHECK(read_text("Assets/Realms/start.yaml")=="Entities: [{name: Startup, id: 11}]");
+    }
+}
+
+TEST_SUITE("CRI077h3d3_RealmMenu") {
+    TEST_CASE("New Realm modal is rendered and actual Cancel button leaves workspace unchanged") {
+        StateMenuActionFixture f;auto& state=f.startup.f.state;
+        auto frame=[&]{f.gui.frame([&]{state.update(.016f);});};
+        const auto* w=state.realm_workspace_for_testing();REQUIRE(w);
+        const auto* first=w->active_document();REQUIRE(first);
+        f.open("File");f.activate("New Realm...");
+        REQUIRE(state.realm_form_for_testing()=="New");
+        frame();frame();
+        auto* modal=ImGui::FindWindowByName("Realm operation##RealmWorkspaceForm");
+        REQUIRE(modal);CHECK(modal->Active);
+        CHECK((modal->Flags&ImGuiWindowFlags_Modal)!=0);
+        CHECK(modal->Size.x<=540.0f);
+        ImGui::ActivateItemByID(modal->GetID("Cancel"));
+        frame();frame();
+        CHECK(state.realm_form_for_testing().empty());
+        CHECK(w->size()==1);CHECK(w->active_document()==first);
+        CHECK_FALSE(first->is_dirty());
+        CHECK(f.gui.current->StyleVarStack.Size==0);
+    }
+}

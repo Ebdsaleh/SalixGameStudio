@@ -41,6 +41,7 @@
 #include <filesystem>
 #include <array>
 #include <optional>
+#include <vector>
 #include <stdexcept>
 #include <Editor/management/RealmSnapshot.h>
 // Editor-specific systems
@@ -94,7 +95,11 @@ namespace Salix {
         std::optional<std::filesystem::path> pending_realm_open;
         std::optional<std::uint64_t> pending_realm_activation;
         std::optional<std::string> pending_realm_new;
-        struct CloseRequest { std::uint64_t id; bool discard; };
+        struct CloseRequest {
+            std::uint64_t id;
+            bool discard;
+            std::optional<std::string> consent_stamp{};
+        };
         std::optional<CloseRequest> pending_realm_close;
         std::string realm_open_status;
         bool workspace_switched = false;
@@ -109,6 +114,25 @@ namespace Salix {
         void request_realm_close(std::uint64_t id,bool discard);
         void request_realm_activation(std::uint64_t id);
         void process_realm_open();
+        enum class RealmForm { None, New, Open, SaveAs, Close };
+        RealmForm realm_form=RealmForm::None;
+        std::uint64_t form_document=0;
+        std::string form_stamp,form_error;
+        bool form_close_after_save=false;
+        std::array<char,4096> realm_form_input{};
+        std::vector<std::string> realm_open_files;
+        std::optional<std::uint64_t> save_close_target;
+        bool show_realm_status=false;
+        bool realm_ui_ready() const;
+        void begin_realm_form(RealmForm form,bool close_after=false);
+        bool submit_realm_form(const std::string& value);
+        void choose_realm_close(bool save,bool discard);
+        void ui_save_realm();
+        void ui_close_realm();
+        void draw_realm_form();
+        void draw_realm_status();
+        void draw_realm_selector();
+        void reset_realm_ui();
         std::unique_ptr<PanelManager> panel_manager;
         std::unique_ptr<Project> mock_project;
         RealmDesignerPanel* realm_designer = nullptr;
@@ -185,6 +209,7 @@ namespace Salix {
         pimpl->exit_confirmation=false;
         pimpl->exit_status.clear();
         pimpl->exit_documents.clear();
+        pimpl->reset_realm_ui();
         if (pimpl->editor_context) pimpl->editor_context->end_realm_edit_scope();
         pimpl->realm_workspace.reset();
         pimpl->pending_realm_open.reset();
@@ -452,6 +477,7 @@ namespace Salix {
         pimpl->exit_request.reset();
         pimpl->exit_confirmation=false;
         pimpl->exit_choice=Pimpl::ExitChoice::None;
+        pimpl->reset_realm_ui();
         pimpl->pending_realm_save_all=false;
         pimpl->pending_realm_close.reset();
         pimpl->pending_realm_save.reset();
@@ -852,6 +878,8 @@ namespace Salix {
     void EditorState::Pimpl::process_realm_save() {
         if (!pending_realm_save && !pending_realm_save_all) return;
         const bool all=pending_realm_save_all;
+        const auto close_after=save_close_target;
+        save_close_target.reset();
         auto destination=pending_realm_save ? std::move(*pending_realm_save) : std::filesystem::path{};
         pending_realm_save.reset();
         pending_realm_save_all=false;
@@ -867,6 +895,8 @@ namespace Salix {
                 ImGui::GetDragDropPayload() || ImGuizmo::IsUsing() ||
                 ImGui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopupId|ImGuiPopupFlags_AnyPopupLevel))
                 throw std::runtime_error("pending edits or active interaction; finish work and retry");
+            if (close_after && realm_workspace->active_document()->id()!=*close_after)
+                throw std::runtime_error("close-after-save document changed");
             if (all) {
                 // Existing-source saves only here. First saves/recovery use
                 // explicit per-document Save As; the workspace also supports
@@ -898,6 +928,7 @@ namespace Salix {
             workspace_switched=true;
             realm_save_status.swap(success);
             if (!warning.empty()) realm_save_status+="\nWarning: "+warning;
+            if (close_after) request_realm_close(*close_after,false);
         } catch (const std::exception& e) {
             realm_save_status=std::string("Save rejected: ")+e.what();
         }
@@ -1031,6 +1062,12 @@ namespace Salix {
                 // if parsing or preview preparation throws.
                 ctx->begin_realm_edit_scope();
             };
+            if (close && close->consent_stamp) {
+                const auto* current=realm_workspace->active_document();
+                if (!current || current->id()!=close->id ||
+                    current->authored_edit_stamp()!=*close->consent_stamp)
+                    throw std::runtime_error("authored edits changed since discard confirmation; review again");
+            }
             const bool opened=close ?
                 realm_workspace->close_bound(close->id,close->discard,*ctx,prepare,error) :
                 (new_name ? realm_workspace->create_new_bound(*new_name,*ctx,prepare,error) :
@@ -1061,6 +1098,7 @@ namespace Salix {
             // the next activation.
             show_export_window=false;
             show_draft_window=false;
+            realm_form=RealmForm::None;
             realm_open_status.swap(success);
         } catch (const std::exception& e) {
             realm_open_status=std::string(close ? "Close rejected: " : (new_name ? "New rejected: " : "Open rejected: "))+e.what();
@@ -1184,6 +1222,249 @@ namespace Salix {
         ImGui::End();
     }
 
+    void EditorState::Pimpl::reset_realm_ui() {
+        realm_form=RealmForm::None;
+        form_document=0;
+        form_stamp.clear();form_error.clear();
+        realm_form_input.fill('\0');
+        realm_open_files.clear();
+        form_close_after_save=false;
+        save_close_target.reset();
+        show_realm_status=false;
+    }
+
+    bool EditorState::Pimpl::realm_ui_ready() const {
+        return export_session_ready && realm_workspace && realm_workspace->active_document() &&
+            realm_form==RealmForm::None && !exit_confirmation && !(exit_request && *exit_request) &&
+            !pending_realm_open && !pending_realm_activation && !pending_realm_new &&
+            !pending_realm_close && !pending_realm_save && !pending_realm_save_all;
+    }
+
+    void EditorState::Pimpl::begin_realm_form(RealmForm form,bool close_after) {
+        if (!realm_ui_ready()) return;
+        const auto* active=realm_workspace->active_document();
+        form_document=active->id();
+        form_error.clear();form_stamp.clear();
+        form_close_after_save=close_after;
+        realm_form_input.fill('\0');realm_open_files.clear();
+        try {
+            if (form==RealmForm::Close) form_stamp=active->authored_edit_stamp();
+            if (form==RealmForm::New) {
+                const std::string name="Untitled";
+                std::copy(name.begin(),name.end(),realm_form_input.begin());
+            } else if (form==RealmForm::Open) {
+                // Bounded immediate-folder list; nested files may be typed.
+                const auto root=std::filesystem::canonical(export_project_root);
+                const auto directory=std::filesystem::canonical(root/"Assets"/"Realms");
+                const auto relative=directory.lexically_relative(root);
+                if (directory==root || relative.empty() || relative.has_root_path())
+                    throw std::runtime_error("Realm folder is not contained in the project");
+                for (const auto& part:relative)
+                    if (part=="..") throw std::runtime_error("Realm folder is not contained in the project");
+                std::size_t scanned=0;
+                for (const auto& entry:std::filesystem::directory_iterator(directory)) {
+                    if (++scanned>1000 || realm_open_files.size()>=100) break;
+                    std::error_code ec;
+                    if (!entry.is_regular_file(ec)) continue;
+                    auto extension=entry.path().extension().string();
+                    for (auto& ch:extension) if (ch>='A' && ch<='Z') ch+= 'a'-'A';
+                    if (extension==".realm" || extension==".yaml" || extension==".yml")
+                        realm_open_files.push_back(entry.path().filename().string());
+                }
+                std::sort(realm_open_files.begin(),realm_open_files.end());
+            }
+            realm_form=form;
+        } catch (const std::exception& e) {
+            realm_open_status=std::string("Realm operation rejected: ")+e.what();
+            show_realm_status=true;
+        }
+    }
+
+    bool EditorState::Pimpl::submit_realm_form(const std::string& value) {
+        try {
+            if (!realm_workspace || !realm_workspace->active_document() ||
+                realm_workspace->active_document()->id()!=form_document)
+                throw std::runtime_error("active document changed; cancel and retry");
+            if (pending_realm_save || pending_realm_save_all || pending_realm_open ||
+                pending_realm_new || pending_realm_activation || pending_realm_close)
+                throw std::runtime_error("another Realm operation is pending");
+            if (realm_form==RealmForm::New) {
+                if (value.empty() || value.size()>255 || value.find_first_not_of(' ')==std::string::npos)
+                    throw std::runtime_error("enter a nonblank Realm name (up to 255 bytes)");
+                for (unsigned char ch:value)
+                    if (ch<32 || ch==127) throw std::runtime_error("Realm name contains a control character");
+                request_realm_new(value);
+            } else if (realm_form==RealmForm::Open || realm_form==RealmForm::SaveAs) {
+                if (value.empty() || value.find('\0')!=std::string::npos)
+                    throw std::runtime_error("enter a filename under Assets/Realms");
+                const std::filesystem::path relative(value);
+                if (relative.has_root_path() || relative.empty() || relative.filename().empty())
+                    throw std::runtime_error("enter a path relative to Assets/Realms");
+                for (const auto& part:relative)
+                    if (part=="." || part=="..") throw std::runtime_error("dot segments are not allowed");
+                const auto target=export_project_root/"Assets"/"Realms"/relative;
+                if (realm_form==RealmForm::Open) request_realm_open(target);
+                else {
+                    if (relative.extension()!=".yaml" && relative.extension()!=".yml")
+                        throw std::runtime_error("new authored files require .yaml or .yml");
+                    request_realm_save(target);
+                    if (form_close_after_save) save_close_target=form_document;
+                }
+            } else return false;
+            realm_form=RealmForm::None;
+            form_error.clear();
+            show_realm_status=true;
+            return true;
+        } catch (const std::exception& e) {
+            form_error=e.what();return false;
+        }
+    }
+
+    void EditorState::Pimpl::ui_save_realm() {
+        if (!realm_ui_ready()) return;
+        if (!realm_workspace->active_document()->has_saved_source())
+            begin_realm_form(RealmForm::SaveAs);
+        else {request_realm_save({});show_realm_status=true;}
+    }
+
+    void EditorState::Pimpl::ui_close_realm() {
+        if (!realm_ui_ready()) return;
+        const auto* active=realm_workspace->active_document();
+        if (realm_workspace->size()==1) {
+            realm_open_status="Close rejected: last Realm; use File > Exit.";
+            show_realm_status=true;return;
+        }
+        if (active->requires_close_confirmation()) begin_realm_form(RealmForm::Close);
+        else {request_realm_close(active->id(),false);show_realm_status=true;}
+    }
+
+    void EditorState::Pimpl::choose_realm_close(bool save,bool discard) {
+        if (realm_form!=RealmForm::Close) return;
+        if (!save && !discard) {realm_form=RealmForm::None;return;}
+        try {
+            const auto* active=realm_workspace ? realm_workspace->active_document() : nullptr;
+            if (!active || active->id()!=form_document)
+                throw std::runtime_error("active document changed; cancel and retry");
+            if (active->authored_edit_stamp()!=form_stamp) {
+                form_stamp=active->authored_edit_stamp();
+                throw std::runtime_error("authored edits changed; review and confirm again");
+            }
+            if (pending_realm_save || pending_realm_save_all || pending_realm_open ||
+                pending_realm_new || pending_realm_activation || pending_realm_close)
+                throw std::runtime_error("another Realm operation is pending");
+            if (discard) {
+                request_realm_close(form_document,true);
+                if (pending_realm_close) pending_realm_close->consent_stamp=form_stamp;
+                realm_form=RealmForm::None;
+            } else if (!active->has_saved_source() || !active->source_matches_disk()) {
+                realm_form=RealmForm::None;
+                begin_realm_form(RealmForm::SaveAs,true);
+            } else {
+                request_realm_save({});
+                save_close_target=form_document;
+                realm_form=RealmForm::None;
+            }
+            show_realm_status=true;
+        } catch (const std::exception& e) {form_error=e.what();}
+    }
+
+    void EditorState::Pimpl::draw_realm_form() {
+        if (realm_form==RealmForm::None) return;
+        const char* title="Realm operation##RealmWorkspaceForm";
+        const auto* viewport=ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(viewport->GetCenter(),ImGuiCond_Appearing,ImVec2(.5f,.5f));
+        const float width=(std::min)(540.f,viewport->WorkSize.x*.9f);
+        ImGui::SetNextWindowSize(ImVec2(width,0),ImGuiCond_Always);
+        ImGui::SetNextWindowSizeConstraints(ImVec2(width,0),ImVec2(width,viewport->WorkSize.y*.85f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(12,12));
+        if (!ImGui::IsPopupOpen(title)) ImGui::OpenPopup(title);
+        if (ImGui::BeginPopupModal(title,nullptr,ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoSavedSettings)) {
+            const auto form=realm_form;
+            if (form==RealmForm::Close) {
+                ImGui::TextWrapped("Save retained changes before closing the active Realm?");
+                const auto* active=realm_workspace ? realm_workspace->active_document() : nullptr;
+                if (active) ImGui::TextWrapped("Realm #%llu: %s",
+                    static_cast<unsigned long long>(active->id()),active->name().c_str());
+                if (ImGui::Button("Save and Close")) choose_realm_close(true,false);
+                ImGui::SameLine();
+                if (ImGui::Button("Discard and Close")) choose_realm_close(false,true);
+            } else {
+                ImGui::TextUnformatted(form==RealmForm::New ? "New Realm" :
+                    form==RealmForm::Open ? "Open Realm" : "Save Realm As");
+                if (form!=RealmForm::New) {
+                    ImGui::TextWrapped("Path relative to this project's Assets/Realms directory.");
+                    if (form==RealmForm::SaveAs)
+                        ImGui::TextWrapped("Create a new .yaml or .yml file. Existing files are never overwritten.");
+                    if (form==RealmForm::Open && !realm_open_files.empty()) {
+                        ImGui::BeginChild("##RealmFiles",ImVec2(0,120),true);
+                        for (std::size_t i=0;i<realm_open_files.size();++i) {
+                            const auto& file=realm_open_files[i];
+                            ImGui::PushID(static_cast<int>(i));
+                            if (ImGui::Selectable(file.c_str(),file==realm_form_input.data()) &&
+                                file.size()<realm_form_input.size()) {
+                                realm_form_input.fill('\0');
+                                std::copy(file.begin(),file.end(),realm_form_input.begin());
+                            }
+                            ImGui::PopID();
+                        }
+                        ImGui::EndChild();
+                    }
+                }
+                ImGui::SetNextItemWidth(-1);
+                ImGui::InputText(form==RealmForm::New?"##RealmName":"##RealmPath",
+                    realm_form_input.data(),form==RealmForm::New?256:realm_form_input.size());
+                if (ImGui::Button(form==RealmForm::New?"Create":form==RealmForm::Open?"Open":"Save"))
+                    submit_realm_form(realm_form_input.data());
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel")) realm_form=RealmForm::None;
+            if (!form_error.empty()) ImGui::TextWrapped("%s",form_error.c_str());
+            if (realm_form!=form) ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+        ImGui::PopStyleVar();
+    }
+
+    void EditorState::Pimpl::draw_realm_status() {
+        if (!show_realm_status) return;
+        ImGui::SetNextWindowSize(ImVec2(480,170),ImGuiCond_Appearing);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(10,10));
+        if (ImGui::Begin("Realm Operations",&show_realm_status,
+                ImGuiWindowFlags_NoDocking|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoFocusOnAppearing)) {
+            if (!realm_open_status.empty()) ImGui::TextWrapped("%s",realm_open_status.c_str());
+            if (!realm_save_status.empty()) ImGui::TextWrapped("%s",realm_save_status.c_str());
+            if (ImGui::Button("Dismiss")) show_realm_status=false;
+        }
+        ImGui::End();
+        ImGui::PopStyleVar();
+    }
+
+    void EditorState::Pimpl::draw_realm_selector() {
+        if (!realm_workspace) return;
+        const auto* active=realm_workspace->active_document();
+        if (!active) return;
+        if (ImGui::BeginMenu("Realms",realm_ui_ready())) {
+            for (const auto* doc:realm_workspace->documents()) {
+                // Use a stable session ID rather than a filename as widget ID.
+                std::string label="["+std::to_string(doc->id())+"] "+
+                    (doc->name().empty() ? "(unnamed)" : doc->name());
+                if (doc->has_saved_source()) label+=" ("+doc->source_path().filename().string()+")";
+                if (doc->is_dirty()) label+=" *";
+                // Prevent authored ##/### text from changing the ImGui label ID.
+                std::replace(label.begin(),label.end(),'#','_');
+                if (ImGui::MenuItem(label.c_str(),nullptr,doc==active))
+                    {request_realm_activation(doc->id());show_realm_status=true;}
+            }
+            ImGui::Separator();
+            ImGui::TextUnformatted("* Unsaved changes");
+            ImGui::EndMenu();
+        }
+        auto name=active->name().empty() ? std::string("(unnamed)") : active->name();
+        if (name.size()>60) name=name.substr(0,57)+"...";
+        const auto label="Active: "+name+(active->is_dirty()?" *":"");
+        ImGui::TextUnformatted(label.c_str());
+    }
+
     void EditorState::Pimpl::request_exit() {
         if (exit_request) *exit_request=true;
     }
@@ -1191,10 +1472,16 @@ namespace Salix {
     void EditorState::Pimpl::draw_exit_confirmation() {
         if (!exit_confirmation) return;
         const char* title="Unsaved Realm work##ExitConfirmation";
+        const auto* viewport=ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(viewport->GetCenter(),ImGuiCond_Appearing,ImVec2(.5f,.5f));
+        const float width=(std::min)(560.f,viewport->WorkSize.x*.9f);
+        ImGui::SetNextWindowSize(ImVec2(width,0),ImGuiCond_Always);
+        ImGui::SetNextWindowSizeConstraints(ImVec2(width,0),ImVec2(width,viewport->WorkSize.y*.85f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(12,12));
         if (!ImGui::IsPopupOpen(title)) ImGui::OpenPopup(title);
-        if (ImGui::BeginPopupModal(title,nullptr,ImGuiWindowFlags_AlwaysAutoResize)) {
+        if (ImGui::BeginPopupModal(title,nullptr,ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoSavedSettings)) {
             ImGui::TextWrapped("Resolve the retained Realm documents before exiting SalixGameStudio.");
-            ImGui::TextUnformatted(exit_documents.c_str());
+            ImGui::TextWrapped("%s",exit_documents.c_str());
             if (!exit_status.empty()) ImGui::TextWrapped("%s",exit_status.c_str());
             if (!realm_workspace) ImGui::BeginDisabled();
             if (ImGui::Button("Save All and Exit")) exit_choice=ExitChoice::Save;
@@ -1206,6 +1493,7 @@ namespace Salix {
             if (exit_choice!=ExitChoice::None) ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
         }
+        ImGui::PopStyleVar();
     }
 
     void EditorState::Pimpl::process_exit_request() {
@@ -1220,7 +1508,7 @@ namespace Salix {
         if (exit_confirmation && choice==ExitChoice::None) return;
         // Do not authorize loss of unprocessed work, even on Discard.
         if (!ctx->event_manager || !ctx->deferred_commands.empty() || !ctx->sync_queue.empty() ||
-            pending_export || pending_draft || pending_realm_save || pending_realm_save_all ||
+            realm_form!=RealmForm::None || pending_export || pending_draft || pending_realm_save || pending_realm_save_all ||
             pending_realm_open || pending_realm_activation || pending_realm_new || pending_realm_close ||
             !ctx->event_manager->is_queue_empty() || ctx->realm_is_dirty ||
             ctx->is_editing_property || ImGui::IsAnyItemActive() || ImGui::GetDragDropPayload() ||
@@ -1308,6 +1596,18 @@ namespace Salix {
     }
     void EditorState::choose_projection_for_testing(bool orthographic) { pimpl->choose_projection(orthographic); }
     void EditorState::request_exit_for_testing() { pimpl->request_exit(); }
+    bool EditorState::submit_realm_form_for_testing(const std::string& value) { return pimpl->submit_realm_form(value); }
+    void EditorState::choose_realm_close_for_testing(bool save,bool discard) { pimpl->choose_realm_close(save,discard); }
+    std::string EditorState::realm_form_error_for_testing() const { return pimpl->form_error; }
+    std::string EditorState::realm_form_for_testing() const {
+        switch (pimpl->realm_form) {
+            case Pimpl::RealmForm::New: return "New";
+            case Pimpl::RealmForm::Open: return "Open";
+            case Pimpl::RealmForm::SaveAs: return "SaveAs";
+            case Pimpl::RealmForm::Close: return "Close";
+            default: return {};
+        }
+    }
     bool EditorState::exit_confirmation_for_testing() const { return pimpl->exit_confirmation; }
     std::string EditorState::exit_status_for_testing() const { return pimpl->exit_status; }
     void EditorState::resolve_exit_for_testing(bool save,bool discard) {
@@ -1338,6 +1638,17 @@ namespace Salix {
             if (ImGui::BeginMenu("File")) {
                 if (ImGui::MenuItem("New Project...")) { /* TODO */ }
                 if (ImGui::MenuItem("Open Project...")) { /* TODO */ }
+                ImGui::Separator();
+                const bool ready=realm_ui_ready();
+                if (ImGui::MenuItem("New Realm...",nullptr,false,ready)) begin_realm_form(RealmForm::New);
+                if (ImGui::MenuItem("Open Realm...",nullptr,false,ready)) begin_realm_form(RealmForm::Open);
+                if (ImGui::MenuItem("Save Realm","Ctrl+S",false,ready)) ui_save_realm();
+                if (ImGui::MenuItem("Save Realm As...","Ctrl+Shift+S",false,ready)) begin_realm_form(RealmForm::SaveAs);
+                if (ImGui::MenuItem("Save All Realms",nullptr,false,ready))
+                    {request_realm_save_all();show_realm_status=true;}
+                if (ImGui::MenuItem("Close Realm",nullptr,false,ready)) ui_close_realm();
+                if (!realm_workspace) ImGui::TextDisabled("Verified Realm workspace unavailable");
+                ImGui::Separator();
                 if (ImGui::MenuItem("Save Realm as Draft...", nullptr, false,
                     export_session_ready && editor_context && editor_context->data_mode==EditorDataMode::Yaml)) {
                     show_draft_window=true;
@@ -1408,6 +1719,7 @@ namespace Salix {
                 }
                 ImGui::EndMenu();
             }
+            draw_realm_selector();
             ImGui::EndMenuBar();
         }
 
@@ -1436,6 +1748,14 @@ namespace Salix {
 
         draw_debug_window();
         draw_main_menu();
+        const auto& io=ImGui::GetIO();
+        if (realm_ui_ready() && io.KeyCtrl && !io.KeyAlt && !io.WantTextInput &&
+            !ImGui::IsAnyItemActive() && !ImGui::GetDragDropPayload() && !ImGuizmo::IsUsing() &&
+            !ImGui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopupId|ImGuiPopupFlags_AnyPopupLevel) &&
+            ImGui::IsKeyPressed(ImGuiKey_S,false)) {
+            if (io.KeyShift) begin_realm_form(RealmForm::SaveAs);
+            else ui_save_realm();
+        }
         draw_runtime_export_window();
         draw_authored_draft_window();
 
@@ -1443,6 +1763,8 @@ namespace Salix {
         if (panel_manager) {
             panel_manager->update_all_panels();
          }
+        draw_realm_status();
+        draw_realm_form();
         draw_exit_confirmation();
         if ((ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_DockingEnable) &&
             display.x>0 && display.y>0 && export_session_ready)

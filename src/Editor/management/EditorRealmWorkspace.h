@@ -33,6 +33,8 @@ namespace Salix {
         bool has_saved_source() const;
         // Even a clean model may be the only retained copy after disk changes.
         bool requires_close_confirmation() const;
+        // Exact in-memory authored state for revalidating discard consent.
+        std::string authored_edit_stamp() const;
     private:
         friend class EditorRealmWorkspace;
         EditorRealmDocument();

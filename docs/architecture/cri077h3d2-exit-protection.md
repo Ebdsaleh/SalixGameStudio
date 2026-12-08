@@ -33,3 +33,9 @@ protection. Existing Engine lifecycle/shutdown order remains separate.
 One Engine case and four Editor cases (including external-source conflict), existing two clean-exit tests
 updated to verify deferred frame completion instead of immediate stop.
 Expected full 9920 (8613 Engine,1283 Editor,24 Game). Native pending.
+
+Native acceptance 2026-12-08 at 37810c17: build exit 0; Engine focus
+161/540; Editor focus 4/65, broader 108/1236; full Engine 8613/29536,
+Editor 1283/10270, Game 24/737 = 9920/40543, all exits 0, no full-run skips.
+Owner completed all eight manual Ghost exit checks; screenshots show native
+modal and retained Ghosty Entity. Saved bytes not independently supplied.
