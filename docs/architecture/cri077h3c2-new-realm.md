@@ -31,3 +31,7 @@ switch/restore, independent strict reopen of first-saved empty and edited
 Realms, and export rejection. Expected full 9910 cases
 (8612 Engine, 1274 Editor, 24 Game); assertions pending native run.
 Next: Save All + close/exit protection and real File menu integration.
+
+Native acceptance at 718ae515, 2026-12-08: build exit 0, focused 4/158,
+broader 356/2623, full Engine 8612/29524, Editor 1274/10047, Game 24/737
+= 9910/40308; all processes exit 0, ZIP CRC valid, no full-run skips.

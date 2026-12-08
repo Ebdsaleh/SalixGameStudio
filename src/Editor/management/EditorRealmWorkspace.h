@@ -6,11 +6,13 @@
 #include <string>
 #include <cstdint>
 #include <functional>
+#include <map>
+#include <vector>
 
 namespace Salix {
     // Authoring record. Inactive managers are owned here; the active manager
     // can be lent to the existing EditorContext as its sole owner.
-    // Stable address and ID until workspace destruction. Entity IDs remain
+    // Stable address and ID until document close or workspace destruction. Entity IDs remain
     // local to this document, not global across the workspace.
     class EDITOR_API EditorRealmDocument {
     public:
@@ -29,12 +31,23 @@ namespace Salix {
         bool source_matches_disk() const;
         // Unsaved documents have no source path or captured bytes.
         bool has_saved_source() const;
+        // Even a clean model may be the only retained copy after disk changes.
+        bool requires_close_confirmation() const;
     private:
         friend class EditorRealmWorkspace;
         EditorRealmDocument();
         struct Pimpl;
         std::unique_ptr<Pimpl> pimpl;
     };
+
+    enum class RealmSaveOutcome { Unchanged, Saved, Failed };
+    struct RealmSaveReport {
+        std::uint64_t id = 0;
+        RealmSaveOutcome outcome = RealmSaveOutcome::Failed;
+        std::string error;
+        std::string warning;
+    };
+    using RealmSaveDestinations = std::map<std::uint64_t, std::filesystem::path>;
 
     // Project-root scoped collection. Never reload an already open source.
     // Bound mode is coordinated only at the EditorState frame boundary.
@@ -63,10 +76,23 @@ namespace Salix {
         // Bound callers must use the quiescent EditorState frame boundary.
         bool save_active(const std::filesystem::path& destination,
                          std::string& error, std::string& warning);
+        // One report per open document, in opening order. No preview switching.
+        // Explicit destinations are create-only Save As, including first saves.
+        // Missing destinations for unsaved documents fail that document only.
+        std::vector<RealmSaveReport> save_all(const RealmSaveDestinations& destinations = {});
+        std::vector<const EditorRealmDocument*> documents() const;
+        // The caller must obtain explicit discard authorization for this ID.
+        // Bound close must be coordinated at the same quiescent frame boundary
+        // as activation. Keep one active document while bound.
+        bool close(std::uint64_t id, bool discard, std::string& error);
+        bool close_bound(std::uint64_t id, bool discard, EditorContext& context,
+                         const PrepareActivation& prepare, std::string& error);
         EditorRealmDocument* active_document();
         const EditorRealmDocument* active_document() const;
         std::size_t size() const;
     private:
+        bool save_document(EditorRealmDocument&, const std::filesystem::path&, std::string&, std::string&);
+        bool close_impl(std::uint64_t, bool, EditorContext*, const PrepareActivation&, std::string&);
         bool create_new_impl(const std::string&, EditorContext*, const PrepareActivation&, std::string&);
         bool open_impl(const std::filesystem::path&, EditorContext*, const PrepareActivation&, std::string&);
         void select(EditorRealmDocument&, EditorContext*, const PrepareActivation&);

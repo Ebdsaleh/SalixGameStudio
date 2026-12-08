@@ -4,6 +4,7 @@
 #include <Salix/core/Core.h>
 #include <iterator>
 #include <algorithm>
+#include <stdexcept>
 
 namespace {
     using namespace EditorCri;
@@ -310,5 +311,81 @@ TEST_SUITE("CRI077h3c2_NewRealm") {
         REQUIRE(w.create_new("Second",error));REQUIRE(w.active_document());
         CHECK(w.active_document()->id()==first->id()+1);
         CHECK(first->name()=="Retained");CHECK(fs::is_empty(f.realms));
+    }
+}
+
+TEST_SUITE("CRI077h3d1_Workspace") {
+    using namespace EditorCri;
+    TEST_CASE("Save All reports independent successes conflicts and first saves without activation") {
+        WorkspaceFixture f;
+        const auto a=f.write(f.realms/"A.yaml",f.authored("Alpha"));
+        const auto b=f.write(f.realms/"B.yaml",f.authored("Beta"));
+        const auto c=f.write(f.realms/"C.yaml",f.authored("Gamma"));
+        EditorRealmWorkspace w(f.root);std::string error;
+        REQUIRE(w.open(a,error));auto* first=w.active_document();REQUIRE(first);
+        first->set_name("Edited A");
+        REQUIRE(w.open(b,error));auto* second=w.active_document();REQUIRE(second);
+        second->set_name("Edited B");const auto* old_snapshot=second->manager().get_snapshot();
+        const auto old_bytes=second->source_bytes();
+        REQUIRE(w.open(c,error));auto* third=w.active_document();REQUIRE(third);
+        third->set_name("Edited C after conflict");
+        REQUIRE(w.create_new("Untitled",error));auto* fourth=w.active_document();REQUIRE(fourth);
+        const auto* active_manager=&fourth->manager();
+        f.write(b,"Entities: []\n");
+        CHECK_THROWS_AS(w.save_all({{99999,f.realms/"Unknown.yaml"}}),std::invalid_argument);
+        CHECK(first->is_dirty());CHECK(f.read(a)==f.authored("Alpha"));
+        auto reports=w.save_all();REQUIRE(reports.size()==4);
+        CHECK(reports[0].id==first->id());CHECK(reports[0].outcome==RealmSaveOutcome::Saved);
+        CHECK(reports[1].id==second->id());CHECK(reports[1].outcome==RealmSaveOutcome::Failed);
+        CHECK(reports[1].error.find("saved source changed")!=std::string::npos);
+        CHECK(reports[2].outcome==RealmSaveOutcome::Saved);
+        CHECK(reports[3].outcome==RealmSaveOutcome::Failed);
+        CHECK(reports[3].error.find("requires Save As")!=std::string::npos);
+        CHECK_FALSE(first->is_dirty());CHECK(first->source_matches_disk());
+        CHECK(second->is_dirty());CHECK(second->manager().get_snapshot()==old_snapshot);
+        CHECK(second->source_bytes()==old_bytes);CHECK(f.read(b)=="Entities: []\n");
+        CHECK_FALSE(third->is_dirty());CHECK(third->source_matches_disk());
+        CHECK(f.read(c).find("Edited C after conflict")!=std::string::npos);
+        const auto* clean_snapshot=third->manager().get_snapshot();
+        const auto clean_bytes=f.read(c);
+        CHECK(fourth->is_dirty());CHECK(w.active_document()==fourth);
+        CHECK(&fourth->manager()==active_manager);
+        const auto recovery=f.realms/"Recovered B.yaml",fresh=f.realms/"New.yaml";
+        reports=w.save_all({{second->id(),recovery},{fourth->id(),fresh}});
+        REQUIRE(reports.size()==4);
+        CHECK(reports[0].outcome==RealmSaveOutcome::Unchanged);
+        CHECK(reports[1].outcome==RealmSaveOutcome::Saved);
+        CHECK(reports[2].outcome==RealmSaveOutcome::Unchanged);
+        CHECK(reports[3].outcome==RealmSaveOutcome::Saved);
+        CHECK(w.active_document()==fourth);CHECK(&fourth->manager()==active_manager);
+        for(const auto* d:w.documents()){CHECK_FALSE(d->is_dirty());CHECK(d->source_matches_disk());}
+        CHECK(f.read(b)=="Entities: []\n");CHECK(f.read(c)==clean_bytes);
+        CHECK(third->manager().get_snapshot()==clean_snapshot);
+        auto parsed=read_authored_realm_text(f.read(recovery));REQUIRE(parsed.document);
+        CHECK(parsed.document->name=="Edited B");
+        parsed=read_authored_realm_text(f.read(fresh));REQUIRE(parsed.document);
+        CHECK(parsed.document->name=="Untitled");CHECK(parsed.document->entities.empty());
+    }
+
+    TEST_CASE("Close protects dirty and externally changed documents and never reuses IDs") {
+        WorkspaceFixture f;
+        const auto a=f.write(f.realms/"A.yaml",f.authored("Alpha"));
+        EditorRealmWorkspace w(f.root);std::string error;
+        REQUIRE(w.open(a,error));auto* first=w.active_document();REQUIRE(first);
+        const auto first_id=first->id();
+        REQUIRE(w.create_new("New",error));auto* second=w.active_document();REQUIRE(second);
+        const auto second_id=second->id();
+        CHECK_FALSE(w.close(second_id,false,error));CHECK(w.active_document()==second);
+        CHECK(second->requires_close_confirmation());CHECK(w.size()==2);
+        f.write(a,"Entities: []\n");
+        CHECK_FALSE(first->is_dirty());CHECK(first->requires_close_confirmation());
+        CHECK_FALSE(w.close(first_id,false,error));CHECK(w.size()==2);
+        REQUIRE(w.close(second_id,true,error));CHECK(w.active_document()==first);
+        CHECK(w.size()==1);CHECK(f.read(a)=="Entities: []\n");
+        REQUIRE(w.close(first_id,true,error));CHECK(w.active_document()==nullptr);CHECK(w.size()==0);
+        CHECK_FALSE(w.close(first_id,true,error));
+        REQUIRE(w.create_new("Next",error));REQUIRE(w.active_document());
+        CHECK(w.active_document()->id()>second_id);
+        CHECK_FALSE(w.activate(second_id));CHECK(f.read(a)=="Entities: []\n");
     }
 }

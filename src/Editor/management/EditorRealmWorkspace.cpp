@@ -10,6 +10,7 @@
 #include <unordered_set>
 #include <utility>
 #include <limits>
+#include <algorithm>
 
 namespace Salix {
     namespace fs = std::filesystem;
@@ -143,6 +144,10 @@ namespace Salix {
         if (!has_saved_source()) return false;
         try { return fs::is_regular_file(pimpl->source) && read_bytes(pimpl->source) == pimpl->bytes; }
         catch (const std::exception&) { return false; }
+    }
+
+    bool EditorRealmDocument::requires_close_confirmation() const {
+        return is_dirty() || !source_matches_disk();
     }
 
     struct EditorRealmWorkspace::Pimpl {
@@ -297,16 +302,25 @@ namespace Salix {
 
     bool EditorRealmWorkspace::save_active(const fs::path& requested,
                                            std::string& error,std::string& warning) {
+        if (!pimpl->active) {
+            error="Save Realm: no active Realm document";warning.clear();return false;
+        }
+        return save_document(*pimpl->active,requested,error,warning);
+    }
+
+    bool EditorRealmWorkspace::save_document(EditorRealmDocument& record,const fs::path& requested,
+                                             std::string& error,std::string& warning) {
         error.clear();warning.clear();
         try {
-            if (!pimpl->active) throw std::runtime_error("no active Realm document");
-            auto& document=*pimpl->active->pimpl;
+            auto& document=*record.pimpl;
             auto* manager=document.current_manager();
-            if (!manager || (pimpl->bound_context &&
-                pimpl->bound_context->editor_realm_manager.get()!=manager))
+            if (!manager || (pimpl->bound_context && (!pimpl->active ||
+                !pimpl->bound_context->editor_realm_manager ||
+                pimpl->active->pimpl->bound_manager!=pimpl->bound_context->editor_realm_manager.get() ||
+                ((&record==pimpl->active) != (document.bound_manager!=nullptr)))))
                 throw std::runtime_error("inconsistent active manager ownership");
             const bool replace=requested.empty();
-            if (replace && !pimpl->active->has_saved_source())
+            if (replace && !record.has_saved_source())
                 throw std::runtime_error("new Realm requires Save As");
             const auto target=replace ? document.source : requested;
             if (!target.is_absolute()) throw std::runtime_error("absolute save path required");
@@ -319,7 +333,7 @@ namespace Salix {
                 (!fs::equivalent(parent,realms) && !below(parent,realms)))
                 throw std::runtime_error("save destination must be below project Assets/Realms");
             if (replace && (destination!=document.source ||
-                !pimpl->active->source_matches_disk()))
+                !record.source_matches_disk()))
                 throw std::runtime_error("saved source changed outside the document");
             if (!replace) {
                 for (const auto& other:pimpl->documents) {
@@ -339,7 +353,7 @@ namespace Salix {
                 }
             }
             // No rewrite of unchanged source merely to normalize YAML.
-            if (replace && !pimpl->active->is_dirty()) return true;
+            if (replace && !record.is_dirty()) return true;
 
             // Prepare both baselines before any filesystem publication.
             auto baseline=authored_baseline(document.name,manager->get_realm());
@@ -364,6 +378,80 @@ namespace Salix {
         } catch (const std::exception& e) {
             error=std::string("Save Realm: ")+e.what();
             return false;
+        }
+    }
+
+    std::vector<const EditorRealmDocument*> EditorRealmWorkspace::documents() const {
+        std::vector<const EditorRealmDocument*> result;
+        result.reserve(pimpl->documents.size());
+        for (const auto& doc:pimpl->documents) result.push_back(doc.get());
+        return result;
+    }
+
+    std::vector<RealmSaveReport> EditorRealmWorkspace::save_all(const RealmSaveDestinations& destinations) {
+        // Reject a stale/unknown request before any publication.
+        for (const auto& entry:destinations) {
+            if (entry.second.empty() ||
+                std::none_of(pimpl->documents.begin(),pimpl->documents.end(),
+                    [&](const auto& doc){return doc->id()==entry.first;}))
+                throw std::invalid_argument("Save All destination must identify an open document and a nonempty path");
+        }
+        std::vector<RealmSaveReport> reports(pimpl->documents.size());
+        for (std::size_t i=0;i<pimpl->documents.size();++i) {
+            auto& doc=*pimpl->documents[i];
+            auto& report=reports[i];report.id=doc.id();
+            const auto destination=destinations.find(doc.id());
+            const bool save_as=destination!=destinations.end();
+            const bool unchanged=!save_as && !doc.is_dirty();
+            if (save_document(doc,save_as ? destination->second : fs::path{},
+                              report.error,report.warning))
+                report.outcome=unchanged ? RealmSaveOutcome::Unchanged : RealmSaveOutcome::Saved;
+        }
+        return reports;
+    }
+
+    bool EditorRealmWorkspace::close(std::uint64_t id,bool discard,std::string& error) {
+        return close_impl(id,discard,nullptr,{},error);
+    }
+
+    bool EditorRealmWorkspace::close_bound(std::uint64_t id,bool discard,EditorContext& context,
+                                          const PrepareActivation& prepare,std::string& error) {
+        if (!prepare || pimpl->bound_context!=&context || !pimpl->active ||
+            !context.editor_realm_manager ||
+            pimpl->active->pimpl->bound_manager!=context.editor_realm_manager.get()) {
+            error="no matching bound authoring context";return false;
+        }
+        return close_impl(id,discard,&context,prepare,error);
+    }
+
+    bool EditorRealmWorkspace::close_impl(std::uint64_t id,bool discard,EditorContext* context,
+                                         const PrepareActivation& prepare,std::string& error) {
+        try {
+            if (pimpl->bound_context!=context)
+                throw std::runtime_error("bound workspace requires frame-boundary close");
+            auto it=std::find_if(pimpl->documents.begin(),pimpl->documents.end(),
+                [&](const auto& doc){return doc->id()==id;});
+            if (it==pimpl->documents.end()) throw std::runtime_error("unknown Realm document ID");
+            auto* closing=it->get();
+            if (context && pimpl->documents.size()==1)
+                throw std::runtime_error("cannot close the last bound Realm; use project exit");
+            if (!discard && closing->requires_close_confirmation())
+                throw std::runtime_error("unsaved edits or changed source; save or explicitly discard");
+            if (closing==pimpl->active) {
+                // First remaining document in opening order. Preparation may
+                // throw; in that case no manager moves and nothing is erased.
+                if (pimpl->documents.size()==1) pimpl->active=nullptr;
+                else {
+                    auto* next=pimpl->documents.front().get();
+                    if (next==closing) next=pimpl->documents[1].get();
+                    select(*next,context,prepare);
+                }
+            }
+            pimpl->documents.erase(it);
+            error.clear();
+            return true;
+        } catch (const std::exception& e) {
+            error=std::string("Close Realm: ")+e.what();return false;
         }
     }
 

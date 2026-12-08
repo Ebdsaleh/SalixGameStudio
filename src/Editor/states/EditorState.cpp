@@ -93,14 +93,19 @@ namespace Salix {
         std::optional<std::filesystem::path> pending_realm_open;
         std::optional<std::uint64_t> pending_realm_activation;
         std::optional<std::string> pending_realm_new;
+        struct CloseRequest { std::uint64_t id; bool discard; };
+        std::optional<CloseRequest> pending_realm_close;
         std::string realm_open_status;
         bool workspace_switched = false;
         std::optional<std::filesystem::path> pending_realm_save;
+        bool pending_realm_save_all=false;
         std::string realm_save_status;
         void request_realm_save(const std::filesystem::path& destination);
         void process_realm_save();
+        void request_realm_save_all();
         void request_realm_open(const std::filesystem::path& source);
         void request_realm_new(const std::string& name);
+        void request_realm_close(std::uint64_t id,bool discard);
         void request_realm_activation(std::uint64_t id);
         void process_realm_open();
         std::unique_ptr<PanelManager> panel_manager;
@@ -171,8 +176,10 @@ namespace Salix {
         pimpl->pending_realm_open.reset();
         pimpl->pending_realm_activation.reset();
         pimpl->pending_realm_new.reset();
+        pimpl->pending_realm_close.reset();
         pimpl->realm_open_status.clear();
         pimpl->pending_realm_save.reset();
+        pimpl->pending_realm_save_all=false;
         pimpl->realm_save_status.clear();
         pimpl->workspace_switched=false;
         pimpl->export_session_ready=false;
@@ -422,6 +429,8 @@ namespace Salix {
 
 
     void EditorState::on_exit() {
+        pimpl->pending_realm_save_all=false;
+        pimpl->pending_realm_close.reset();
         pimpl->pending_realm_save.reset();
         pimpl->pending_realm_open.reset();
         pimpl->pending_realm_activation.reset();
@@ -802,15 +811,26 @@ namespace Salix {
             realm_save_status="Save rejected: no active bound Realm workspace";
             return;
         }
-        if (pending_realm_save) return;
+        if (pending_realm_save || pending_realm_save_all) return;
         pending_realm_save=destination;
         realm_save_status="Save requested.";
     }
 
+    void EditorState::Pimpl::request_realm_save_all() {
+        if (!export_session_ready || !realm_workspace) {
+            realm_save_status="Save rejected: no active bound Realm workspace";return;
+        }
+        if (pending_realm_save || pending_realm_save_all) return;
+        pending_realm_save_all=true;
+        realm_save_status="Save All requested.";
+    }
+
     void EditorState::Pimpl::process_realm_save() {
-        if (!pending_realm_save) return;
-        auto destination=std::move(*pending_realm_save);
+        if (!pending_realm_save && !pending_realm_save_all) return;
+        const bool all=pending_realm_save_all;
+        auto destination=pending_realm_save ? std::move(*pending_realm_save) : std::filesystem::path{};
         pending_realm_save.reset();
+        pending_realm_save_all=false;
         auto* ctx=editor_context.get();
         try {
             if (!export_session_ready || !realm_workspace || !ctx ||
@@ -823,6 +843,24 @@ namespace Salix {
                 ImGui::GetDragDropPayload() || ImGuizmo::IsUsing() ||
                 ImGui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopupId|ImGuiPopupFlags_AnyPopupLevel))
                 throw std::runtime_error("pending edits or active interaction; finish work and retry");
+            if (all) {
+                // Existing-source saves only here. First saves/recovery use
+                // explicit per-document Save As; the workspace also supports
+                // a destination map for future UI collection.
+                auto reports=realm_workspace->save_all();
+                std::size_t saved=0, unchanged=0, failed=0;
+                std::string details;
+                for (const auto& report:reports) {
+                    if (report.outcome==RealmSaveOutcome::Saved) ++saved;
+                    else if (report.outcome==RealmSaveOutcome::Unchanged) ++unchanged;
+                    else {++failed;details+="\nRealm #"+std::to_string(report.id)+": "+report.error;}
+                    if (!report.warning.empty()) details+="\nRealm #"+std::to_string(report.id)+": "+report.warning;
+                }
+                workspace_switched=true;
+                realm_save_status="Save All: "+std::to_string(saved)+" saved, "+
+                    std::to_string(unchanged)+" unchanged, "+std::to_string(failed)+" failed."+details;
+                return;
+            }
             if (destination.empty() && !realm_workspace->active_document()->has_saved_source())
                 throw std::runtime_error("new Realm requires Save As");
             // Prepare the new export path and status before publication.
@@ -846,7 +884,7 @@ namespace Salix {
             realm_open_status="Open rejected: no active bound Realm workspace";
             return;
         }
-        if (pending_realm_open || pending_realm_activation || pending_realm_new) return;
+        if (pending_realm_open || pending_realm_activation || pending_realm_new || pending_realm_close) return;
         pending_realm_open=source;
         realm_open_status="Open requested.";
     }
@@ -856,7 +894,7 @@ namespace Salix {
             realm_open_status="Open rejected: no active bound Realm workspace";
             return;
         }
-        if (pending_realm_open || pending_realm_activation || pending_realm_new) return;
+        if (pending_realm_open || pending_realm_activation || pending_realm_new || pending_realm_close) return;
         pending_realm_activation=id;
         realm_open_status="Activation requested.";
     }
@@ -866,16 +904,27 @@ namespace Salix {
             realm_open_status="New rejected: no active bound Realm workspace";
             return;
         }
-        if (pending_realm_open || pending_realm_activation || pending_realm_new) return;
+        if (pending_realm_open || pending_realm_activation || pending_realm_new || pending_realm_close) return;
         pending_realm_new=name;
         realm_open_status="New Realm requested.";
     }
 
+    void EditorState::Pimpl::request_realm_close(std::uint64_t id,bool discard) {
+        if (!export_session_ready || !realm_workspace) {
+            realm_open_status="Close rejected: no active bound Realm workspace";return;
+        }
+        if (pending_realm_open || pending_realm_activation || pending_realm_new || pending_realm_close) return;
+        pending_realm_close=CloseRequest{id,discard};
+        realm_open_status="Close requested.";
+    }
+
     void EditorState::Pimpl::process_realm_open() {
-        if (!pending_realm_open && !pending_realm_activation && !pending_realm_new) return;
+        if (!pending_realm_open && !pending_realm_activation && !pending_realm_new && !pending_realm_close) return;
         auto source=std::move(pending_realm_open);
         auto activation=pending_realm_activation;
         auto new_name=std::move(pending_realm_new);
+        auto close=pending_realm_close;
+        pending_realm_close.reset();
         pending_realm_open.reset();
         pending_realm_activation.reset();
         pending_realm_new.reset();
@@ -929,7 +978,8 @@ namespace Salix {
                 const auto next_high=reserve_ids(doc.manager());
                 SimpleGuid::update_next_id((std::max)(old_high,next_high));
                 next_source=doc.source_path();
-                success=new_name ? "Created Realm: "+doc.name() :
+                success=close ? "Closed Realm; activated: "+doc.name() :
+                    new_name ? "Created Realm: "+doc.name() :
                     (doc.has_saved_source() ? "Opened Realm: "+next_source.string() :
                         "Opened unsaved Realm: "+doc.name());
                 next_preview=std::make_unique<Realm>(doc.name().empty()?"Preview":doc.name());
@@ -957,13 +1007,14 @@ namespace Salix {
                 // if parsing or preview preparation throws.
                 ctx->begin_realm_edit_scope();
             };
-            const bool opened=new_name ?
-                realm_workspace->create_new_bound(*new_name,*ctx,prepare,error) :
-                (activation ? realm_workspace->activate_bound(*activation,*ctx,prepare,error) :
-                    realm_workspace->open_bound(*source,*ctx,prepare,error));
+            const bool opened=close ?
+                realm_workspace->close_bound(close->id,close->discard,*ctx,prepare,error) :
+                (new_name ? realm_workspace->create_new_bound(*new_name,*ctx,prepare,error) :
+                    (activation ? realm_workspace->activate_bound(*activation,*ctx,prepare,error) :
+                        realm_workspace->open_bound(*source,*ctx,prepare,error)));
             if (!opened) throw std::runtime_error(error);
             if (!next_preview) {
-                realm_open_status="Realm already active.";
+                realm_open_status=close ? "Closed Realm." : "Realm already active.";
                 return;
             }
 
@@ -988,7 +1039,7 @@ namespace Salix {
             show_draft_window=false;
             realm_open_status.swap(success);
         } catch (const std::exception& e) {
-            realm_open_status=std::string(new_name ? "New rejected: " : "Open rejected: ")+e.what();
+            realm_open_status=std::string(close ? "Close rejected: " : (new_name ? "New rejected: " : "Open rejected: "))+e.what();
         }
     }
 
@@ -1119,6 +1170,8 @@ namespace Salix {
     void EditorState::request_realm_new_for_testing(const std::string& name) { pimpl->request_realm_new(name); }
     void EditorState::request_realm_activate_for_testing(std::uint64_t id) { pimpl->request_realm_activation(id); }
     void EditorState::request_realm_save_for_testing(const std::string& destination) { pimpl->request_realm_save(destination); }
+    void EditorState::request_realm_save_all_for_testing() { pimpl->request_realm_save_all(); }
+    void EditorState::request_realm_close_for_testing(std::uint64_t id,bool discard) { pimpl->request_realm_close(id,discard); }
     std::string EditorState::realm_save_status_for_testing() const { return pimpl->realm_save_status; }
     std::string EditorState::realm_open_status_for_testing() const { return pimpl->realm_open_status; }
     const EditorRealmWorkspace* EditorState::realm_workspace_for_testing() const { return pimpl->realm_workspace.get(); }

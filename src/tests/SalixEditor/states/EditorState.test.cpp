@@ -1775,3 +1775,99 @@ TEST_SUITE("CRI077h3c2_NewFrame") {
         CHECK(unsaved->source_path().empty());CHECK(first->is_dirty());
     }
 }
+
+TEST_SUITE("CRI077h3d1_WorkspaceFrame") {
+    using namespace EditorCri;
+    TEST_CASE("Frame Save All commits saved inactive Realm and reports unsaved active Realm without switching") {
+        FrameFixture f;f.frame();f.frame();
+        auto& state=f.startup.f.state;auto* ctx=f.context();
+        const auto* w=state.realm_workspace_for_testing();REQUIRE(w);
+        const auto* first=w->active_document();REQUIRE(first);
+        ctx->editor_realm_manager->get_archetype(id(11))->name="Save inactive";
+        state.request_realm_new_for_testing("Unsaved");f.frame();
+        REQUIRE(state.realm_open_status_for_testing().find("Created Realm:")==0);
+        const auto* second=w->active_document();REQUIRE(second);
+        auto* manager=ctx->editor_realm_manager.get();auto* preview=ctx->preview_realm.get();
+        auto token=ctx->realm_edit_token();
+        int completed=0;
+        ctx->add_deferred_command([&]{ctx->add_deferred_command([&]{++completed;});});
+        state.request_realm_save_all_for_testing();f.frame();
+        CHECK(state.realm_save_status_for_testing().find("pending edits")!=std::string::npos);
+        CHECK(first->is_dirty());CHECK(completed==0);
+        f.frame();CHECK(completed==1);
+        state.request_realm_save_all_for_testing();f.frame();
+        INFO(state.realm_save_status_for_testing());
+        CHECK(state.realm_save_status_for_testing().find("1 saved, 0 unchanged, 1 failed")!=std::string::npos);
+        CHECK(state.realm_save_status_for_testing().find("requires Save As")!=std::string::npos);
+        CHECK_FALSE(first->is_dirty());CHECK(first->source_matches_disk());
+        CHECK(read_text("Assets/Realms/start.yaml").find("Save inactive")!=std::string::npos);
+        CHECK(second->is_dirty());CHECK(w->active_document()==second);
+        CHECK(ctx->editor_realm_manager.get()==manager);CHECK(ctx->preview_realm.get()==preview);
+        CHECK_FALSE(token.expired());
+        const auto target=std::filesystem::absolute("Assets/Realms/New.yaml");
+        state.request_realm_save_for_testing(target.string());f.frame();
+        REQUIRE(state.realm_save_status_for_testing().find("Saved Realm:")==0);
+        state.request_realm_save_all_for_testing();f.frame();
+        CHECK(state.realm_save_status_for_testing().find("0 saved, 2 unchanged, 0 failed")!=std::string::npos);
+        CHECK_FALSE(second->is_dirty());CHECK(second->source_matches_disk());
+        CHECK_FALSE(token.expired());CHECK(w->size()==2);
+    }
+
+    TEST_CASE("Active close requires consent, retains replacement edits and blocks last bound close") {
+        FrameFixture f;f.frame();f.frame();
+        auto& state=f.startup.f.state;auto* ctx=f.context();
+        const auto* w=state.realm_workspace_for_testing();REQUIRE(w);
+        const auto* first=w->active_document();REQUIRE(first);const auto first_id=first->id();
+        auto* original=ctx->editor_realm_manager.get();
+        const auto bytes=read_text("Assets/Realms/start.yaml");
+        original->get_archetype(id(11))->name="Retained";
+        state.request_realm_new_for_testing("Discard me");f.frame();
+        REQUIRE(state.realm_open_status_for_testing().find("Created Realm:")==0);
+        const auto second_id=w->active_document()->id();
+        auto token=ctx->realm_edit_token();auto* preview=ctx->preview_realm.get();
+        state.request_realm_close_for_testing(second_id);f.frame();
+        CHECK(state.realm_open_status_for_testing().find("Close rejected:")==0);
+        CHECK(w->size()==2);CHECK(w->active_document()->id()==second_id);
+        CHECK_FALSE(token.expired());CHECK(ctx->preview_realm.get()==preview);
+        state.request_realm_close_for_testing(second_id,true);f.frame();
+        INFO(state.realm_open_status_for_testing());
+        REQUIRE(state.realm_open_status_for_testing().find("Closed Realm; activated:")==0);
+        CHECK(token.expired());CHECK(w->size()==1);
+        CHECK(w->active_document()==first);CHECK(ctx->editor_realm_manager.get()==original);
+        REQUIRE(ctx->preview_realm->get_entity_by_id(id(11)));
+        CHECK(ctx->preview_realm->get_entity_by_id(id(11))->get_name()=="Retained");
+        CHECK(first->is_dirty());CHECK(read_text("Assets/Realms/start.yaml")==bytes);
+        auto retained_token=ctx->realm_edit_token();
+        state.request_realm_close_for_testing(first_id,true);f.frame();
+        CHECK(state.realm_open_status_for_testing().find("last bound Realm")!=std::string::npos);
+        CHECK(w->size()==1);CHECK_FALSE(retained_token.expired());
+        state.request_realm_new_for_testing("Next");f.frame();
+        REQUIRE(state.realm_open_status_for_testing().find("Created Realm:")==0);
+        CHECK(w->active_document()->id()>second_id);
+    }
+
+    TEST_CASE("Inactive close and pending edits do not invalidate active preview or scope") {
+        FrameFixture f;f.frame();f.frame();
+        auto& state=f.startup.f.state;auto* ctx=f.context();
+        const auto* w=state.realm_workspace_for_testing();REQUIRE(w);
+        const auto first_id=w->active_document()->id();
+        state.request_realm_new_for_testing("Current");f.frame();
+        REQUIRE(state.realm_open_status_for_testing().find("Created Realm:")==0);
+        const auto current=w->active_document();
+        auto token=ctx->realm_edit_token();auto* manager=ctx->editor_realm_manager.get();
+        auto* preview=ctx->preview_realm.get();
+        int executed=0;
+        ctx->add_deferred_command([&]{ctx->add_deferred_command([&]{++executed;});});
+        state.request_realm_close_for_testing(first_id);f.frame();
+        CHECK(state.realm_open_status_for_testing().find("pending edits")!=std::string::npos);
+        CHECK(w->size()==2);CHECK(executed==0);
+        f.frame();CHECK(executed==1);
+        state.request_realm_close_for_testing(first_id);f.frame();
+        INFO(state.realm_open_status_for_testing());
+        REQUIRE(state.realm_open_status_for_testing()=="Closed Realm.");
+        CHECK(w->size()==1);CHECK(w->active_document()==current);
+        CHECK(ctx->editor_realm_manager.get()==manager);CHECK(ctx->preview_realm.get()==preview);
+        CHECK_FALSE(token.expired());CHECK(current->is_dirty());
+        CHECK(std::filesystem::exists("Assets/Realms/start.yaml"));
+    }
+}
