@@ -111,6 +111,13 @@ namespace Salix {
         void request_realm_save(const std::filesystem::path& destination);
         void process_realm_save();
         void request_realm_save_all();
+        void request_project_save();
+        void next_project_save_destination();
+        void cancel_realm_form();
+        bool project_save_active=false;
+        RealmSaveDestinations project_save_destinations;
+        std::filesystem::path project_descriptor_file;
+        std::string project_descriptor_bytes;
         void request_realm_open(const std::filesystem::path& source);
         void request_realm_new(const std::string& name);
         void request_realm_close(std::uint64_t id,bool discard);
@@ -291,8 +298,8 @@ namespace Salix {
         ProjectConfig project_config;
         std::filesystem::path authored_realm;
         std::string project_error;
-        if (!read_editor_project_selection(engine_context.project_manager->get_project_to_load(),
-                                           project_config,authored_realm,project_error)) {
+        if (!read_editor_project_selection_snapshot(engine_context.project_manager->get_project_to_load(),
+                                           project_config,authored_realm,pimpl->project_descriptor_bytes,project_error)) {
             log_file << "[FATAL] Editor project selection rejected: " << project_error << std::endl;
             std::cerr << "[Editor] Project selection rejected: " << project_error << '\n';
             return;
@@ -306,6 +313,7 @@ namespace Salix {
         pimpl->export_source=authored_realm;
         pimpl->export_project_root=std::filesystem::path(project_config.project_data.project_path);
         pimpl->export_settings=project_config.rendering_settings;
+        pimpl->project_descriptor_file=pimpl->export_project_root/project_config.project_data.project_file_name;
         pimpl->project_layout_file=pimpl->export_project_root/
             (project_config.project_data.project_file_name+".editor-layout");
         pimpl->project_workspace_file=pimpl->export_project_root/
@@ -943,6 +951,7 @@ namespace Salix {
     }
 
     void EditorState::Pimpl::request_realm_save(const std::filesystem::path& destination) {
+        if (project_save_active) return;
         if (!export_session_ready || !realm_workspace) {
             realm_save_status="Save rejected: no active bound Realm workspace";
             return;
@@ -953,6 +962,7 @@ namespace Salix {
     }
 
     void EditorState::Pimpl::request_realm_save_all() {
+        if (project_save_active) return;
         if (!export_session_ready || !realm_workspace) {
             realm_save_status="Save rejected: no active bound Realm workspace";return;
         }
@@ -961,9 +971,50 @@ namespace Salix {
         realm_save_status="Save All requested.";
     }
 
+    void EditorState::Pimpl::request_project_save() {
+        if (!realm_ui_ready() || session_dialog_open() || project_descriptor_bytes.empty()) return;
+        project_save_active=true;
+        project_save_destinations.clear();
+        realm_open_status.clear();
+        realm_save_status="Save Project requested.";
+        show_realm_status=true;
+        next_project_save_destination();
+    }
+
+    void EditorState::Pimpl::next_project_save_destination() {
+        // Use the same Save As form for every unnamed document, including
+        // inactive ones. Collect destinations before any file publication.
+        for (const auto* doc:realm_workspace->documents()) {
+            if (doc->has_saved_source() || project_save_destinations.count(doc->id())) continue;
+            form_document=doc->id();
+            form_close_after_save=false;
+            realm_form_input.fill('\0');
+            form_error.clear();
+            realm_form=RealmForm::SaveAs;
+            return;
+        }
+        realm_form=RealmForm::None;
+        pending_realm_save_all=true;
+    }
+
+    void EditorState::Pimpl::cancel_realm_form() {
+        realm_form=RealmForm::None;
+        if (project_save_active) {
+            project_save_active=false;
+            project_save_destinations.clear();
+            pending_realm_save_all=false;
+            realm_save_status="Save Project incomplete: Save As cancelled; no files saved.";
+            show_realm_status=true;
+        }
+    }
+
     void EditorState::Pimpl::process_realm_save() {
         if (!pending_realm_save && !pending_realm_save_all) return;
         const bool all=pending_realm_save_all;
+        const bool project=project_save_active;
+        auto destinations=std::move(project_save_destinations);
+        project_save_destinations.clear();
+        project_save_active=false;
         const auto close_after=save_close_target;
         save_close_target.reset();
         auto destination=pending_realm_save ? std::move(*pending_realm_save) : std::filesystem::path{};
@@ -984,10 +1035,16 @@ namespace Salix {
             if (close_after && realm_workspace->active_document()->id()!=*close_after)
                 throw std::runtime_error("close-after-save document changed");
             if (all) {
-                // Existing-source saves only here. First saves/recovery use
-                // explicit per-document Save As; the workspace also supports
-                // a destination map for future UI collection.
-                auto reports=realm_workspace->save_all();
+                if (project) {
+                    if (session_dialog_open() || !std::filesystem::equivalent(g_project_root_path,export_project_root))
+                        throw std::runtime_error("project identity or active dialog changed");
+                    // A stale collection is never silently treated as a
+                    // complete project save. No implicit filenames.
+                    for (const auto* doc:realm_workspace->documents())
+                        if (!doc->has_saved_source() && !destinations.count(doc->id()))
+                            throw std::runtime_error("unnamed Realm requires Save As; retry Save Project");
+                }
+                auto reports=realm_workspace->save_all(destinations);
                 std::size_t saved=0, unchanged=0, failed=0;
                 std::string details;
                 for (const auto& report:reports) {
@@ -997,8 +1054,26 @@ namespace Salix {
                     if (!report.warning.empty()) details+="\nRealm #"+std::to_string(report.id)+": "+report.warning;
                 }
                 workspace_switched=true;
-                realm_save_status="Save All: "+std::to_string(saved)+" saved, "+
+                // The active document may have received its first source
+                // through the bulk worker, without changing the preview.
+                if (project) export_source=realm_workspace->active_document()->source_path();
+                const auto summary=std::to_string(saved)+" saved, "+
                     std::to_string(unchanged)+" unchanged, "+std::to_string(failed)+" failed."+details;
+                if (!project) {
+                    realm_save_status="Save All: "+summary;
+                    return;
+                }
+                if (failed) {
+                    realm_save_status="Save Project incomplete: configuration not saved; Realms: "+summary;
+                    return;
+                }
+                std::string error,warning;
+                if (!save_project_descriptor(project_descriptor_file,ctx->project_config,
+                        project_descriptor_bytes,error,warning))
+                    realm_save_status="Save Project incomplete: configuration rejected: "+error+"\nRealms: "+summary;
+                else
+                    realm_save_status="Project saved: configuration verified; Realms: "+summary;
+                if (!warning.empty()) realm_save_status+="\nWarning: "+warning;
                 return;
             }
             if (destination.empty() && !realm_workspace->active_document()->has_saved_source())
@@ -1016,11 +1091,12 @@ namespace Salix {
             if (!warning.empty()) realm_save_status+="\nWarning: "+warning;
             if (close_after) request_realm_close(*close_after,false);
         } catch (const std::exception& e) {
-            realm_save_status=std::string("Save rejected: ")+e.what();
+            realm_save_status=std::string(project?"Save Project incomplete: ":"Save rejected: ")+e.what();
         }
     }
 
     void EditorState::Pimpl::request_realm_open(const std::filesystem::path& source) {
+        if (project_save_active) return;
         if (!export_session_ready || !realm_workspace) {
             realm_open_status="Open rejected: no active bound Realm workspace";
             return;
@@ -1031,6 +1107,7 @@ namespace Salix {
     }
 
     void EditorState::Pimpl::request_realm_activation(std::uint64_t id) {
+        if (project_save_active) return;
         if (!export_session_ready || !realm_workspace) {
             realm_open_status="Open rejected: no active bound Realm workspace";
             return;
@@ -1041,6 +1118,7 @@ namespace Salix {
     }
 
     void EditorState::Pimpl::request_realm_new(const std::string& name) {
+        if (project_save_active) return;
         if (!export_session_ready || !realm_workspace) {
             realm_open_status="New rejected: no active bound Realm workspace";
             return;
@@ -1051,6 +1129,7 @@ namespace Salix {
     }
 
     void EditorState::Pimpl::request_realm_close(std::uint64_t id,bool discard) {
+        if (project_save_active) return;
         if (!export_session_ready || !realm_workspace) {
             realm_open_status="Close rejected: no active bound Realm workspace";return;
         }
@@ -1322,12 +1401,14 @@ namespace Salix {
         realm_open_files.clear();
         form_close_after_save=false;
         save_close_target.reset();
+        project_save_active=false;
+        project_save_destinations.clear();
         show_realm_status=false;
     }
 
     bool EditorState::Pimpl::realm_ui_ready() const {
         return export_session_ready && realm_workspace && realm_workspace->active_document() &&
-            realm_form==RealmForm::None && !exit_confirmation && !close_project_requested &&
+            realm_form==RealmForm::None && !project_save_active && !exit_confirmation && !close_project_requested &&
             !launcher_return_queued && !(exit_request && *exit_request) &&
             !pending_realm_open && !pending_realm_activation && !pending_realm_new &&
             !pending_realm_close && !pending_realm_save && !pending_realm_save_all;
@@ -1375,8 +1456,15 @@ namespace Salix {
 
     bool EditorState::Pimpl::submit_realm_form(const std::string& value) {
         try {
-            if (!realm_workspace || !realm_workspace->active_document() ||
-                realm_workspace->active_document()->id()!=form_document)
+            if (!realm_workspace || !realm_workspace->active_document())
+                throw std::runtime_error("no active document");
+            if (project_save_active) {
+                bool found=false;
+                for (const auto* doc:realm_workspace->documents())
+                    if (doc->id()==form_document && !doc->has_saved_source()) found=true;
+                if (!found || realm_form!=RealmForm::SaveAs)
+                    throw std::runtime_error("project Save As document changed; cancel and retry");
+            } else if (realm_workspace->active_document()->id()!=form_document)
                 throw std::runtime_error("active document changed; cancel and retry");
             if (pending_realm_save || pending_realm_save_all || pending_realm_open ||
                 pending_realm_new || pending_realm_activation || pending_realm_close)
@@ -1400,6 +1488,18 @@ namespace Salix {
                 else {
                     if (relative.extension()!=".yaml" && relative.extension()!=".yml")
                         throw std::runtime_error("new authored files require .yaml or .yml");
+                    if (project_save_active) {
+                        // Backend is authoritative for case aliases, containment,
+                        // occupied files and all create-only restrictions.
+                        if (std::filesystem::exists(target))
+                            throw std::runtime_error("Save As destination already exists");
+                        for (const auto& item:project_save_destinations)
+                            if (item.second==target)
+                                throw std::runtime_error("Save As destination already selected");
+                        project_save_destinations.emplace(form_document,target);
+                        next_project_save_destination();
+                        return true;
+                    }
                     request_realm_save(target);
                     if (form_close_after_save) save_close_target=form_document;
                 }
@@ -1484,6 +1584,13 @@ namespace Salix {
             } else {
                 ImGui::TextUnformatted(form==RealmForm::New ? "New Realm" :
                     form==RealmForm::Open ? "Open Realm" : "Save Realm As");
+                if (project_save_active) {
+                    for (const auto* doc:realm_workspace->documents())
+                        if (doc->id()==form_document)
+                            ImGui::TextWrapped("Save Project - Realm #%llu: %s",
+                                static_cast<unsigned long long>(doc->id()),doc->name().c_str());
+                    ImGui::TextWrapped("Choose a filename for each unnamed Realm. Cancel stops the project save.");
+                }
                 if (form!=RealmForm::New) {
                     ImGui::TextWrapped("Path relative to this project's Assets/Realms directory.");
                     if (form==RealmForm::SaveAs)
@@ -1510,7 +1617,7 @@ namespace Salix {
                     submit_realm_form(realm_form_input.data());
             }
             ImGui::SameLine();
-            if (ImGui::Button("Cancel")) realm_form=RealmForm::None;
+            if (ImGui::Button("Cancel")) cancel_realm_form();
             if (!form_error.empty()) ImGui::TextWrapped("%s",form_error.c_str());
             if (realm_form!=form) ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
@@ -1642,7 +1749,7 @@ namespace Salix {
         if (exit_confirmation && choice==ExitChoice::None) return;
         // Do not authorize loss of unprocessed work, even on Discard.
         if (!ctx->event_manager || !ctx->deferred_commands.empty() || !ctx->sync_queue.empty() ||
-            realm_form!=RealmForm::None || pending_export || pending_draft || pending_realm_save || pending_realm_save_all ||
+            realm_form!=RealmForm::None || project_save_active || pending_export || pending_draft || pending_realm_save || pending_realm_save_all ||
             pending_realm_open || pending_realm_activation || pending_realm_new || pending_realm_close ||
             !ctx->event_manager->is_queue_empty() || ctx->realm_is_dirty ||
             ctx->is_editing_property || ImGui::IsAnyItemActive() || ImGui::GetDragDropPayload() ||
@@ -1763,6 +1870,8 @@ namespace Salix {
     void EditorState::choose_projection_for_testing(bool orthographic) { pimpl->choose_projection(orthographic); }
     void EditorState::request_exit_for_testing() { pimpl->request_exit(); }
     bool EditorState::submit_realm_form_for_testing(const std::string& value) { return pimpl->submit_realm_form(value); }
+    void EditorState::cancel_realm_form_for_testing() { pimpl->cancel_realm_form(); }
+    std::uint64_t EditorState::realm_form_document_for_testing() const { return pimpl->form_document; }
     void EditorState::choose_realm_close_for_testing(bool save,bool discard) { pimpl->choose_realm_close(save,discard); }
     std::string EditorState::realm_form_error_for_testing() const { return pimpl->form_error; }
     std::string EditorState::realm_form_for_testing() const {
@@ -1806,6 +1915,9 @@ namespace Salix {
             if (ImGui::BeginMenu("File")) {
                 if (ImGui::MenuItem("New Project...")) { /* TODO */ }
                 if (ImGui::MenuItem("Open Project...")) { /* TODO */ }
+                if (ImGui::MenuItem("Save Project",nullptr,false,
+                        realm_ui_ready() && !session_dialog_open() && !project_descriptor_bytes.empty()))
+                    request_project_save();
                 if (ImGui::MenuItem("Close Project",nullptr,false,close_project_ready())) request_close_project();
                 if (close_project_requested && !exit_status.empty())
                     ImGui::TextWrapped("%s",exit_status.c_str());

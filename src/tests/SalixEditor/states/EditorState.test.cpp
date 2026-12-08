@@ -2516,7 +2516,7 @@ TEST_SUITE("CRI077h3d5_WorkspaceSession") {
     }
 
     TEST_CASE("Malformed preference falls back; missing entries skip and preserve valid order") {
-        FrameFixture f;auto& state=f.startup.f.state;auto* ctx=f.context();
+        FrameFixture f;auto& state=f.startup.f.state;
         auto root=std::filesystem::current_path();
         auto file=root/"fixture.salixproj.editor-workspace";
         auto a=root/"Assets"/"Realms"/"A.yaml";
@@ -2540,5 +2540,134 @@ TEST_SUITE("CRI077h3d5_WorkspaceSession") {
         CHECK(partial.realm_open_status_for_testing().find("Missing.yaml")!=std::string::npos);
         CHECK(read_text(file.string()).find("Missing.yaml")!=std::string::npos);
         partial.on_exit();
+    }
+}
+
+TEST_SUITE("CRI078a2_SaveProject") {
+    using namespace EditorCri;
+    TEST_CASE("File Save Project saves configuration and inactive dirty Realm without touching preferences") {
+        StateMenuActionFixture f;auto& state=f.startup.f.state;
+        auto frame=[&]{f.gui.frame([&]{state.update(.016f);});};
+        frame();frame();
+        auto* ctx=state.get_context_for_testing();REQUIRE(ctx);
+        const auto* w=state.realm_workspace_for_testing();REQUIRE(w);
+        const auto* first=w->active_document();REQUIRE(first);
+        ctx->editor_realm_manager->get_archetype(id(11))->name="First edit";
+        auto root=std::filesystem::current_path();
+        auto a=root/"Assets/Realms/A.yaml";
+        {std::ofstream out(a);out<<"Settings: {name: A}\nEntities: [{id: 11, name: A entity}]";}
+        state.request_realm_open_for_testing(a.string());frame();frame();
+        REQUIRE(w->size()==2);const auto* active=w->active_document();
+        ctx->editor_realm_manager->get_archetype(id(11))->name="Second edit";
+        ctx->project_config.project_data.project_name="Saved project";
+        const auto workspace=root/"fixture.salixproj.editor-workspace";
+        const auto layout=root/"fixture.salixproj.editor-layout";
+        {std::ofstream out(workspace);out<<"unchanged workspace";}
+        {std::ofstream out(layout);out<<"unchanged layout";}
+        auto token=ctx->realm_edit_token();auto* preview=ctx->preview_realm.get();
+        f.open("File");f.activate("Save Project");frame();frame();
+        INFO(state.realm_save_status_for_testing());
+        CHECK(state.realm_save_status_for_testing().find("Project saved:")==0);
+        CHECK_FALSE(first->is_dirty());CHECK_FALSE(active->is_dirty());
+        CHECK(w->active_document()==active);CHECK(ctx->preview_realm.get()==preview);CHECK_FALSE(token.expired());
+        CHECK(read_text("Assets/Realms/start.yaml").find("First edit")!=std::string::npos);
+        CHECK(read_text(a.string()).find("Second edit")!=std::string::npos);
+        ProjectConfig loaded;std::string error;
+        REQUIRE(read_project_descriptor(root/"fixture.salixproj",loaded,error));
+        CHECK(loaded.project_data.project_name=="Saved project");
+        CHECK(loaded.project_data.starting_realm=="Start");CHECK(loaded.project_data.realms.size()==1);
+        CHECK(read_text(workspace.string())=="unchanged workspace");CHECK(read_text(layout.string())=="unchanged layout");
+        const auto descriptor=read_text("fixture.salixproj");
+        f.open("File");f.activate("Save Project");frame();frame();
+        CHECK(state.realm_save_status_for_testing().find("0 saved, 2 unchanged, 0 failed")!=std::string::npos);
+        CHECK(read_text("fixture.salixproj")==descriptor);
+    }
+
+    TEST_CASE("Save Project collects multiple inactive and active unnamed destinations and cancel writes nothing") {
+        StateMenuActionFixture f;auto& state=f.startup.f.state;
+        auto frame=[&]{f.gui.frame([&]{state.update(.016f);});};
+        frame();frame();auto* ctx=state.get_context_for_testing();REQUIRE(ctx);
+        const auto* w=state.realm_workspace_for_testing();REQUIRE(w);
+        const auto* first=w->active_document();
+        ctx->editor_realm_manager->get_archetype(id(11))->name="Retained edit";
+        const auto original=read_text("Assets/Realms/start.yaml"),descriptor=read_text("fixture.salixproj");
+        state.request_realm_new_for_testing("First unnamed");frame();frame();
+        REQUIRE(w->size()==2);const auto* a=w->active_document();
+        state.request_realm_new_for_testing("Second unnamed");frame();frame();
+        REQUIRE(w->size()==3);const auto* b=w->active_document();
+        ctx->project_config.project_data.project_name="Retained config";
+        auto token=ctx->realm_edit_token();auto* preview=ctx->preview_realm.get();
+        f.open("File");f.activate("Save Project");
+        REQUIRE(state.realm_form_for_testing()=="SaveAs");
+        CHECK(state.realm_form_document_for_testing()==a->id());
+        CHECK_FALSE(state.submit_realm_form_for_testing("../escape.yaml"));
+        CHECK_FALSE(state.submit_realm_form_for_testing("start.yaml"));
+        REQUIRE(state.submit_realm_form_for_testing("A.yaml"));
+        REQUIRE(state.realm_form_for_testing()=="SaveAs");
+        CHECK(state.realm_form_document_for_testing()==b->id());
+        CHECK_FALSE(state.submit_realm_form_for_testing("A.yaml"));
+        state.cancel_realm_form_for_testing();frame();
+        CHECK(state.realm_save_status_for_testing().find("incomplete")!=std::string::npos);
+        CHECK(first->is_dirty());CHECK(a->is_dirty());CHECK(b->is_dirty());
+        CHECK_FALSE(std::filesystem::exists("Assets/Realms/A.yaml"));
+        CHECK(read_text("Assets/Realms/start.yaml")==original);CHECK(read_text("fixture.salixproj")==descriptor);
+        CHECK(ctx->project_config.project_data.project_name=="Retained config");
+        f.open("File");f.activate("Save Project");
+        REQUIRE(state.submit_realm_form_for_testing("A.yaml"));
+        REQUIRE(state.submit_realm_form_for_testing("B.yaml"));frame();frame();
+        INFO(state.realm_save_status_for_testing());
+        REQUIRE(state.realm_save_status_for_testing().find("Project saved:")==0);
+        CHECK_FALSE(first->is_dirty());CHECK_FALSE(a->is_dirty());CHECK_FALSE(b->is_dirty());
+        CHECK(a->source_path().filename()=="A.yaml");CHECK(b->source_path().filename()=="B.yaml");
+        CHECK(w->active_document()==b);CHECK(ctx->preview_realm.get()==preview);CHECK_FALSE(token.expired());
+        CHECK(std::filesystem::exists("Assets/Realms/A.yaml"));CHECK(std::filesystem::exists("Assets/Realms/B.yaml"));
+        CHECK(read_text("fixture.salixproj").find("Retained config")!=std::string::npos);
+        CHECK_FALSE(std::filesystem::exists("fixture.salixproj.editor-workspace"));
+    }
+
+    TEST_CASE("Realm failure retains dirty work and defers descriptor publication; retry uses saved baselines") {
+        StateMenuActionFixture f;auto& state=f.startup.f.state;
+        auto frame=[&]{f.gui.frame([&]{state.update(.016f);});};
+        frame();frame();auto* ctx=state.get_context_for_testing();REQUIRE(ctx);
+        const auto* w=state.realm_workspace_for_testing();REQUIRE(w);
+        const auto* first=w->active_document();
+        ctx->editor_realm_manager->get_archetype(id(11))->name="Saved first";
+        const auto descriptor=read_text("fixture.salixproj");
+        state.request_realm_new_for_testing("Unnamed");frame();frame();
+        REQUIRE(w->size()==2);const auto* second=w->active_document();
+        ctx->project_config.project_data.project_name="Pending config";
+        f.open("File");f.activate("Save Project");
+        REQUIRE(state.submit_realm_form_for_testing("Race.yaml"));
+        {std::ofstream out("Assets/Realms/Race.yaml");out<<"Entities: []";}
+        frame();frame();INFO(state.realm_save_status_for_testing());
+        CHECK(state.realm_save_status_for_testing().find("Save Project incomplete: configuration not saved")==0);
+        CHECK_FALSE(first->is_dirty());CHECK(second->is_dirty());
+        CHECK(read_text("Assets/Realms/Race.yaml")=="Entities: []");
+        CHECK(read_text("fixture.salixproj")==descriptor);
+        CHECK(read_text("Assets/Realms/start.yaml").find("Saved first")!=std::string::npos);
+        f.open("File");f.activate("Save Project");
+        REQUIRE(state.submit_realm_form_for_testing("Recovered.yaml"));frame();frame();
+        CHECK(state.realm_save_status_for_testing().find("Project saved:")==0);
+        CHECK_FALSE(second->is_dirty());CHECK(read_text("fixture.salixproj").find("Pending config")!=std::string::npos);
+    }
+
+    TEST_CASE("External descriptor edit reports incomplete even when all Realms are successfully saved") {
+        StateMenuActionFixture f;auto& state=f.startup.f.state;
+        auto frame=[&]{f.gui.frame([&]{state.update(.016f);});};
+        frame();frame();auto* ctx=state.get_context_for_testing();REQUIRE(ctx);
+        const auto* w=state.realm_workspace_for_testing();REQUIRE(w);
+        ctx->editor_realm_manager->get_archetype(id(11))->name="Saved Realm edit";
+        ctx->project_config.project_data.project_name="Pending config";
+        {std::ofstream out("fixture.salixproj",std::ios::app);out<<"# external edit\n";}
+        const auto external=read_text("fixture.salixproj");
+        f.open("File");f.activate("Save Project");frame();frame();
+        INFO(state.realm_save_status_for_testing());
+        CHECK(state.realm_save_status_for_testing().find("Save Project incomplete: configuration rejected:")==0);
+        CHECK(state.realm_save_status_for_testing().find("changed outside")!=std::string::npos);
+        CHECK_FALSE(w->active_document()->is_dirty());
+        CHECK(read_text("Assets/Realms/start.yaml").find("Saved Realm edit")!=std::string::npos);
+        CHECK(read_text("fixture.salixproj")==external);
+        CHECK(ctx->project_config.project_data.project_name=="Pending config");
+        CHECK_FALSE(std::filesystem::exists("fixture.salixproj.editor-workspace"));
     }
 }

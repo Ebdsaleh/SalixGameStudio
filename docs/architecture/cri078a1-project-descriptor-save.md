@@ -41,3 +41,7 @@ Three Engine tests; expected 9940 cases (8620/1296/24). Native pending.
 Next bind exact startup snapshot to EditorState and integrate Save Project
 at quiescent frame boundary, named/unnamed destination handling and
 complete/incomplete reporting. No new virtuals or public data layout.
+
+Native acceptance 2026-12-08 at 0c2e01bf: build exit 0; focused 3/65,
+broader 293/1027; full Engine 8620/29671, Editor 1296/10650,
+Game 24/737 = 9940/41058, all exits 0, zero full failed/skipped.
