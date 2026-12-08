@@ -1981,6 +1981,19 @@ TEST_SUITE("CRI077h3d3_RealmMenu") {
         StateMenuActionFixture f;
         auto& state=f.startup.f.state;
         auto frame=[&]{f.gui.frame([&]{state.update(.016f);});};
+        // Menu-only frames do not run EditorState's startup preview rebuild
+        // or event drain. The first full frame can queue OnMainCameraChanged
+        // after the drain; the second consumes it. Exercise the real menu
+        // from a settled session, without clearing queues or bypassing guards.
+        frame();frame();
+        auto* ctx=state.get_context_for_testing();REQUIRE(ctx);
+        REQUIRE(ctx->preview_realm);
+        REQUIRE(ctx->preview_realm->get_entity_by_id(id(11)));
+        REQUIRE(ctx->event_manager);
+        REQUIRE(ctx->event_manager->is_queue_empty());
+        REQUIRE(ctx->deferred_commands.empty());
+        REQUIRE(ctx->sync_queue.empty());
+        REQUIRE_FALSE(ctx->realm_is_dirty);
         const auto* w=state.realm_workspace_for_testing();REQUIRE(w);
         const auto* first=w->active_document();REQUIRE(first);
         const auto descriptor=read_text("fixture.salixproj");
@@ -1990,6 +2003,7 @@ TEST_SUITE("CRI077h3d3_RealmMenu") {
         CHECK_FALSE(state.submit_realm_form_for_testing(" "));
         REQUIRE(state.submit_realm_form_for_testing("Menu Realm"));frame();frame();
         INFO(state.realm_open_status_for_testing());
+        REQUIRE(state.realm_open_status_for_testing().find("Created Realm:")==0);
         REQUIRE(w->size()==2);
         const auto* doc=w->active_document();REQUIRE(doc!=first);CHECK(doc->is_dirty());
         f.open("File");f.activate("Save Realm");
