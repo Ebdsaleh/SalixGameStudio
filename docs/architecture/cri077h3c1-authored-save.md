@@ -46,3 +46,7 @@ runtime export following Save As with external-conflict rejection.
 Expected full 9906 (8612 Engine, 1270 Editor, 24 Game). Native pending.
 Next: new document creation and UI/dirty-close guards; review actual
 startup compatibility and unresolved legacy snapshot false-dirty cases.
+
+Native acceptance 2026-12-08 at 371acd94: build exit 0, focused 6/150,
+broader 249/1866, full Engine 8612/29524, Editor 1270/9889, Game 24/737
+= 9906/40150. All processes exit 0, ZIP CRC good, no full-run skips.

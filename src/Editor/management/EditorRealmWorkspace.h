@@ -27,6 +27,8 @@ namespace Salix {
         EntityArchetype* edit_entity(SimpleGuid id);
         bool is_dirty() const;
         bool source_matches_disk() const;
+        // Unsaved documents have no source path or captured bytes.
+        bool has_saved_source() const;
     private:
         friend class EditorRealmWorkspace;
         EditorRealmDocument();
@@ -42,6 +44,7 @@ namespace Salix {
         ~EditorRealmWorkspace();
         bool open(const std::filesystem::path& absolute_source, std::string& error);
         bool activate(std::uint64_t document_id);
+        bool create_new(const std::string& name, std::string& error);
         // Adopt the existing startup manager only if it matches the strict
         // source baseline. Context must outlive the bound workspace.
         bool bind_active(EditorContext& context, std::string& error);
@@ -50,6 +53,8 @@ namespace Salix {
         using PrepareActivation = std::function<void(const EditorRealmDocument&)>;
         bool open_bound(const std::filesystem::path& source, EditorContext& context,
                         const PrepareActivation& prepare, std::string& error);
+        bool create_new_bound(const std::string& name, EditorContext& context,
+                              const PrepareActivation& prepare, std::string& error);
         // Activate retained in-memory data even if its saved source vanished.
         bool activate_bound(std::uint64_t id, EditorContext& context,
                             const PrepareActivation& prepare, std::string& error);
@@ -62,6 +67,7 @@ namespace Salix {
         const EditorRealmDocument* active_document() const;
         std::size_t size() const;
     private:
+        bool create_new_impl(const std::string&, EditorContext*, const PrepareActivation&, std::string&);
         bool open_impl(const std::filesystem::path&, EditorContext*, const PrepareActivation&, std::string&);
         void select(EditorRealmDocument&, EditorContext*, const PrepareActivation&);
         struct Pimpl;

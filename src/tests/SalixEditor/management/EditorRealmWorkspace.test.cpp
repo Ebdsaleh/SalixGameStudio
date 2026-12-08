@@ -254,3 +254,61 @@ TEST_SUITE("CRI077h3c1_RealmSave") {
             CHECK(entry.path().filename()==a.filename());
     }
 }
+
+TEST_SUITE("CRI077h3c2_NewRealm") {
+    using namespace EditorCri;
+    TEST_CASE("New empty Realms are independently dirty with no files until first Save As") {
+        WorkspaceFixture f;
+        const auto source=f.write(f.realms/"A.yaml",f.authored("Alpha"));
+        const auto original=f.read(source);
+        EditorRealmWorkspace w(f.root);std::string error,warning;
+        REQUIRE(w.open(source,error));auto* first=w.active_document();REQUIRE(first);
+        first->set_name("Unsaved Alpha");
+        REQUIRE(w.create_new("Untitled",error));auto* a=w.active_document();REQUIRE(a);
+        CHECK(a->is_dirty());CHECK_FALSE(a->has_saved_source());
+        CHECK(a->source_path().empty());CHECK(a->source_bytes().empty());
+        CHECK_FALSE(a->source_matches_disk());CHECK(a->manager().get_realm().empty());
+        CHECK(a->manager().get_snapshot()!=nullptr);
+        CHECK_FALSE(w.save_active({},error,warning));
+        CHECK(error.find("requires Save As")!=std::string::npos);
+        REQUIRE(w.create_new("Untitled",error));auto* b=w.active_document();REQUIRE(b);
+        CHECK(b!=a);CHECK(b->id()!=a->id());CHECK(b->is_dirty());
+        CHECK(w.size()==3);
+        CHECK_FALSE(w.save_active(source,error,warning));CHECK(b->is_dirty());
+        for (const auto& entry:fs::directory_iterator(f.realms))
+            CHECK(entry.path().filename()==source.filename());
+        REQUIRE(w.activate(a->id()));
+        a->set_name("New A");
+        const auto target=f.realms/"New A.yaml";
+        INFO(error);REQUIRE(w.save_active(target,error,warning));
+        CHECK(w.active_document()==a);CHECK(a->has_saved_source());
+        CHECK_FALSE(a->is_dirty());CHECK(a->source_matches_disk());
+        auto parsed=read_authored_realm_text(f.read(target));REQUIRE(parsed.document);
+        CHECK(parsed.document->name=="New A");CHECK(parsed.document->entities.empty());
+        EditorRealmWorkspace reopened(f.root);
+        REQUIRE(reopened.open(target,error));REQUIRE(reopened.active_document());
+        CHECK_FALSE(reopened.active_document()->is_dirty());
+        CHECK(reopened.active_document()->has_saved_source());
+        CHECK(reopened.active_document()->source_matches_disk());
+        CHECK(reopened.active_document()->manager().get_realm().empty());
+        REQUIRE(w.open(target,error));CHECK(w.active_document()==a);CHECK(w.size()==3);
+        REQUIRE(w.activate(b->id()));CHECK(b->name()=="Untitled");CHECK(b->is_dirty());
+        CHECK(first->is_dirty());CHECK(f.read(source)==original);
+    }
+
+    TEST_CASE("Invalid new document names do not consume identity or disturb retained edits") {
+        WorkspaceFixture f;EditorRealmWorkspace w(f.root);std::string error;
+        REQUIRE(w.create_new("First",error));auto* first=w.active_document();REQUIRE(first);
+        first->set_name("Retained");
+        const auto* snapshot=first->manager().get_snapshot();
+        for (const auto& name:{std::string{},std::string("   "),std::string("bad\nname"),
+             std::string("bad\0name",8),std::string(256,'x')}) {
+            CHECK_FALSE(w.create_new(name,error));CHECK_FALSE(error.empty());
+            CHECK(w.active_document()==first);CHECK(w.size()==1);
+            CHECK(first->is_dirty());CHECK(first->manager().get_snapshot()==snapshot);
+        }
+        REQUIRE(w.create_new("Second",error));REQUIRE(w.active_document());
+        CHECK(w.active_document()->id()==first->id()+1);
+        CHECK(first->name()=="Retained");CHECK(fs::is_empty(f.realms));
+    }
+}

@@ -9,6 +9,7 @@
 #include <vector>
 #include <unordered_set>
 #include <utility>
+#include <limits>
 
 namespace Salix {
     namespace fs = std::filesystem;
@@ -127,7 +128,9 @@ namespace Salix {
     EntityArchetype* EditorRealmDocument::edit_entity(SimpleGuid id) {
         return pimpl->current_manager()->get_archetype(id);
     }
+    bool EditorRealmDocument::has_saved_source() const { return !pimpl->source.empty(); }
     bool EditorRealmDocument::is_dirty() const {
+        if (!has_saved_source()) return true;
         try {
             return authored_baseline(pimpl->name, manager().get_realm()) != pimpl->baseline;
         } catch (const std::exception&) {
@@ -137,6 +140,7 @@ namespace Salix {
     }
 
     bool EditorRealmDocument::source_matches_disk() const {
+        if (!has_saved_source()) return false;
         try { return fs::is_regular_file(pimpl->source) && read_bytes(pimpl->source) == pimpl->bytes; }
         catch (const std::exception&) { return false; }
     }
@@ -146,6 +150,7 @@ namespace Salix {
         std::vector<std::unique_ptr<EditorRealmDocument>> documents;
         EditorRealmDocument* active = nullptr;
         EditorContext* bound_context = nullptr;
+        std::uint64_t next_id = 1;
     };
     EditorRealmWorkspace::EditorRealmWorkspace(const fs::path& absolute_project_root)
         : pimpl(std::make_unique<Pimpl>()) {
@@ -244,6 +249,52 @@ namespace Salix {
         }
     }
 
+    bool EditorRealmWorkspace::create_new(const std::string& name,std::string& error) {
+        return create_new_impl(name,nullptr,{},error);
+    }
+
+    bool EditorRealmWorkspace::create_new_bound(const std::string& name,EditorContext& context,
+                                               const PrepareActivation& prepare,std::string& error) {
+        if (!prepare || pimpl->bound_context!=&context || !pimpl->active ||
+            !context.editor_realm_manager ||
+            pimpl->active->pimpl->bound_manager!=context.editor_realm_manager.get()) {
+            error="no matching bound authoring context";
+            return false;
+        }
+        return create_new_impl(name,&context,prepare,error);
+    }
+
+    bool EditorRealmWorkspace::create_new_impl(const std::string& name,EditorContext* context,
+                                               const PrepareActivation& prepare,std::string& error) {
+        try {
+            if (pimpl->bound_context!=context)
+                throw std::runtime_error("bound workspace requires frame-boundary activation");
+            if (name.empty() || name.size()>255 ||
+                name.find_first_not_of(' ')==std::string::npos)
+                throw std::runtime_error("Realm name must contain 1 to 255 nonblank bytes");
+            for (unsigned char ch:name)
+                if (ch<32 || ch==127) throw std::runtime_error("Realm name contains a control character");
+            if (pimpl->next_id==(std::numeric_limits<std::uint64_t>::max)())
+                throw std::runtime_error("Realm document ID range exhausted");
+            auto candidate=std::unique_ptr<EditorRealmDocument>(new EditorRealmDocument());
+            auto& next=*candidate->pimpl;
+            next.id=pimpl->next_id;
+            next.name=name;
+            next.manager=std::make_unique<EditorRealmManager>();
+            next.manager->initialize_detached_document({});
+            // No saved path, bytes or baseline; even an empty Realm is dirty.
+            pimpl->documents.reserve(pimpl->documents.size()+1);
+            select(*candidate,context,prepare);
+            pimpl->documents.push_back(std::move(candidate));
+            ++pimpl->next_id;
+            error.clear();
+            return true;
+        } catch (const std::exception& e) {
+            error=std::string("New authored Realm: ")+e.what();
+            return false;
+        }
+    }
+
     bool EditorRealmWorkspace::save_active(const fs::path& requested,
                                            std::string& error,std::string& warning) {
         error.clear();warning.clear();
@@ -255,6 +306,8 @@ namespace Salix {
                 pimpl->bound_context->editor_realm_manager.get()!=manager))
                 throw std::runtime_error("inconsistent active manager ownership");
             const bool replace=requested.empty();
+            if (replace && !pimpl->active->has_saved_source())
+                throw std::runtime_error("new Realm requires Save As");
             const auto target=replace ? document.source : requested;
             if (!target.is_absolute()) throw std::runtime_error("absolute save path required");
             for (const auto& part:target.relative_path())
@@ -270,6 +323,7 @@ namespace Salix {
                 throw std::runtime_error("saved source changed outside the document");
             if (!replace) {
                 for (const auto& other:pimpl->documents) {
+                    if (!other->has_saved_source()) continue;
                     std::error_code ec;
                     if (destination==other->source_path() ||
                         fs::equivalent(destination,other->source_path(),ec))
@@ -327,6 +381,7 @@ namespace Salix {
                 throw std::runtime_error("authored Realm must be a regular file below project Assets/Realms");
 
             for (const auto& document : pimpl->documents) {
+                if (!document->has_saved_source()) continue;
                 // Stored canonical name still identifies the open document
                 // even if an external editor replaced the file at that name.
                 std::error_code ec;
@@ -344,7 +399,9 @@ namespace Salix {
             // Prepare all owning data and both baselines before publication.
             auto candidate = std::unique_ptr<EditorRealmDocument>(new EditorRealmDocument());
             auto& next = *candidate->pimpl;
-            next.id = static_cast<std::uint64_t>(pimpl->documents.size()) + 1;
+            if (pimpl->next_id==(std::numeric_limits<std::uint64_t>::max)())
+                throw std::runtime_error("Realm document ID range exhausted");
+            next.id = pimpl->next_id;
             next.source = source;
             next.bytes = std::move(bytes);
             next.name = std::move(parsed.document->name);
@@ -356,6 +413,7 @@ namespace Salix {
             pimpl->documents.reserve(pimpl->documents.size() + 1);
             select(*candidate, context, prepare);
             pimpl->documents.push_back(std::move(candidate));
+            ++pimpl->next_id;
             error.clear();
             return true;
         } catch (const std::exception& e) {
