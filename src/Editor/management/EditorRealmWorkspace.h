@@ -83,6 +83,14 @@ namespace Salix {
         // Missing destinations for unsaved documents fail that document only.
         std::vector<RealmSaveReport> save_all(const RealmSaveDestinations& destinations = {});
         std::vector<const EditorRealmDocument*> documents() const;
+        // Editor-only session preference. Call after save/discard authorization.
+        // Stores saved source references, never unsaved authored data.
+        bool write_session(const std::filesystem::path& file,std::string& detail) const;
+        // Startup only: already verified startup binding, empty preview, no
+        // submitted edits. Stage a separate workspace before replacing it.
+        // Missing file is a normal fallback; detail reports invalid entries.
+        bool restore_session(const std::filesystem::path& file,EditorContext& context,
+                             const PrepareActivation& prepare,std::string& detail);
         // The caller must obtain explicit discard authorization for this ID.
         // Bound close must be coordinated at the same quiescent frame boundary
         // as activation. Keep one active document while bound.

@@ -42,3 +42,10 @@ and OS file dialog are not simulated. Native test fixture isolates
 logs and disables ImGui INI writes. Expected +5 Editor cases and one
 additional assertion in existing Engine test. Native manual clicks
 still required. F2 remains deferred.
+
+Native acceptance 2026-12-08 at 91af037d: build exit 0, Engine focus 3/46,
+Editor focus 5/126, broader Editor 100/990; full Engine 8617/29606,
+Editor 1293/10585, Game 24/737 = 9934/40928, all exits 0, zero full
+failures/skips. Owner manual checklist 11/11, OpenGL application exit 0.
+Legacy TestProject Assets/Scenes startup remains recovery-only; no claim
+of verified workspace compatibility there. Saved sources not supplied.

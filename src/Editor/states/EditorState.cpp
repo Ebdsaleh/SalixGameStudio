@@ -116,6 +116,7 @@ namespace Salix {
         void request_realm_close(std::uint64_t id,bool discard);
         void request_realm_activation(std::uint64_t id);
         void process_realm_open();
+        std::unique_ptr<Realm> stage_realm_preview(const EditorRealmDocument&,Camera*&);
         enum class RealmForm { None, New, Open, SaveAs, Close };
         RealmForm realm_form=RealmForm::None;
         std::uint64_t form_document=0;
@@ -142,7 +143,8 @@ namespace Salix {
         bool show_theme_editor = false; 
         bool show_camera_debug_window = true;
         bool layout_pending=true;
-        std::filesystem::path project_layout_file,default_layout_file;
+        std::filesystem::path project_layout_file,default_layout_file,project_workspace_file;
+        void persist_realm_session();
         enum class LayoutAction { None, SaveProject, SaveDefault, RestoreProject, RestoreDefault };
         LayoutAction layout_action=LayoutAction::None;
         std::string layout_status;
@@ -243,6 +245,7 @@ namespace Salix {
         pimpl->layout_action=Pimpl::LayoutAction::None;
         pimpl->layout_status.clear();
         pimpl->project_layout_file.clear();
+        pimpl->project_workspace_file.clear();
         pimpl->default_layout_file.clear();
         pimpl->is_first_frame=true;
         pimpl->pending_export.reset();
@@ -305,6 +308,8 @@ namespace Salix {
         pimpl->export_settings=project_config.rendering_settings;
         pimpl->project_layout_file=pimpl->export_project_root/
             (project_config.project_data.project_file_name+".editor-layout");
+        pimpl->project_workspace_file=pimpl->export_project_root/
+            (project_config.project_data.project_file_name+".editor-workspace");
         pimpl->default_layout_file=editor_layout::user_default_path();
 #ifdef SALIX_TESTS_ENABLED
         if (!pimpl->test_default_layout_file.empty())
@@ -472,10 +477,37 @@ namespace Salix {
              auto workspace = std::make_unique<EditorRealmWorkspace>(pimpl->export_project_root);
              std::string error;
              if (workspace->open(authored_realm,error) &&
-                 workspace->bind_active(*pimpl->editor_context,error))
+                 workspace->bind_active(*pimpl->editor_context,error)) {
                  pimpl->realm_workspace=std::move(workspace);
-             else
+                 std::string detail;
+                 std::unique_ptr<Realm> restored_preview;
+                 std::filesystem::path restored_source;
+                 Camera* restored_camera=nullptr;
+                 if (pimpl->realm_workspace->restore_session(pimpl->project_workspace_file,
+                         *pimpl->editor_context,[&](const EditorRealmDocument& doc) {
+                             restored_source=doc.source_path();
+                             restored_preview=pimpl->stage_realm_preview(doc,restored_camera);
+                         },detail)) {
+                     // No live entities existed in the old startup preview.
+                     auto& ctx=*pimpl->editor_context;
+                     ctx.active_realm=nullptr;
+                     ctx.preview_realm=std::move(restored_preview);
+                     ctx.active_realm=ctx.preview_realm.get();
+                     ctx.main_camera=restored_camera;
+                     ctx.realm_is_dirty=false;
+                     pimpl->export_source.swap(restored_source);
+                     pimpl->workspace_switched=true;
+                     std::cout<<"[Editor Workspace] Restored "<<pimpl->realm_workspace->size()<<" Realm(s).\n";
+                 }
+                 if (!detail.empty()) {
+                     pimpl->realm_open_status=detail;
+                     pimpl->show_realm_status=true;
+                     std::cerr<<"[Editor Workspace] "<<detail<<'\n';
+                 }
+             } else {
                  pimpl->realm_open_status="Workspace unavailable: "+error;
+                 std::cerr<<"[Editor Workspace] "<<pimpl->realm_open_status<<'\n';
+             }
          } catch (const std::exception& e) {
              pimpl->realm_open_status=std::string("Workspace unavailable: ")+e.what();
          }
@@ -492,6 +524,9 @@ namespace Salix {
 
     void EditorState::on_exit() {
         if (pimpl->session_exited) return;
+        // Only a committed post-presentation project return writes the
+        // preference. A rejected or interrupted request must not write it.
+        if (pimpl->launcher_return_queued) pimpl->persist_realm_session();
         pimpl->session_exited=true;
         pimpl->close_project_requested=false;
         pimpl->launcher_return_queued=false;
@@ -1024,6 +1059,32 @@ namespace Salix {
         realm_open_status="Close requested.";
     }
 
+    std::unique_ptr<Realm> EditorState::Pimpl::stage_realm_preview(
+            const EditorRealmDocument& doc,Camera*& next_camera) {
+        next_camera=nullptr;
+        auto next_preview=std::make_unique<Realm>(doc.name().empty()?"Preview":doc.name());
+        next_preview->set_context(*editor_context->init_context);
+        ArchetypeInstantiator::instantiate_realm(doc.manager().get_realm(),
+            next_preview.get(),*editor_context->init_context);
+        SimpleGuid selected=SimpleGuid::invalid();
+        for (const auto& entity:doc.manager().get_realm()) {
+            for (const auto& element:entity.elements) {
+                if (element.type_name!="Camera") continue;
+                const auto active=element.data["active"];
+                if (active && active.as<bool>(false)) {
+                    selected=entity.id;break;
+                }
+            }
+            if (selected.is_valid()) break;
+        }
+        next_preview->set_active_camera_entity(selected);
+        if (selected.is_valid()) {
+            if (auto* entity=next_preview->get_entity_by_id(selected))
+                next_camera=entity->get_element<Camera>();
+        }
+        return next_preview;
+    }
+
     void EditorState::Pimpl::process_realm_open() {
         if (!pending_realm_open && !pending_realm_activation && !pending_realm_new && !pending_realm_close) return;
         auto source=std::move(pending_realm_open);
@@ -1088,27 +1149,7 @@ namespace Salix {
                     new_name ? "Created Realm: "+doc.name() :
                     (doc.has_saved_source() ? "Opened Realm: "+next_source.string() :
                         "Opened unsaved Realm: "+doc.name());
-                next_preview=std::make_unique<Realm>(doc.name().empty()?"Preview":doc.name());
-                next_preview->set_context(*ctx->init_context);
-                ArchetypeInstantiator::instantiate_realm(doc.manager().get_realm(),
-                    next_preview.get(),*ctx->init_context);
-                SimpleGuid selected=SimpleGuid::invalid();
-                for (const auto& entity : doc.manager().get_realm()) {
-                    for (const auto& element : entity.elements) {
-                        if (element.type_name!="Camera") continue;
-                        const auto active=element.data["active"];
-                        if (active && active.as<bool>(false)) {
-                            selected=entity.id;
-                            break;
-                        }
-                    }
-                    if (selected.is_valid()) break;
-                }
-                next_preview->set_active_camera_entity(selected);
-                if (selected.is_valid()) {
-                    if (auto* entity=next_preview->get_entity_by_id(selected))
-                        next_camera=entity->get_element<Camera>();
-                }
+                next_preview=stage_realm_preview(doc,next_camera);
                 // Last fallible preparation step; old activation remains live
                 // if parsing or preview preparation throws.
                 ctx->begin_realm_edit_scope();
@@ -1575,6 +1616,15 @@ namespace Salix {
         ImGui::PopStyleVar();
     }
 
+    void EditorState::Pimpl::persist_realm_session() {
+        if (!realm_workspace) return;
+        // Best-effort Editor preference; successful Realm saves are not
+        // rolled back or blocked by a preference publication failure.
+        std::string detail;
+        if (!realm_workspace->write_session(project_workspace_file,detail) || !detail.empty())
+            std::cerr<<"[Editor Workspace] Save warning: "<<detail<<'\n';
+    }
+
     void EditorState::Pimpl::process_exit_request() {
         if (!exit_request || launcher_return_queued ||
             (!*exit_request && !close_project_requested)) return;
@@ -1682,6 +1732,7 @@ namespace Salix {
             }
             // Commit only at the frame boundary. No Editor object is
             // destroyed here; the Engine owns the ordinary shutdown path.
+            persist_realm_session();
             exit_confirmation=false;exit_status="Exit authorized.";
             exit_request.reset();
             ctx->end_realm_edit_scope();

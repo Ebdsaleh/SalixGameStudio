@@ -2376,6 +2376,8 @@ TEST_SUITE("CRI077h3d4c_CloseProject") {
         auto* ctx=editor->get_context_for_testing();REQUIRE(ctx);
         auto token=ctx->realm_edit_token();
         REQUIRE_FALSE(editor->realm_workspace_for_testing()->active_document()->requires_close_confirmation());
+        const auto session_a=root_a/"ProjectA.salixproj.editor-workspace";
+        const auto session_b=root_b/"ProjectB.salixproj.editor-workspace";
         editor->request_close_project_for_testing();update();
         REQUIRE(engine.return_to_launcher_pending_for_testing());
         CHECK(engine.get_mode()==EngineMode::Editor);
@@ -2389,6 +2391,7 @@ TEST_SUITE("CRI077h3d4c_CloseProject") {
         CHECK(engine.is_running());CHECK_FALSE(token.expired());
         CHECK_FALSE(editor->close_project_requested_for_testing());
         CHECK(editor->exit_status_for_testing().find("interrupted")!=std::string::npos);
+        CHECK_FALSE(fs::exists(session_a));
         auto* archetype=ctx->editor_realm_manager->get_archetype(id(11));REQUIRE(archetype);
         archetype->name="Discarded Camera";
         editor->request_close_project_for_testing();frame();
@@ -2404,6 +2407,8 @@ TEST_SUITE("CRI077h3d4c_CloseProject") {
         CHECK(projects->get_project_to_load().empty());
         CHECK(Salix::g_project_root_path.empty());
         CHECK(read_text(source_a.string())==original_a);
+        CHECK(fs::is_regular_file(session_a));
+        CHECK_FALSE(fs::exists(session_b));
         frame(); // Actual fresh Launcher UI on the same services.
         auto* editor_b=enter(b);frame();frame();
         auto* ctx_b=editor_b->get_context_for_testing();REQUIRE(ctx_b);
@@ -2422,8 +2427,118 @@ TEST_SUITE("CRI077h3d4c_CloseProject") {
         CHECK(read_text(source_a.string())==original_a);
         CHECK(read_text(source_b.string())!=original_b);
         CHECK(read_text(source_b.string()).find("Saved Camera")!=std::string::npos);
+        CHECK(fs::is_regular_file(session_b));
         CHECK(read_text(a.string())==descriptor_a);
         CHECK(read_text(b.string())==descriptor_b);
         CHECK(fs::current_path()==root_a);
+    }
+}
+
+TEST_SUITE("CRI077h3d5_WorkspaceSession") {
+    using namespace EditorCri;
+    TEST_CASE("Saved Realm list and active source restore on fresh Editor entry without changing startup descriptor") {
+        FrameFixture f;f.frame();f.frame();
+        auto& state=f.startup.f.state;auto* ctx=f.context();
+        const auto* w=state.realm_workspace_for_testing();REQUIRE(w);
+        const auto root=std::filesystem::current_path();
+        const auto descriptor=read_text("fixture.salixproj");
+        const auto before=read_text("Assets/Realms/start.yaml");
+        const auto preference=root/"fixture.salixproj.editor-workspace";
+        const auto a=root/"Assets"/"Realms"/"A space.yaml";
+        const auto b=root/"Assets"/"Realms"/"B.yaml";
+        {std::ofstream out(a);out<<"Settings: {name: A}\nEntities: [{id: 11, name: A entity}]";}
+        {std::ofstream out(b);out<<"Settings: {name: B}\nEntities: [{id: 11, name: B entity}]";}
+        state.request_realm_open_for_testing(a.string());f.frame();REQUIRE(w->size()==2);
+        state.request_realm_open_for_testing(b.string());f.frame();REQUIRE(w->size()==3);
+        ctx->editor_realm_manager->get_archetype(id(11))->name="Saved B edit";
+        f.startup.f.engine.is_running(true);
+        state.request_exit_for_testing();f.frame();REQUIRE(state.exit_confirmation_for_testing());
+        state.resolve_exit_for_testing(false,false);f.frame();
+        CHECK(f.startup.f.engine.is_running());CHECK_FALSE(std::filesystem::exists(preference));
+        state.request_exit_for_testing();f.frame();REQUIRE(state.exit_confirmation_for_testing());
+        state.resolve_exit_for_testing(true,false);f.frame();
+        REQUIRE_FALSE(f.startup.f.engine.is_running());
+        REQUIRE(std::filesystem::is_regular_file(preference));
+        CHECK(read_text("Assets/Realms/start.yaml")==before);
+        CHECK(read_text("fixture.salixproj")==descriptor);
+        state.on_exit();
+        EditorState reopened;
+        reopened.set_default_layout_file_for_testing((root/"test-default.layout").string());
+        reopened.on_enter(f.startup.f.init);
+        const auto* restored=reopened.realm_workspace_for_testing();REQUIRE(restored);
+        REQUIRE(restored->size()==3);
+        auto docs=restored->documents();
+        CHECK(docs[0]->source_path().filename()=="start.yaml");
+        CHECK(docs[1]->source_path().filename()=="A space.yaml");
+        CHECK(docs[2]->source_path().filename()=="B.yaml");
+        CHECK(restored->active_document()==docs[2]);
+        CHECK_FALSE(docs[0]->is_dirty());CHECK_FALSE(docs[1]->is_dirty());CHECK_FALSE(docs[2]->is_dirty());
+        auto* fresh=reopened.get_context_for_testing();REQUIRE(fresh);
+        CHECK(&docs[2]->manager()==fresh->editor_realm_manager.get());
+        f.startup.f.engine.is_running(true);
+        f.gui.frame([&]{reopened.update(.016f);});
+        f.gui.frame([&]{reopened.update(.016f);});
+        auto* entity=fresh->preview_realm->get_entity_by_id(id(11));REQUIRE(entity);
+        CHECK(entity->get_name()=="Saved B edit");
+        CHECK(fresh->project_config.project_data.starting_realm=="Start");
+        reopened.request_realm_activate_for_testing(docs[1]->id());
+        f.gui.frame([&]{reopened.update(.016f);});
+        REQUIRE(restored->active_document()==docs[1]);
+        REQUIRE(fresh->preview_realm->get_entity_by_id(id(11)));
+        CHECK(fresh->preview_realm->get_entity_by_id(id(11))->get_name()=="A entity");
+        reopened.on_exit();
+    }
+
+    TEST_CASE("Discard retains saved paths but not unnamed documents or discarded data") {
+        FrameFixture f;f.frame();f.frame();auto& state=f.startup.f.state;auto* ctx=f.context();
+        const auto* w=state.realm_workspace_for_testing();REQUIRE(w);
+        const auto root=std::filesystem::current_path();
+        const auto a=root/"Assets"/"Realms"/"A.yaml";
+        {std::ofstream out(a);out<<"Settings: {name: A}\nEntities: [{id: 11, name: Saved A}]";}
+        const auto start_id=w->active_document()->id();
+        state.request_realm_open_for_testing(a.string());f.frame();REQUIRE(w->size()==2);
+        state.request_realm_close_for_testing(start_id);f.frame();REQUIRE(w->size()==1);
+        ctx->editor_realm_manager->get_archetype(id(11))->name="Discard me";
+        state.request_realm_new_for_testing("Never saved");f.frame();REQUIRE(w->size()==2);
+        f.startup.f.engine.is_running(true);
+        state.request_exit_for_testing();f.frame();REQUIRE(state.exit_confirmation_for_testing());
+        state.resolve_exit_for_testing(false,true);f.frame();REQUIRE_FALSE(f.startup.f.engine.is_running());
+        state.on_exit();
+        EditorState reopened;reopened.set_default_layout_file_for_testing((root/"test-default.layout").string());
+        reopened.on_enter(f.startup.f.init);
+        const auto* restored=reopened.realm_workspace_for_testing();REQUIRE(restored);
+        REQUIRE(restored->size()==1);
+        CHECK(restored->active_document()->source_path().filename()=="A.yaml");
+        REQUIRE(restored->active_document()->manager().get_archetype(id(11)));
+        CHECK(restored->active_document()->manager().get_archetype(id(11))->name=="Saved A");
+        CHECK_FALSE(restored->active_document()->is_dirty());
+        reopened.on_exit();
+    }
+
+    TEST_CASE("Malformed preference falls back; missing entries skip and preserve valid order") {
+        FrameFixture f;auto& state=f.startup.f.state;auto* ctx=f.context();
+        auto root=std::filesystem::current_path();
+        auto file=root/"fixture.salixproj.editor-workspace";
+        auto a=root/"Assets"/"Realms"/"A.yaml";
+        {std::ofstream out(a);out<<"Settings: {name: A}\nEntities: []\n";}
+        const auto* original=state.realm_workspace_for_testing();REQUIRE(original);
+        // A fresh state is required for each startup attempt.
+        state.on_exit();
+        {std::ofstream out(file);out<<"SALIX_EDITOR_WORKSPACE_V1\n2 0\n\"../Outside.yaml\"\n\"A.yaml\"\n";}
+        EditorState rejected;rejected.on_enter(f.startup.f.init);
+        const auto* fallback=rejected.realm_workspace_for_testing();REQUIRE(fallback);
+        CHECK(fallback->size()==1);CHECK(fallback->active_document()->source_path().filename()=="start.yaml");
+        CHECK(rejected.realm_open_status_for_testing().find("dot segments")!=std::string::npos);
+        rejected.on_exit();
+        {std::ofstream out(file);out<<"SALIX_EDITOR_WORKSPACE_V1\n3 1\n\"A.yaml\"\n\"Missing.yaml\"\n\"start.yaml\"\n";}
+        EditorState partial;partial.on_enter(f.startup.f.init);
+        const auto* restored=partial.realm_workspace_for_testing();REQUIRE(restored);
+        REQUIRE(restored->size()==2);
+        CHECK(restored->documents()[0]->source_path().filename()=="A.yaml");
+        CHECK(restored->documents()[1]->source_path().filename()=="start.yaml");
+        CHECK(restored->active_document()==restored->documents()[0]);
+        CHECK(partial.realm_open_status_for_testing().find("Missing.yaml")!=std::string::npos);
+        CHECK(read_text(file.string()).find("Missing.yaml")!=std::string::npos);
+        partial.on_exit();
     }
 }

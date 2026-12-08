@@ -11,6 +11,18 @@
 #include <utility>
 #include <limits>
 #include <algorithm>
+#include <iomanip>
+#include <atomic>
+#include <chrono>
+#include <locale>
+#include <system_error>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <Windows.h>
 
 namespace Salix {
     namespace fs = std::filesystem;
@@ -105,6 +117,92 @@ namespace Salix {
                 }
             }
             return out;
+        }
+    }
+
+    namespace {
+        constexpr std::size_t session_max_bytes=1024*1024,session_max_documents=128;
+        struct SavedSession {
+            std::vector<fs::path> sources;
+            std::size_t active=0;
+        };
+        void session_require(bool ok,const char* message) {
+            if (!ok) throw std::runtime_error(message);
+        }
+        void validate_relative_source(const fs::path& path) {
+            session_require(!path.empty() && !path.has_root_path() && !path.filename().empty(),
+                            "workspace source must be relative");
+            const auto bytes=path.generic_string();
+            session_require(bytes.size()<=4096 && bytes.find(':')==std::string::npos,
+                            "invalid workspace source path");
+            for (unsigned char ch:bytes)
+                session_require(ch>=32 && ch!=127,"invalid workspace source character");
+            for (const auto& part:path)
+                session_require(part!="." && part!="..","workspace source contains dot segments");
+        }
+        bool session_file_present(const fs::path& file,const fs::path& root) {
+            session_require(file.is_absolute() && fs::equivalent(file.parent_path(),root) &&
+                file.extension()==".editor-workspace","workspace preference must be in project root");
+            std::error_code ec;
+            const auto status=fs::symlink_status(file,ec);
+            if (status.type()==fs::file_type::not_found &&
+                (!ec || ec==std::errc::no_such_file_or_directory)) return false;
+            session_require(!ec && status.type()==fs::file_type::regular,
+                            "workspace preference is not an ordinary file");
+            const auto attributes=GetFileAttributesW(file.c_str());
+            session_require(attributes!=INVALID_FILE_ATTRIBUTES &&
+                !(attributes&FILE_ATTRIBUTE_REPARSE_POINT) && fs::hard_link_count(file)==1,
+                "workspace preference alias rejected");
+            return true;
+        }
+        SavedSession parse_session(const std::string& bytes) {
+            session_require(bytes.size()<=session_max_bytes,"workspace preference too large");
+            std::istringstream in(bytes);in.imbue(std::locale::classic());
+            std::string version;
+            std::size_t count=0;
+            SavedSession result;
+            session_require(bool(in>>version>>count>>result.active) &&
+                version=="SALIX_EDITOR_WORKSPACE_V1" && count<=session_max_documents &&
+                (count==0 ? result.active==0 : result.active<count),
+                "invalid workspace header");
+            result.sources.reserve(count);
+            for (std::size_t i=0;i<count;++i) {
+                std::string value;in>>std::ws;
+                session_require(in.peek()=='"' && bool(in>>std::quoted(value)),
+                                "invalid workspace source entry");
+                fs::path path(value);
+                validate_relative_source(path);
+                result.sources.push_back(std::move(path));
+            }
+            in>>std::ws;
+            session_require(in.eof(),"unexpected workspace preference data");
+            return result;
+        }
+        std::string read_session_bytes(const fs::path& file) {
+            std::ifstream input(file,std::ios::binary);
+            session_require(bool(input),"cannot read workspace preference");
+            std::string bytes(session_max_bytes+1,'\0');
+            input.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));
+            session_require(!input.bad() && static_cast<std::size_t>(input.gcount())<=session_max_bytes,
+                            "workspace preference read failed or too large");
+            bytes.resize(static_cast<std::size_t>(input.gcount()));
+            return bytes;
+        }
+        // Same reviewed preview type/ID gate as live document activation.
+        std::uint64_t session_highest_id(const EditorRealmManager& manager) {
+            std::uint64_t high=0;
+            for (const auto& entity:manager.get_realm()) {
+                high=(std::max)(high,entity.id.get_value());
+                for (const auto& element:entity.elements) {
+                    session_require(element.type_name=="Transform" || element.type_name=="BoxCollider" ||
+                        element.type_name=="Camera" || element.type_name=="Sprite2D",
+                        "workspace restore requires built-in preview Elements");
+                    high=(std::max)(high,element.id.get_value());
+                }
+            }
+            session_require(high<=(std::numeric_limits<std::uint64_t>::max)()-1000000,
+                            "workspace source ID exceeds preview allocation range");
+            return high;
         }
     }
 
@@ -456,6 +554,136 @@ namespace Salix {
             return true;
         } catch (const std::exception& e) {
             error=std::string("Close Realm: ")+e.what();return false;
+        }
+    }
+
+    bool EditorRealmWorkspace::write_session(const fs::path& file,std::string& detail) const {
+        fs::path stage;
+        bool published=false;
+        detail.clear();
+        try {
+            session_file_present(file,pimpl->root);
+            const auto realms=fs::canonical(pimpl->root/"Assets"/"Realms");
+            session_require(below(realms,pimpl->root),"workspace Realm directory escaped project");
+            SavedSession session;
+            for (const auto& doc:pimpl->documents) {
+                // Unsaved first-time documents and externally changed or
+                // missing sources cannot be reconstructed from verified bytes.
+                if (!doc->has_saved_source()) {
+                    detail+="Omitted unnamed Realm #"+std::to_string(doc->id())+"\n";
+                    continue;
+                }
+                if (!doc->source_matches_disk()) {
+                    detail+="Omitted changed or missing source: "+doc->source_path().string()+"\n";
+                    continue;
+                }
+                const auto source=fs::canonical(doc->source_path());
+                if (!below(source,realms)) {
+                    detail+="Omitted source outside project Realms: "+source.string()+"\n";
+                    continue;
+                }
+                const auto relative=source.lexically_relative(realms);
+                validate_relative_source(relative);
+                if (doc.get()==pimpl->active) session.active=session.sources.size();
+                session.sources.push_back(relative);
+            }
+            session_require(session.sources.size()<=session_max_documents,
+                            "too many saved Realms for workspace preference");
+            std::ostringstream out;out.imbue(std::locale::classic());
+            out<<"SALIX_EDITOR_WORKSPACE_V1\n"<<session.sources.size()<<' '<<session.active<<'\n';
+            for (const auto& source:session.sources) out<<std::quoted(source.generic_string())<<'\n';
+            const auto bytes=out.str();
+            parse_session(bytes);
+            static std::atomic<unsigned long long> serial{0};
+            for (int attempt=0;attempt<32;++attempt) {
+                auto candidate=pimpl->root/("salix-workspace-stage-"+std::to_string(
+                    std::chrono::steady_clock::now().time_since_epoch().count())+"-"+std::to_string(++serial));
+                if (fs::create_directory(candidate)) {stage=std::move(candidate);break;}
+            }
+            session_require(!stage.empty(),"cannot reserve workspace stage");
+            const auto staged=stage/"session";
+            std::ofstream output(staged,std::ios::binary);
+            output.write(bytes.data(),static_cast<std::streamsize>(bytes.size()));
+            output.close();session_require(output.good(),"workspace stage write failed");
+            session_require(read_session_bytes(staged)==bytes,"workspace stage verification failed");
+            session_file_present(file,pimpl->root);
+            if (!MoveFileExW(staged.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING))
+                throw std::system_error(static_cast<int>(GetLastError()),std::system_category(),
+                                        "workspace publication failed");
+            published=true;
+        } catch (const std::exception& e) {detail=e.what();}
+        if (!stage.empty()) {
+            std::error_code ec,dir_ec;
+            fs::remove(stage/"session",ec);fs::remove(stage,dir_ec);
+            if (ec || dir_ec) {
+                if (!detail.empty()) detail+="; ";
+                detail+="workspace stage cleanup failed";
+            }
+        }
+        return published;
+    }
+
+    bool EditorRealmWorkspace::restore_session(const fs::path& file,EditorContext& context,
+                                               const PrepareActivation& prepare,std::string& detail) {
+        detail.clear();
+        try {
+            if (!session_file_present(file,pimpl->root)) return false;
+            session_require(bool(prepare) && pimpl->bound_context==&context && pimpl->active &&
+                pimpl->documents.size()==1 && context.editor_realm_manager &&
+                pimpl->active->pimpl->bound_manager==context.editor_realm_manager.get() &&
+                context.preview_realm && context.preview_realm->get_entities().empty() &&
+                context.realm_is_dirty && context.deferred_commands.empty() &&
+                context.sync_queue.empty(),"workspace restore requires initial empty preview");
+            const auto saved=parse_session(read_session_bytes(file));
+            if (saved.sources.empty()) return false;
+            EditorRealmWorkspace restored(pimpl->root);
+            const auto realms=fs::canonical(pimpl->root/"Assets"/"Realms");
+            std::uint64_t high=session_highest_id(*context.editor_realm_manager);
+            std::uint64_t active_id=0;
+            for (std::size_t i=0;i<saved.sources.size();++i) {
+                const auto old_size=restored.size();
+                std::string error;
+                if (!restored.open(realms/saved.sources[i],error)) {
+                    detail+="Skipped "+saved.sources[i].generic_string()+": "+error+"\n";
+                    continue;
+                }
+                auto* doc=restored.active_document();
+                if (restored.size()==old_size) {
+                    detail+="Skipped duplicate "+saved.sources[i].generic_string()+"\n";
+                    if (i==saved.active) active_id=doc->id();
+                    continue;
+                }
+                try {
+                    high=(std::max)(high,session_highest_id(doc->manager()));
+                } catch (const std::exception& e) {
+                    detail+="Skipped "+saved.sources[i].generic_string()+": "+e.what()+"\n";
+                    if (!restored.close(doc->id(),true,error))
+                        throw std::runtime_error(error);
+                    continue;
+                }
+                if (i==saved.active) active_id=doc->id();
+            }
+            if (restored.size()==0) {
+                detail+="No remembered Realm could be opened; using startup Realm.";
+                return false;
+            }
+            if (!active_id) active_id=restored.pimpl->documents.front()->id();
+            session_require(restored.activate(active_id),"remembered active Realm unavailable");
+            auto& next=*restored.pimpl->active->pimpl;
+            // Before the first live rebuild, no preview or selection borrows
+            // exist. Keep the old verified startup workspace intact until here.
+            SimpleGuid::update_next_id(high);
+            prepare(*restored.pimpl->active);
+            context.begin_realm_edit_scope();
+            context.clear_realm_selection();
+            context.editor_realm_manager=std::move(next.manager);
+            next.bound_manager=context.editor_realm_manager.get();
+            next.bound_manager->bind_document_context(&context);
+            restored.pimpl->bound_context=&context;
+            pimpl.swap(restored.pimpl);
+            return true;
+        } catch (const std::exception& e) {
+            detail=std::string("Workspace restore rejected: ")+e.what();return false;
         }
     }
 
