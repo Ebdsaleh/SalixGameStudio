@@ -44,6 +44,8 @@ namespace Salix {
         IPanel* get_panel_for_testing(const std::string& name) const;
         void choose_projection_for_testing(bool orthographic);
         void request_exit_for_testing();
+        void request_close_project_for_testing();
+        bool close_project_requested_for_testing() const;
         bool submit_realm_form_for_testing(const std::string& value);
         void choose_realm_close_for_testing(bool save,bool discard);
         std::string realm_form_error_for_testing() const;

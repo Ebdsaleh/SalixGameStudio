@@ -1816,6 +1816,7 @@ TEST_SUITE("CRI077h3d4b_PostFrameTransition") {
         CHECK_FALSE(engine.return_to_launcher_pending_for_testing());
         CHECK(engine.get_mode()==Salix::EngineMode::Editor);
         CHECK_FALSE(engine.get_event_manager()->is_queue_empty());
+        CHECK_FALSE(*replacement);
         engine.get_event_manager()->process_queue();
         CHECK(engine.is_running());CHECK(*replacement);
     }

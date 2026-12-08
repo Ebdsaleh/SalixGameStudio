@@ -70,6 +70,7 @@ namespace Salix {
             void run_font_manager_init_failure_for_testing();
             void run_null_icon_manager_setup_for_testing();
             // Exercises the exact frame presentation/transition worker used by run().
+            IAppState* current_state_for_testing() const;
             void present_frame_for_testing();
             bool return_to_launcher_pending_for_testing() const;
             #endif

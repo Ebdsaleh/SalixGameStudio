@@ -42,6 +42,7 @@
 #include <array>
 #include <optional>
 #include <vector>
+#include <utility>
 #include <stdexcept>
 #include <Editor/management/RealmSnapshot.h>
 // Editor-specific systems
@@ -160,12 +161,18 @@ namespace Salix {
         void show_panel(const std::string& name);
         void choose_projection(bool orthographic);
         void request_exit();
+        void request_close_project();
+        bool close_project_ready() const;
+        bool session_dialog_open() const;
+        bool close_project_requested=false;
+        bool launcher_return_queued=false;
         std::shared_ptr<bool> exit_request;
         enum class ExitChoice { None, Save, Discard, Cancel };
         ExitChoice exit_choice=ExitChoice::None;
         bool exit_confirmation=false;
         std::string exit_status;
         std::string exit_documents;
+        std::vector<std::pair<std::uint64_t,std::string>> exit_stamps;
         void draw_exit_confirmation();
         void process_exit_request();
         // Session-pinned source and settings, not mutable launcher selection.
@@ -216,6 +223,9 @@ namespace Salix {
         pimpl->exit_confirmation=false;
         pimpl->exit_status.clear();
         pimpl->exit_documents.clear();
+        pimpl->exit_stamps.clear();
+        pimpl->close_project_requested=false;
+        pimpl->launcher_return_queued=false;
         pimpl->reset_realm_ui();
         if (pimpl->editor_context) pimpl->editor_context->end_realm_edit_scope();
         pimpl->realm_workspace.reset();
@@ -483,6 +493,9 @@ namespace Salix {
     void EditorState::on_exit() {
         if (pimpl->session_exited) return;
         pimpl->session_exited=true;
+        pimpl->close_project_requested=false;
+        pimpl->launcher_return_queued=false;
+        pimpl->exit_stamps.clear();
         pimpl->exit_request.reset();
         pimpl->exit_confirmation=false;
         pimpl->exit_choice=Pimpl::ExitChoice::None;
@@ -626,6 +639,18 @@ namespace Salix {
 
     void EditorState::update(float delta_time) {
         if (pimpl->session_exited || !pimpl->editor_context) return;
+        // If still alive on the next frame, the Engine rejected the queued
+        // return. Never silently retry a previously authorized discard.
+        if (pimpl->launcher_return_queued) {
+            pimpl->launcher_return_queued=false;
+            pimpl->close_project_requested=false;
+            pimpl->exit_confirmation=false;
+            pimpl->exit_choice=Pimpl::ExitChoice::None;
+            pimpl->exit_stamps.clear();
+            pimpl->exit_status="Close Project interrupted; review and retry.";
+            pimpl->realm_open_status=pimpl->exit_status;
+            pimpl->show_realm_status=true;
+        }
         // ====================================================================
         // 1. BEGINNING-OF-FRAME SETUP
         // ====================================================================
@@ -1261,7 +1286,8 @@ namespace Salix {
 
     bool EditorState::Pimpl::realm_ui_ready() const {
         return export_session_ready && realm_workspace && realm_workspace->active_document() &&
-            realm_form==RealmForm::None && !exit_confirmation && !(exit_request && *exit_request) &&
+            realm_form==RealmForm::None && !exit_confirmation && !close_project_requested &&
+            !launcher_return_queued && !(exit_request && *exit_request) &&
             !pending_realm_open && !pending_realm_activation && !pending_realm_new &&
             !pending_realm_close && !pending_realm_save && !pending_realm_save_all;
     }
@@ -1491,6 +1517,31 @@ namespace Salix {
         ImGui::TextUnformatted(label.c_str());
     }
 
+    bool EditorState::Pimpl::session_dialog_open() const {
+        if (!editor_context || !editor_context->gui) return false;
+        // These are the currently registered Editor file-dialog keys.
+        for (const auto* key:{"SelectIconImage","SelectImageFile","SelectAudioFile",
+                              "SelectSourceFile","SelectFile"})
+            if (editor_context->gui->is_dialog_open(key)) return true;
+        return false;
+    }
+
+    bool EditorState::Pimpl::close_project_ready() const {
+        return realm_ui_ready() && exit_request && editor_context &&
+            editor_context->init_context &&
+            dynamic_cast<Engine*>(editor_context->init_context->engine) &&
+            editor_context->init_context->engine->is_running() &&
+            !session_dialog_open();
+    }
+
+    void EditorState::Pimpl::request_close_project() {
+        if (!close_project_ready()) return;
+        close_project_requested=true;
+        exit_status.clear();
+        exit_documents.clear();
+        exit_stamps.clear();
+    }
+
     void EditorState::Pimpl::request_exit() {
         if (exit_request) *exit_request=true;
     }
@@ -1506,14 +1557,16 @@ namespace Salix {
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(12,12));
         if (!ImGui::IsPopupOpen(title)) ImGui::OpenPopup(title);
         if (ImGui::BeginPopupModal(title,nullptr,ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoSavedSettings)) {
-            ImGui::TextWrapped("Resolve the retained Realm documents before exiting SalixGameStudio.");
+            ImGui::TextWrapped("%s",close_project_requested
+                ?"Resolve the retained Realm documents before returning to the Launcher."
+                :"Resolve the retained Realm documents before exiting SalixGameStudio.");
             ImGui::TextWrapped("%s",exit_documents.c_str());
             if (!exit_status.empty()) ImGui::TextWrapped("%s",exit_status.c_str());
             if (!realm_workspace) ImGui::BeginDisabled();
-            if (ImGui::Button("Save All and Exit")) exit_choice=ExitChoice::Save;
+            if (ImGui::Button(close_project_requested?"Save All and Close":"Save All and Exit")) exit_choice=ExitChoice::Save;
             if (!realm_workspace) ImGui::EndDisabled();
             ImGui::SameLine();
-            if (ImGui::Button("Discard and Exit")) exit_choice=ExitChoice::Discard;
+            if (ImGui::Button(close_project_requested?"Discard and Close":"Discard and Exit")) exit_choice=ExitChoice::Discard;
             ImGui::SameLine();
             if (ImGui::Button("Cancel")) exit_choice=ExitChoice::Cancel;
             if (exit_choice!=ExitChoice::None) ImGui::CloseCurrentPopup();
@@ -1523,13 +1576,18 @@ namespace Salix {
     }
 
     void EditorState::Pimpl::process_exit_request() {
-        if (!exit_request || !*exit_request) return;
+        if (!exit_request || launcher_return_queued ||
+            (!*exit_request && !close_project_requested)) return;
         auto* ctx=editor_context.get();
         if (!ctx || !ctx->init_context || !ctx->init_context->engine) return;
         const auto choice=exit_choice;
         exit_choice=ExitChoice::None;
         if (choice==ExitChoice::Cancel) {
-            *exit_request=false;exit_confirmation=false;exit_status="Exit cancelled.";return;
+            *exit_request=false;exit_confirmation=false;
+            exit_status=close_project_requested?"Close Project cancelled.":"Exit cancelled.";
+            close_project_requested=false;
+            exit_stamps.clear();
+            return;
         }
         if (exit_confirmation && choice==ExitChoice::None) return;
         // Do not authorize loss of unprocessed work, even on Discard.
@@ -1538,13 +1596,17 @@ namespace Salix {
             pending_realm_open || pending_realm_activation || pending_realm_new || pending_realm_close ||
             !ctx->event_manager->is_queue_empty() || ctx->realm_is_dirty ||
             ctx->is_editing_property || ImGui::IsAnyItemActive() || ImGui::GetDragDropPayload() ||
-            ImGuizmo::IsUsing() ||
+            ImGuizmo::IsUsing() || session_dialog_open() ||
             ImGui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopupId|ImGuiPopupFlags_AnyPopupLevel)) {
-            exit_status="Finish pending edits or dialogs before exiting.";
+            exit_status=close_project_requested
+                ?"Finish pending edits or dialogs before closing the project."
+                :"Finish pending edits or dialogs before exiting.";
             return;
         }
         try {
-            auto retained=[&] {
+            using Stamps=std::vector<std::pair<std::uint64_t,std::string>>;
+            auto retained=[&](Stamps& stamps) {
+                stamps.clear();
                 std::string result;
                 if (!realm_workspace) {
                     // Recovery loader may have normalized or dropped source
@@ -1553,6 +1615,7 @@ namespace Salix {
                 }
                 for (const auto* doc:realm_workspace->documents()) {
                     if (!doc->requires_close_confirmation()) continue;
+                    stamps.emplace_back(doc->id(),doc->authored_edit_stamp());
                     result+="Realm #"+std::to_string(doc->id())+": "+doc->name();
                     if (doc->has_saved_source()) result+=" ["+doc->source_path().string()+"]";
                     if (!doc->has_saved_source()) result+=" (requires Save As)";
@@ -1562,9 +1625,11 @@ namespace Salix {
                 }
                 return result;
             };
-            auto current=retained();
-            if (choice!=ExitChoice::None && current!=exit_documents) {
+            Stamps stamps;
+            auto current=retained(stamps);
+            if (choice!=ExitChoice::None && (current!=exit_documents || stamps!=exit_stamps)) {
                 exit_documents=std::move(current);
+                exit_stamps=std::move(stamps);
                 exit_confirmation=true;
                 exit_status="Documents changed; review them again.";
                 return;
@@ -1580,17 +1645,40 @@ namespace Salix {
                         std::cerr<<"Save All exit cleanup warning for Realm #"<<report.id<<": "<<report.warning<<'\n';
                 }
                 workspace_switched=true;
-                current=retained();
+                current=retained(stamps);
                 if (!failures.empty() || !current.empty()) {
                     exit_documents=std::move(current);
+                    exit_stamps=std::move(stamps);
                     exit_confirmation=true;
-                    exit_status="Exit blocked; successful saves retained. "+failures+
+                    exit_status=std::string(close_project_requested?"Close Project blocked":"Exit blocked")+
+                        "; successful saves retained. "+failures+
                         "Cancel to resolve remaining documents using Save As.";
                     return;
                 }
             } else if (choice!=ExitChoice::Discard && !current.empty()) {
                 exit_documents=std::move(current);
+                exit_stamps=std::move(stamps);
                 exit_confirmation=true;exit_status.clear();return;
+            }
+            if (close_project_requested) {
+                auto* engine=dynamic_cast<Engine*>(ctx->init_context->engine);
+                if (!realm_workspace || !engine)
+                    throw std::runtime_error("verified project transition unavailable");
+                // Keep the lease and all render resources live until the
+                // Engine finishes presentation and calls on_exit.
+                *exit_request=true;
+                if (!engine->request_return_to_launcher(exit_request)) {
+                    *exit_request=false;
+                    close_project_requested=false;
+                    exit_confirmation=false;
+                    exit_status="Close Project rejected by Engine; session retained.";
+                    realm_open_status=exit_status;show_realm_status=true;
+                    return;
+                }
+                launcher_return_queued=true;
+                exit_confirmation=false;
+                exit_status="Close Project authorized.";
+                return;
             }
             // Commit only at the frame boundary. No Editor object is
             // destroyed here; the Engine owns the ordinary shutdown path.
@@ -1600,7 +1688,8 @@ namespace Salix {
             ctx->init_context->engine->is_running(false);
         } catch (const std::exception& e) {
             exit_confirmation=true;
-            exit_status=std::string("Exit blocked: ")+e.what();
+            if (close_project_requested && exit_request) *exit_request=false;
+            exit_status=std::string(close_project_requested?"Close Project blocked: ":"Exit blocked: ")+e.what();
         }
     }
 
@@ -1636,6 +1725,8 @@ namespace Salix {
     }
     bool EditorState::exit_confirmation_for_testing() const { return pimpl->exit_confirmation; }
     std::string EditorState::exit_status_for_testing() const { return pimpl->exit_status; }
+    void EditorState::request_close_project_for_testing() { pimpl->request_close_project(); }
+    bool EditorState::close_project_requested_for_testing() const { return pimpl->close_project_requested; }
     void EditorState::resolve_exit_for_testing(bool save,bool discard) {
         if (pimpl->exit_confirmation) pimpl->exit_choice=save ? Pimpl::ExitChoice::Save : (discard ? Pimpl::ExitChoice::Discard : Pimpl::ExitChoice::Cancel);
     }
@@ -1664,6 +1755,9 @@ namespace Salix {
             if (ImGui::BeginMenu("File")) {
                 if (ImGui::MenuItem("New Project...")) { /* TODO */ }
                 if (ImGui::MenuItem("Open Project...")) { /* TODO */ }
+                if (ImGui::MenuItem("Close Project",nullptr,false,close_project_ready())) request_close_project();
+                if (close_project_requested && !exit_status.empty())
+                    ImGui::TextWrapped("%s",exit_status.c_str());
                 ImGui::Separator();
                 const bool ready=realm_ui_ready();
                 if (ImGui::MenuItem("New Realm...",nullptr,false,ready)) begin_realm_form(RealmForm::New);

@@ -42,3 +42,8 @@ authored consent, active dialog guards, Save All/Discard/Cancel,
 and retry/review when late events invalidate the queued return.
 Then native two-project workflow. Existing F2 input defect is deferred
 as owner requested. No new coverage, audit closure or release claim.
+
+Native acceptance 2026-12-08 at dbfe2da3: build exit 0; focused
+3/45, broader Engine 427/1367, Editor 95/864; full Engine 8617/29605,
+Editor 1288/10459, Game 24/737, total 9929/40801, all exits 0, zero
+failed/skipped. GUI-less native transition accepted in its stated scope.

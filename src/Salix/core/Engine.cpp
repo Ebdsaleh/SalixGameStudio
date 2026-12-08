@@ -694,13 +694,19 @@ namespace Salix {
             pimpl->engine_mode!=EngineMode::Editor || !pimpl->current_state ||
             !pimpl->renderer || !pimpl->project_manager ||
             pimpl->project_manager->get_active_project() || !pimpl->event_manager ||
-            !pimpl->event_manager->is_queue_empty())
+            !pimpl->event_manager->is_queue_empty()) {
+            // Consume only the original queued authorization. A new lease
+            // belongs to a different owner and must never be changed here.
+            if (authorization && authorization==pimpl->shutdown_request.lock())
+                *authorization=false;
             return;
+        }
         // Platform window rendering can leave a different GL context current.
         // Restore the main context before deleting outgoing render targets.
         if (auto* gl=dynamic_cast<OpenGLRenderer*>(pimpl->renderer.get())) {
             if (SDL_GL_MakeCurrent(gl->get_sdl_window(),gl->get_sdl_gl_context())!=0) {
                 std::cerr<<"Engine::finish_return_to_launcher - Main GL context unavailable.\n";
+                *authorization=false;
                 return;
             }
         }
@@ -858,6 +864,7 @@ namespace Salix {
     }
 
     #ifdef SALIX_TESTS_ENABLED
+    IAppState* Engine::current_state_for_testing() const { return pimpl->current_state.get(); }
     void Engine::present_frame_for_testing() { present_frame(); }
     bool Engine::return_to_launcher_pending_for_testing() const { return bool(pimpl->pending_launcher); }
 

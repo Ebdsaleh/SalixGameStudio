@@ -11,6 +11,10 @@
 #include <Salix/gui/imgui/ImGuiFontManager.h>
 #include <Salix/events/sdl/SDLEvent.h>
 #include <functional>
+#include <cstdlib>
+#include <SDL.h>
+#include <Salix/management/ProjectDescriptor.h>
+#include <Salix/gui/imgui/opengl/OpenGLImGui.h>
 namespace {
 using namespace EditorCri;
 struct EngineProbe:EngineInterface{
@@ -402,7 +406,10 @@ namespace {
 using namespace EditorCri;
 struct StateMenuFixture {
     GuiFrame gui; StartupFixture startup;
-    StateMenuFixture(){startup.enter();startup.f.engine.is_running(true);}
+    explicit StateMenuFixture(EngineInterface* engine=nullptr){
+        if(engine) startup.f.init.engine=engine;
+        startup.enter();startup.f.init.engine->is_running(true);
+    }
     void frame(const char* open=nullptr){gui.frame([&]{
         ImGui::SetNextWindowPos(ImVec2(20,20),ImGuiCond_Always);
         ImGui::SetNextWindowSize(ImVec2(800,600),ImGuiCond_Always);
@@ -466,6 +473,7 @@ TEST_SUITE("EditorCRI014_EditorState") {
 namespace {
 using namespace EditorCri;
 struct StateMenuActionFixture : StateMenuFixture {
+    using StateMenuFixture::StateMenuFixture;
     void activate(const char* label) {
         REQUIRE(gui.current->OpenPopupStack.Size > 0);
         auto* popup = gui.current->OpenPopupStack.back().Window;
@@ -2167,5 +2175,255 @@ TEST_SUITE("CRI077h3d4a_SessionExit") {
         fresh.on_exit();
         CHECK(renderer.get_active_camera()==nullptr);
         CHECK(read_text("Assets/Realms/start.yaml")==before);
+    }
+}
+
+TEST_SUITE("CRI077h3d4c_CloseProject") {
+    using namespace EditorCri;
+    TEST_CASE("Actual File Close Project checks exact retained edits and cancels without exiting") {
+        Salix::Engine engine;StateMenuActionFixture f(&engine);
+        auto& state=f.startup.f.state;
+        auto frame=[&]{f.gui.frame([&]{state.update(.016f);});};
+        frame();frame();
+        auto* ctx=state.get_context_for_testing();REQUIRE(ctx);
+        const auto* w=state.realm_workspace_for_testing();REQUIRE(w);
+        const auto original=read_text("Assets/Realms/start.yaml");
+        ctx->editor_realm_manager->get_archetype(id(11))->name="First edit";
+        f.open("File");f.activate("Close Project");
+        REQUIRE(state.close_project_requested_for_testing());
+        frame();REQUIRE(state.exit_confirmation_for_testing());
+        auto token=ctx->realm_edit_token();
+        // Same document and same dirty label, but a new authored edit
+        // invalidates the original discard consent.
+        ctx->editor_realm_manager->get_archetype(id(11))->name="Second edit";
+        state.resolve_exit_for_testing(false,true);frame();
+        CHECK(state.exit_confirmation_for_testing());
+        CHECK(state.exit_status_for_testing().find("Documents changed")!=std::string::npos);
+        CHECK_FALSE(token.expired());CHECK(engine.is_running());
+        state.resolve_exit_for_testing(false,false);frame();
+        CHECK_FALSE(state.close_project_requested_for_testing());
+        CHECK_FALSE(state.exit_confirmation_for_testing());
+        CHECK(engine.is_running());CHECK(w->active_document()->is_dirty());
+        CHECK(read_text("Assets/Realms/start.yaml")==original);
+    }
+
+    TEST_CASE("Close Project Save All failure retains inactive edits and unnamed document") {
+        Salix::Engine engine;GuiFrame gui;StartupFixture startup;
+        startup.f.init.engine=&engine;
+        ImGui::GetIO().ConfigFlags|=ImGuiConfigFlags_DockingEnable;
+        startup.f.state.set_default_layout_file_for_testing((std::filesystem::current_path()/"test-default.layout").string());
+        startup.enter();engine.is_running(true);
+        auto& state=startup.f.state;
+        auto frame=[&]{gui.frame([&]{state.update(.016f);});};
+        frame();frame();
+        auto* ctx=state.get_context_for_testing();REQUIRE(ctx);
+        const auto* w=state.realm_workspace_for_testing();REQUIRE(w);
+        const auto* first=w->active_document();REQUIRE(first);
+        ctx->editor_realm_manager->get_archetype(id(11))->name="Persist me";
+        state.request_realm_new_for_testing("Unnamed");frame();frame();
+        REQUIRE(w->size()==2);const auto* second=w->active_document();
+        REQUIRE(second!=first);
+        state.request_close_project_for_testing();frame();
+        REQUIRE(state.exit_confirmation_for_testing());
+        state.resolve_exit_for_testing(true,false);frame();
+        INFO(state.exit_status_for_testing());
+        CHECK(engine.is_running());CHECK(state.exit_confirmation_for_testing());
+        CHECK(state.close_project_requested_for_testing());
+        CHECK(state.exit_status_for_testing().find("requires Save As")!=std::string::npos);
+        CHECK_FALSE(first->is_dirty());CHECK(second->is_dirty());
+        CHECK(read_text("Assets/Realms/start.yaml").find("Persist me")!=std::string::npos);
+        CHECK(w->active_document()==second);
+        state.resolve_exit_for_testing(false,false);frame();
+        CHECK_FALSE(state.close_project_requested_for_testing());
+        CHECK(engine.is_running());CHECK(w->size()==2);
+    }
+
+    TEST_CASE("Engine rejection of clean Close Project never stops or detaches the Editor") {
+        Salix::Engine engine;GuiFrame gui;StartupFixture startup;
+        startup.f.init.engine=&engine;
+        ImGui::GetIO().ConfigFlags|=ImGuiConfigFlags_DockingEnable;
+        startup.f.state.set_default_layout_file_for_testing((std::filesystem::current_path()/"test-default.layout").string());
+        startup.enter();engine.is_running(true);
+        auto& state=startup.f.state;
+        auto frame=[&]{gui.frame([&]{state.update(.016f);});};
+        frame();frame();
+        auto* ctx=state.get_context_for_testing();REQUIRE(ctx);
+        const auto* w=state.realm_workspace_for_testing();REQUIRE(w);
+        auto token=ctx->realm_edit_token();
+        REQUIRE_FALSE(w->active_document()->requires_close_confirmation());
+        state.request_close_project_for_testing();frame();
+        INFO(state.exit_status_for_testing());
+        CHECK_FALSE(state.close_project_requested_for_testing());
+        CHECK_FALSE(state.exit_confirmation_for_testing());
+        CHECK(state.exit_status_for_testing().find("rejected by Engine")!=std::string::npos);
+        CHECK(engine.is_running());CHECK_FALSE(token.expired());
+        CHECK(w->size()==1);CHECK(ctx->preview_realm!=nullptr);
+        // A subsequent ordinary quit still uses the same live lease.
+        Salix::ApplicationEventListener listener;REQUIRE(listener.initialize(&engine));
+        WindowCloseEvent close;listener.on_event(close);CHECK(engine.is_running());
+        frame();CHECK_FALSE(engine.is_running());
+    }
+}
+
+TEST_SUITE("CRI077h3d4c_CloseProject") {
+    using namespace EditorCri;
+    TEST_CASE("Active Editor file dialog blocks Close Project request") {
+        Salix::Engine engine;GuiFrame gui;StartupFixture startup;
+        startup.f.init.engine=&engine;
+        ImGui::GetIO().ConfigFlags|=ImGuiConfigFlags_DockingEnable;
+        startup.f.state.set_default_layout_file_for_testing((std::filesystem::current_path()/"test-default.layout").string());
+        startup.enter();engine.is_running(true);
+        auto& state=startup.f.state;
+        auto frame=[&]{gui.frame([&]{state.update(.016f);});};
+        frame();frame();
+        const auto* w=state.realm_workspace_for_testing();REQUIRE(w);
+        std::string key="SelectImageFile";
+        // Mark the real SDLImGui registry active, without opening native UI.
+        startup.f.gui.SDLImGui::show_dialog_by_key(key);
+        REQUIRE(startup.f.gui.is_dialog_open(key));
+        state.request_close_project_for_testing();frame();
+        CHECK_FALSE(state.close_project_requested_for_testing());
+        CHECK_FALSE(state.exit_confirmation_for_testing());
+        CHECK(engine.is_running());CHECK(w->size()==1);
+        CHECK_FALSE(engine.return_to_launcher_pending_for_testing());
+    }
+
+    TEST_CASE("Native OpenGL Editor returns to Launcher and opens a second authored project") {
+        namespace fs=std::filesystem;
+        TempRealm first,second;
+        const auto root_a=fs::path(first.path()).parent_path();
+        const auto root_b=fs::path(second.path()).parent_path();
+        const auto a=root_a/"ProjectA.salixproj",b=root_b/"ProjectB.salixproj";
+        std::string error;
+        REQUIRE(create_authored_project(a,error));
+        REQUIRE(create_authored_project(b,error));
+        const auto source_a=root_a/"Assets"/"Realms"/"Main.yaml";
+        const auto source_b=root_b/"Assets"/"Realms"/"Main.yaml";
+        const auto original_a=read_text(source_a.string()),original_b=read_text(source_b.string());
+        const auto descriptor_a=read_text(a.string()),descriptor_b=read_text(b.string());
+        struct Environment {
+            fs::path cwd=fs::current_path(),root=Salix::g_project_root_path;
+            ImGuiContext* imgui=ImGui::GetCurrentContext();
+            ImGuiContext* input=ImGuiInputManager::get_context_for_testing();
+            std::string video;bool had_video=false;
+            Environment(){
+                if(const char* value=SDL_getenv("SDL_VIDEODRIVER")){had_video=true;video=value;}
+                SDL_Quit();SDL_setenv("SDL_VIDEODRIVER","windows",1);
+            }
+            ~Environment(){
+                set_imgui_context(imgui);ImGui::SetCurrentContext(imgui);
+                ImGuiInputManager::set_context_for_testing(input);
+                Salix::g_project_root_path=root;
+                std::error_code ec;fs::current_path(cwd,ec);
+                SDL_Quit();
+                if(had_video) SDL_setenv("SDL_VIDEODRIVER",video.c_str(),1);
+                else _putenv_s("SDL_VIDEODRIVER","");
+            }
+        } environment;
+        auto repo=fs::absolute(fs::path(__FILE__)).parent_path();
+        while(!fs::exists(repo/"Assets"/"Shaders") && repo!=repo.parent_path())
+            repo=repo.parent_path();
+        REQUIRE(fs::exists(repo/"Assets"/"Shaders"));
+        fs::current_path(repo);
+        Salix::Engine engine;
+        ApplicationConfig config;
+        config.renderer_type=RendererType::OpenGL;
+        config.gui_type=GuiType::ImGui;
+        config.initial_state=AppStateType::Launch;
+        config.window_config.title="CRI077 Close Project";
+        config.window_config.width=960;config.window_config.height=640;
+        REQUIRE(engine.initialize(config));
+        struct Cleanup {
+            Salix::Engine& engine;
+            ~Cleanup(){
+                // On failure, explicitly detach an Editor while services live.
+                if(auto* state=engine.current_state_for_testing()) state->on_exit();
+                engine.shutdown();
+            }
+        } cleanup{engine};
+        auto* gui=engine.make_context().gui;REQUIRE(gui);
+        auto* native=gui->get_context();REQUIRE(native);
+        ImGui::SetCurrentContext(native);set_imgui_context(native);
+        ImGuiInputManager::set_context_for_testing(native);
+        ImGui::GetIO().IniFilename=nullptr;
+        ImGui::GetIO().LogFilename=nullptr;
+        ImGui::GetIO().ConfigFlags&=~ImGuiConfigFlags_ViewportsEnable;
+        // Keep the Editor's initialization log in our owned temporary folder.
+        fs::current_path(root_a);
+        auto* projects=engine.make_context().project_manager;REQUIRE(projects);
+        auto* gl=dynamic_cast<IRenderer3D*>(engine.get_renderer());REQUIRE(gl);
+        auto* dummy=gl->get_active_camera();REQUIRE(dummy);
+        auto enter=[&](const fs::path& path){
+            projects->set_project_to_load(path.string());
+            projects->set_loaded_project_directory(path.parent_path().string());
+            Salix::g_project_root_path=path.parent_path();
+            engine.switch_state(AppStateType::Editor);
+            REQUIRE(engine.get_mode()==EngineMode::Editor);
+            auto* state=dynamic_cast<EditorState*>(engine.current_state_for_testing());
+            REQUIRE(state);
+            INFO(state->realm_open_status_for_testing());
+            REQUIRE(state->realm_workspace_for_testing());
+            return state;
+        };
+        auto update=[&]{
+            gui->new_frame();
+            engine.get_event_manager()->process_queue();
+            REQUIRE(engine.current_state_for_testing());
+            engine.current_state_for_testing()->update(.016f);
+        };
+        auto frame=[&]{update();engine.present_frame_for_testing();};
+        auto* editor=enter(a);frame();frame();
+        auto* ctx=editor->get_context_for_testing();REQUIRE(ctx);
+        auto token=ctx->realm_edit_token();
+        REQUIRE_FALSE(editor->realm_workspace_for_testing()->active_document()->requires_close_confirmation());
+        editor->request_close_project_for_testing();update();
+        REQUIRE(engine.return_to_launcher_pending_for_testing());
+        CHECK(engine.get_mode()==EngineMode::Editor);
+        CHECK_FALSE(token.expired());
+        // Late event aborts the queued return; the next frame must not turn
+        // the consumed close authorization into an application quit.
+        engine.get_event_manager()->dispatch(EntitySelectedEvent(id(11)));
+        engine.present_frame_for_testing();
+        CHECK(engine.get_mode()==EngineMode::Editor);
+        frame();
+        CHECK(engine.is_running());CHECK_FALSE(token.expired());
+        CHECK_FALSE(editor->close_project_requested_for_testing());
+        CHECK(editor->exit_status_for_testing().find("interrupted")!=std::string::npos);
+        auto* archetype=ctx->editor_realm_manager->get_archetype(id(11));REQUIRE(archetype);
+        archetype->name="Discarded Camera";
+        editor->request_close_project_for_testing();frame();
+        REQUIRE(editor->exit_confirmation_for_testing());
+        editor->resolve_exit_for_testing(false,true);update();
+        INFO(editor->exit_status_for_testing());
+        REQUIRE(engine.return_to_launcher_pending_for_testing());
+        CHECK_FALSE(token.expired());
+        engine.present_frame_for_testing();
+        REQUIRE(engine.get_mode()==EngineMode::Launch);
+        CHECK(token.expired());CHECK(engine.is_running());
+        CHECK(gl->get_active_camera()==dummy);
+        CHECK(projects->get_project_to_load().empty());
+        CHECK(Salix::g_project_root_path.empty());
+        CHECK(read_text(source_a.string())==original_a);
+        frame(); // Actual fresh Launcher UI on the same services.
+        auto* editor_b=enter(b);frame();frame();
+        auto* ctx_b=editor_b->get_context_for_testing();REQUIRE(ctx_b);
+        REQUIRE(ctx_b->editor_realm_manager->get_archetype(id(11)));
+        CHECK(ctx_b->editor_realm_manager->get_archetype(id(11))->name!="Discarded Camera");
+        CHECK(fs::equivalent(Salix::g_project_root_path,root_b));
+        ctx_b->editor_realm_manager->get_archetype(id(11))->name="Saved Camera";
+        editor_b->request_close_project_for_testing();frame();
+        REQUIRE(editor_b->exit_confirmation_for_testing());
+        editor_b->resolve_exit_for_testing(true,false);update();
+        INFO(editor_b->exit_status_for_testing());
+        REQUIRE(engine.return_to_launcher_pending_for_testing());
+        engine.present_frame_for_testing();
+        REQUIRE(engine.get_mode()==EngineMode::Launch);
+        CHECK(engine.is_running());CHECK(gl->get_active_camera()==dummy);
+        CHECK(read_text(source_a.string())==original_a);
+        CHECK(read_text(source_b.string())!=original_b);
+        CHECK(read_text(source_b.string()).find("Saved Camera")!=std::string::npos);
+        CHECK(read_text(a.string())==descriptor_a);
+        CHECK(read_text(b.string())==descriptor_b);
+        CHECK(fs::current_path()==root_a);
     }
 }
