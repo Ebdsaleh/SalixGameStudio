@@ -46,6 +46,9 @@ namespace Salix {
             // requests signal it instead of stopping the engine. Release
             // only after the state has resolved its unsaved work.
             std::shared_ptr<bool> defer_shutdown_requests();
+            // Only the active Editor's live shutdown lease can authorize
+            // a return. Queue a fresh Launcher; never replace the state here.
+            bool request_return_to_launcher(const std::shared_ptr<bool>& authorization);
             void push_state(IAppState* state);
             void pop_state();
             void change_state(IAppState* state);
@@ -66,11 +69,16 @@ namespace Salix {
             void run_theme_manager_init_failure_for_testing();
             void run_font_manager_init_failure_for_testing();
             void run_null_icon_manager_setup_for_testing();
+            // Exercises the exact frame presentation/transition worker used by run().
+            void present_frame_for_testing();
+            bool return_to_launcher_pending_for_testing() const;
             #endif
         private:
             void process_input();
             void update(float delta_time);
             void render();
+            void present_frame();
+            void finish_return_to_launcher();
 
             struct Pimpl; // Forward-declare the private implementation struct.
             std::unique_ptr<Pimpl> pimpl;

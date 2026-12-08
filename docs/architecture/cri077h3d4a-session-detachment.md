@@ -39,3 +39,9 @@ without correcting teardown order. Existing cached textures remain in
 Engine's absolute-key cache; no cache flush or trust policy change.
 Existing session exit consent list vs exact authored stamp remains open.
 No fresh coverage, release or audit closure.
+
+Native acceptance 2026-12-08 at 3608d13c: regression build exit 0,
+Launcher focus 1/24, Editor focus 1/31; broader Engine 62/197,
+Editor 271/1964; full Engine 8614/29560, Editor 1288/10459,
+Game 24/737 = 9926/40756, all exits 0, no full skips. Native GPU
+session transition still not exercised.

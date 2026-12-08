@@ -12,6 +12,9 @@
 #include <Salix/core/InitContext.h>
 #include <Salix/core/Engine.h>
 #include <Salix/core/EngineMode.h>
+#include <Salix/management/ProjectManager.h>
+#include <Salix/events/EventManager.h>
+#include <Salix/events/sdl/SDLEvent.h>
 #include <Salix/gui/IThemeManager.h>
 #include <Salix/gui/IFontManager.h>
 #include <memory>
@@ -1734,5 +1737,86 @@ TEST_SUITE("Salix::core::EngineBatch9578") {
         REQUIRE(context.font_manager != nullptr);
 
         CHECK(context.font_manager->rebuild_font_atlas_texture());
+    }
+}
+
+TEST_SUITE("CRI077h3d4b_PostFrameTransition") {
+    TEST_CASE("Uninitialized engine cannot queue a Launcher even with an authorized lease") {
+        Salix::Engine engine;engine.is_running(true);
+        engine.set_mode(Salix::EngineMode::Editor);
+        auto lease=engine.defer_shutdown_requests();*lease=true;
+        CHECK_FALSE(engine.request_return_to_launcher(lease));
+        CHECK_FALSE(engine.return_to_launcher_pending_for_testing());
+        CHECK(engine.is_running());CHECK(engine.get_mode()==Salix::EngineMode::Editor);
+    }
+    TEST_CASE("Native OpenGL Engine queues return and commits only after presentation") {
+        struct RootGuard {std::filesystem::path previous=Salix::g_project_root_path;
+            ~RootGuard(){Salix::g_project_root_path=previous;}} root_guard;
+        Batch7778OpenGLEngine run;REQUIRE(run.initialized);
+        auto& engine=run.engine;
+        auto* gl=dynamic_cast<Salix::OpenGLRenderer*>(engine.get_renderer());REQUIRE(gl);
+        auto* dummy=gl->get_active_camera();REQUIRE(dummy);
+        engine.switch_state(Salix::AppStateType::Editor);
+        REQUIRE(engine.get_mode()==Salix::EngineMode::Editor);
+        // GUI-less guarded Editor entry has no document session. Supply a
+        // synthetic lease to test Engine authorization independently.
+        auto lease=engine.defer_shutdown_requests();
+        auto* projects=engine.make_context().project_manager;REQUIRE(projects);
+        const auto root=std::filesystem::current_path();
+        Salix::g_project_root_path=root;
+        projects->set_project_to_load("Retained.salixproj");
+        projects->set_loaded_project_directory(root.string());
+        CHECK_FALSE(engine.request_return_to_launcher(lease));
+        *lease=true;
+        CHECK_FALSE(engine.request_return_to_launcher(std::make_shared<bool>(true)));
+        CHECK_FALSE(engine.request_return_to_launcher({}));
+        REQUIRE(engine.request_return_to_launcher(lease));
+        CHECK(engine.return_to_launcher_pending_for_testing());
+        CHECK_FALSE(engine.request_return_to_launcher(lease));
+        engine.switch_state(Salix::AppStateType::Launch);
+        CHECK(engine.get_mode()==Salix::EngineMode::Editor);
+        CHECK(projects->get_project_to_load()=="Retained.salixproj");
+        CHECK(Salix::g_project_root_path==root);
+        engine.present_frame_for_testing();
+        CHECK_FALSE(engine.return_to_launcher_pending_for_testing());
+        CHECK(engine.get_mode()==Salix::EngineMode::Launch);
+        CHECK(engine.is_running());CHECK(gl->get_active_camera()==dummy);
+        CHECK(SDL_GL_GetCurrentContext()==gl->get_sdl_gl_context());
+        CHECK(projects->get_project_to_load().empty());
+        CHECK(projects->get_loaded_project_directory().empty());
+        CHECK(Salix::g_project_root_path.empty());
+        CHECK(std::filesystem::current_path()==root);
+        // The caller may still hold a copy of the old lease: it must
+        // no longer intercept the new session's stop requests.
+        CHECK_FALSE(engine.is_running(false));
+    }
+    TEST_CASE("Revoked and cancelled leases never replace the retained state") {
+        Batch7778OpenGLEngine run;REQUIRE(run.initialized);
+        auto& engine=run.engine;
+        engine.switch_state(Salix::AppStateType::Editor);
+        REQUIRE(engine.get_mode()==Salix::EngineMode::Editor);
+        auto lease=engine.defer_shutdown_requests();*lease=true;
+        REQUIRE(engine.request_return_to_launcher(lease));
+        *lease=false;
+        engine.present_frame_for_testing();
+        CHECK_FALSE(engine.return_to_launcher_pending_for_testing());
+        CHECK(engine.get_mode()==Salix::EngineMode::Editor);
+        CHECK(engine.is_running(false));CHECK(*lease);
+        REQUIRE(engine.request_return_to_launcher(lease));
+        lease.reset();
+        auto replacement=engine.defer_shutdown_requests();*replacement=true;
+        engine.present_frame_for_testing();
+        CHECK_FALSE(engine.return_to_launcher_pending_for_testing());
+        CHECK(engine.get_mode()==Salix::EngineMode::Editor);
+        CHECK(engine.is_running());
+        REQUIRE(engine.request_return_to_launcher(replacement));
+        // A late event invalidates the pending transition until re-evaluated.
+        engine.get_event_manager()->dispatch(Salix::WindowCloseEvent{});
+        engine.present_frame_for_testing();
+        CHECK_FALSE(engine.return_to_launcher_pending_for_testing());
+        CHECK(engine.get_mode()==Salix::EngineMode::Editor);
+        CHECK_FALSE(engine.get_event_manager()->is_queue_empty());
+        engine.get_event_manager()->process_queue();
+        CHECK(engine.is_running());CHECK(*replacement);
     }
 }

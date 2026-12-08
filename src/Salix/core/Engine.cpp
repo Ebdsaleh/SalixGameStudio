@@ -93,6 +93,8 @@ namespace Salix {
     struct Engine::Pimpl {
         bool is_running;
         std::weak_ptr<bool> shutdown_request;
+        std::weak_ptr<bool> return_authorization;
+        std::unique_ptr<IAppState> pending_launcher;
         float time_scale = 1.0f;
         float dpi_scale = 1.0f;
         RendererType renderer_type;
@@ -570,7 +572,7 @@ namespace Salix {
             }
 
             update(scaled_delta_time);
-            render();
+            present_frame();
 
             pimpl->timer->tick_end();
         }
@@ -578,6 +580,8 @@ namespace Salix {
 
     void Engine::shutdown() {
         std::cout << "Shutting down engine." << std::endl;
+        pimpl->pending_launcher.reset();
+        pimpl->return_authorization.reset();
         
         // Shutdown GUI System
         if (pimpl->gui_system) {
@@ -652,6 +656,80 @@ namespace Salix {
         pimpl->event_manager->process_queue();
     }
 
+    bool Engine::request_return_to_launcher(const std::shared_ptr<bool>& authorization) {
+        const auto active=pimpl->shutdown_request.lock();
+        // This is a cooperative main-thread contract, not a general state
+        // switch or proof of readiness. The Editor must resolve documents.
+        if (!authorization || authorization!=active || !*authorization ||
+            !pimpl->is_running || pimpl->engine_mode!=EngineMode::Editor ||
+            !pimpl->current_state || !pimpl->renderer || !pimpl->project_manager ||
+            pimpl->project_manager->get_active_project() || !pimpl->event_manager ||
+            !pimpl->event_manager->is_queue_empty() || pimpl->pending_launcher)
+            return false;
+        // Allocate before accepting the request, so failure cannot destroy
+        // or otherwise disturb the outgoing session.
+        auto launcher=std::make_unique<LaunchState>();
+        pimpl->return_authorization=authorization;
+        pimpl->pending_launcher=std::move(launcher);
+        return true;
+    }
+
+    void Engine::present_frame() {
+        render();
+        // All main and platform-window draw data has been consumed.
+        // Never release the outgoing camera or targets in the update stack.
+        finish_return_to_launcher();
+    }
+
+    void Engine::finish_return_to_launcher() {
+        if (!pimpl->pending_launcher) return;
+        auto launcher=std::move(pimpl->pending_launcher);
+        auto authorization=pimpl->return_authorization.lock();
+        pimpl->return_authorization.reset();
+        // Revoked, replaced or cancelled leases and newly queued events
+        // invalidate the request; leave the Editor and its lease intact.
+        // The Editor may evaluate a new request in its next frame.
+        if (!authorization || authorization!=pimpl->shutdown_request.lock() ||
+            !*authorization || !pimpl->is_running ||
+            pimpl->engine_mode!=EngineMode::Editor || !pimpl->current_state ||
+            !pimpl->renderer || !pimpl->project_manager ||
+            pimpl->project_manager->get_active_project() || !pimpl->event_manager ||
+            !pimpl->event_manager->is_queue_empty())
+            return;
+        // Platform window rendering can leave a different GL context current.
+        // Restore the main context before deleting outgoing render targets.
+        if (auto* gl=dynamic_cast<OpenGLRenderer*>(pimpl->renderer.get())) {
+            if (SDL_GL_MakeCurrent(gl->get_sdl_window(),gl->get_sdl_gl_context())!=0) {
+                std::cerr<<"Engine::finish_return_to_launcher - Main GL context unavailable.\n";
+                return;
+            }
+        }
+        try {
+            // Keep all borrowed services and the old InitContext intact
+            // until the outgoing state has detached and been destroyed.
+            pimpl->current_state->on_exit();
+            pimpl->current_state.reset();
+            pimpl->shutdown_request.reset();
+            authorization.reset();
+            if (auto* spatial=dynamic_cast<IRenderer3D*>(pimpl->renderer.get()))
+                spatial->set_active_camera(pimpl->dummy_camera.get());
+            pimpl->project_manager->set_project_to_load("");
+            pimpl->project_manager->set_loaded_project_directory("");
+            g_project_root_path.clear();
+            set_mode(EngineMode::Launch);
+            pimpl->context=make_context();
+            pimpl->current_state=std::move(launcher);
+            pimpl->current_state->on_enter(pimpl->context);
+        } catch (const std::exception& e) {
+            // An exception after teardown starts is not a rollback.
+            std::cerr<<"Engine::finish_return_to_launcher - Transition failed: "<<e.what()<<'\n';
+            pimpl->is_running=false;
+        } catch (...) {
+            std::cerr<<"Engine::finish_return_to_launcher - Transition failed.\n";
+            pimpl->is_running=false;
+        }
+    }
+
     void Engine::switch_state(AppStateType new_state_type) {
         // Reject sentinel and invalid state values before disturbing the active state.
         switch (new_state_type) {
@@ -668,7 +746,7 @@ namespace Salix {
 
         // A state holding the shutdown lease must resolve its session
         // before any replacement. Project-switch UI is a separate gate.
-        if (!pimpl->shutdown_request.expired()) {
+        if (!pimpl->shutdown_request.expired() || pimpl->pending_launcher) {
             std::cerr<<"Engine::switch_state - Active session must be closed first.\n";
             return;
         }
@@ -780,6 +858,9 @@ namespace Salix {
     }
 
     #ifdef SALIX_TESTS_ENABLED
+    void Engine::present_frame_for_testing() { present_frame(); }
+    bool Engine::return_to_launcher_pending_for_testing() const { return bool(pimpl->pending_launcher); }
+
     void Engine::set_force_ttf_init_failure_for_testing(bool enabled) {
         G_FORCE_TTF_INIT_FAILURE_FOR_TESTING = enabled;
     }
