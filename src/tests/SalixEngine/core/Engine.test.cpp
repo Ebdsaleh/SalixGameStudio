@@ -13,6 +13,7 @@
 #include <Salix/core/Engine.h>
 #include <Salix/core/EngineMode.h>
 #include <Salix/management/ProjectManager.h>
+#include <Salix/management/UserStoragePaths.h>
 #include <Salix/events/EventManager.h>
 #include <Salix/events/sdl/SDLEvent.h>
 #include <Salix/gui/IThemeManager.h>
@@ -1819,5 +1820,32 @@ TEST_SUITE("CRI077h3d4b_PostFrameTransition") {
         CHECK_FALSE(*replacement);
         engine.get_event_manager()->process_queue();
         CHECK(engine.is_running());CHECK(*replacement);
+    }
+}
+
+TEST_SUITE("CRI078b1a_StoragePaths") {
+    TEST_CASE("Native Engine forwards injected storage policy to its owned ProjectManager") {
+        Batch7778EngineRepoGuard cwd;
+        Batch7778EngineVideoGuard video;
+        const auto paths = Salix::derive_user_storage_paths(
+            std::filesystem::path(L"D:\\Injected Documents"),
+            std::filesystem::path(L"C:\\Injected Local"));
+        Salix::Engine engine(paths);
+        struct Shutdown { Salix::Engine& engine; ~Shutdown() { engine.shutdown(); } } shutdown{engine};
+        Salix::ApplicationConfig config;
+        config.renderer_type=Salix::RendererType::OpenGL;
+        config.gui_type=Salix::GuiType::None;
+        config.initial_state=Salix::AppStateType::Launch;
+        config.window_config.title="CRI078b1a Storage";
+        config.window_config.width=128;
+        config.window_config.height=96;
+        REQUIRE(engine.initialize(config));
+        auto* projects=engine.make_context().project_manager;
+        REQUIRE(projects);
+        CHECK(projects->user_storage_paths().preferences_directory==paths.preferences_directory);
+        CHECK(projects->user_storage_paths().projects_directory==paths.projects_directory);
+        CHECK(projects->user_storage_paths().cache_directory==paths.cache_directory);
+        CHECK(projects->editor_project_browse_directory()==".");
+        CHECK(projects->get_project_to_load().empty());
     }
 }

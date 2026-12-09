@@ -13,6 +13,7 @@ namespace Salix {
     class IRenderer;
     class AssetManager;
     struct InitContext;
+    struct UserStoragePaths;
     struct ProjectRenderingSettings;
     class ProjectConfig;
 
@@ -20,6 +21,9 @@ namespace Salix {
     class SALIX_API ProjectManager {
         public:
             ProjectManager();
+            explicit ProjectManager(const UserStoragePaths& storage_paths);
+            // Navigation/storage policy only; independent of the active project.
+            const UserStoragePaths& user_storage_paths() const;
             ~ProjectManager();
             
             void initialize(const InitContext& new_context);  // needed for AssetManager

@@ -40,6 +40,7 @@ add_library(SalixEngine SHARED
     management/ProjectManager.cpp
     management/RealmManager.cpp
     management/SettingsManager.cpp
+    management/UserStoragePaths.cpp
     math/Color.cpp
     math/Rect.cpp
     math/MathUtils.cpp
@@ -90,6 +91,9 @@ target_link_libraries(SalixEngine PUBLIC
     glm
     OpenGL::GL
 )
+
+# Windows Known Folder and COM APIs are private implementation dependencies.
+target_link_libraries(SalixEngine PRIVATE shell32 ole32 uuid)
 
 # Define a preprocessor macro specific to building the SalixEngine.
 target_compile_definitions(SalixEngine PRIVATE SALIX_BUILD_ENGINE)

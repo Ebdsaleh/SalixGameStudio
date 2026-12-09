@@ -24,10 +24,13 @@ namespace Salix {
     class EventManager;
     struct InitContext;
     struct ApplicationConfig;
+    struct UserStoragePaths;
     class ThemeReloadEvent;
     class SALIX_API Engine : public EngineInterface {
         public:
             Engine();
+            // Desktop host opts in; the default Engine never resolves user folders.
+            explicit Engine(const UserStoragePaths& storage_paths);
             ~Engine();
 
             // The main phases of the engine's lifecycle.

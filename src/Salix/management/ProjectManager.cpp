@@ -7,6 +7,7 @@
 
 #include <Salix/core/Core.h>
 #include <Salix/management/ProjectManager.h>
+#include <Salix/management/UserStoragePaths.h>
 #include <Salix/management/Project.h>
 #include <Salix/management/FileManager.h>
 #include <Salix/management/ProjectConfig.h>
@@ -44,11 +45,19 @@ namespace Salix {
         std::string runtime_export_filename;
         std::string loaded_project_directory;
         std::string last_editor_project_directory;
+        UserStoragePaths user_storage_paths;
     };
 
     // --- Constructor and Destructor ---
     ProjectManager::ProjectManager() : pimpl(std::make_unique<Pimpl>()) {}
+    ProjectManager::ProjectManager(const UserStoragePaths& storage_paths) : ProjectManager() {
+        pimpl->user_storage_paths = storage_paths;
+    }
     ProjectManager::~ProjectManager() = default;
+
+    const UserStoragePaths& ProjectManager::user_storage_paths() const {
+        return pimpl->user_storage_paths;
+    }
 
 
     // --- Lifecycle Methods ---

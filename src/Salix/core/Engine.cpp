@@ -47,6 +47,7 @@
 // Asset management includes
 #include <Salix/assets/AssetManager.h>
 #include <Salix/management/ProjectManager.h>
+#include <Salix/management/UserStoragePaths.h>
 #include <Salix/management/ProjectDescriptor.h>
 // Events includes
 #include <Salix/events/IEventPoller.h>
@@ -107,6 +108,7 @@ namespace Salix {
         std::unique_ptr<IEventPoller> event_poller;
         std::unique_ptr<EventManager> event_manager;
         std::unique_ptr<ProjectManager> project_manager;
+        UserStoragePaths user_storage_paths;
         std::unique_ptr<IThemeManager> theme_manager;
         std::unique_ptr<IFontManager> font_manager;
         std::unique_ptr<ApplicationEventListener> app_event_listener;       
@@ -134,6 +136,10 @@ namespace Salix {
 
     Engine::Engine() : pimpl(std::make_unique<Pimpl>()) {
         pimpl->is_running = false;
+    }
+
+    Engine::Engine(const UserStoragePaths& storage_paths) : Engine() {
+        pimpl->user_storage_paths = storage_paths;
     }
 
     Engine::~Engine() {
@@ -275,7 +281,7 @@ namespace Salix {
         pimpl->event_manager = std::make_unique<EventManager>();
 
         // --- INITIALIZE PROJECT MANAGER ---
-        pimpl->project_manager = std::make_unique<ProjectManager>();
+        pimpl->project_manager = std::make_unique<ProjectManager>(pimpl->user_storage_paths);
 
         // --- INITIALIZE EVENT POLLER ---
         pimpl->event_poller = std::make_unique<SDLEventPoller>();

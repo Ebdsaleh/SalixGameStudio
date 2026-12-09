@@ -15,6 +15,7 @@
 #include <Salix/states/IAppState.h>
 #include <Salix/core/ApplicationConfig.h>
 #include <Salix/management/SettingsManager.h>
+#include <Salix/management/UserStoragePaths.h>
 #include <iostream>
 #include <memory>
 #define _CRTDBG_MAP_ALLOC
@@ -65,7 +66,23 @@ int main(int argc, char* argv[]) {
     }
 
     // 3. Create and initialize the engine with the loaded config.
-    auto engine = std::make_unique<Salix::Engine>(); 
+    Salix::UserStoragePaths storage_paths;
+    if (config.initial_state == Salix::AppStateType::Launch ||
+        config.initial_state == Salix::AppStateType::Editor) {
+        const auto resolved = Salix::resolve_user_storage_paths();
+        storage_paths = resolved.paths;
+        if (!resolved.documents_error.empty())
+            std::cerr << "[User Storage] Documents unavailable: " << resolved.documents_error << '\n';
+        else {
+            std::cout << "[User Storage] Preferences: " << storage_paths.preferences_directory.u8string() << '\n';
+            std::cout << "[User Storage] Projects: " << storage_paths.projects_directory.u8string() << '\n';
+        }
+        if (!resolved.local_app_data_error.empty())
+            std::cerr << "[User Storage] LocalAppData unavailable: " << resolved.local_app_data_error << '\n';
+        else
+            std::cout << "[User Storage] Cache: " << storage_paths.cache_directory.u8string() << '\n';
+    }
+    auto engine = std::make_unique<Salix::Engine>(storage_paths); 
     if (engine->initialize(config)) {
         engine->run();
     } else {
