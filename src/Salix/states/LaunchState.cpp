@@ -7,6 +7,7 @@
 #include <Salix/rendering/IRenderer.h>
 #include <Salix/rendering/opengl/OpenGLRenderer.h>
 #include <Salix/management/ProjectManager.h>
+#include <Salix/management/UserStoragePaths.h>
 #include <Salix/management/ProjectDescriptor.h>
 #include <filesystem>
 #include <array>
@@ -193,10 +194,14 @@ namespace Salix {
 
         // --- Your existing button logic remains the same ---
         if (ImGui::Button("New Project", ImVec2(-1, 0))) { // -1 width makes button span the window
+            if (context.project_manager) {
+                if (auto* dialog=context.gui->get_dialog(new_project_key))
+                    dialog->set_default_path(context.project_manager->prepare_default_project_browse_directory());
+            }
             context.gui->show_dialog_by_key(new_project_key);
         }
         if(ImGui::IsItemHovered())
-            ImGui::SetTooltip("Choose an unused .salixproj filename inside an empty project folder. Creates a Planar2D starter.");
+            ImGui::SetTooltip("Create or choose a dedicated empty project folder, then an unused .salixproj filename. Creates a Planar2D starter.");
         ImGui::TextUnformatted("Project or runtime Realm (full path)");
         ImGui::SetNextItemWidth(-1);
         const bool enter_target=ImGui::InputText("##LaunchTargetPath",launch_target.data(),
@@ -213,9 +218,13 @@ namespace Salix {
             else {
                 // Recheck at display time: the last folder may no longer
                 // exist, and the GUI registry may have reused a dialog.
-                if (auto* dialog=context.gui->get_dialog(open_project_key))
-                    dialog->set_default_path(context.project_manager
-                        ?context.project_manager->editor_project_browse_directory():".");
+                if (auto* dialog=context.gui->get_dialog(open_project_key)) {
+                    auto directory=context.project_manager
+                        ?context.project_manager->editor_project_browse_directory():".";
+                    if (directory=="." && context.project_manager)
+                        directory=context.project_manager->prepare_default_project_browse_directory();
+                    dialog->set_default_path(directory);
+                }
                 context.gui->show_dialog_by_key(open_project_key);
             }
         }
@@ -322,8 +331,16 @@ namespace Salix {
             
             if (result.is_ok) {
                 runtime_export_error.clear();
+                const auto selects_collection_root=[&] {
+                    const auto& root=context.project_manager->user_storage_paths().projects_directory;
+                    std::error_code ec;
+                    return !root.empty() && std::filesystem::equivalent(
+                        std::filesystem::path(result.file_path_name).parent_path(),root,ec) && !ec;
+                };
                 if(!context.project_manager) {
                     runtime_export_error="New Project requires a project manager.";
+                } else if(selects_collection_root()) {
+                    runtime_export_error="New Project rejected: create or choose an empty project folder inside Projects, not Projects itself.";
                 } else if(create_authored_project(result.file_path_name,runtime_export_error)) {
                     // Use the same checked selection as Open Project.
                     select_open_project(result.file_path_name);

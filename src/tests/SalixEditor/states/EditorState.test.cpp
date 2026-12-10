@@ -7,6 +7,7 @@
 #include <Salix/events/ApplicationEventListener.h>
 #include <Salix/assets/AssetManager.h>
 #include <Salix/management/ProjectManager.h>
+#include <Salix/management/UserStoragePaths.h>
 #include <Salix/gui/imgui/ImGuiThemeManager.h>
 #include <Salix/gui/imgui/ImGuiFontManager.h>
 #include <Salix/events/sdl/SDLEvent.h>
@@ -2730,10 +2731,14 @@ TEST_SUITE("CRI078b1_OpenProject") {
     }
     TEST_CASE("Native OpenGL Editor switches project after cancel, failed save and late invalidation") {
         namespace fs=std::filesystem;
-        TempRealm first,second;
+        TempRealm first,second,storage;
         const auto root_a=fs::path(first.path()).parent_path();
         const auto root_b=fs::path(second.path()).parent_path();
         const auto a=root_a/"ProjectA.salixproj",b=root_b/"ProjectB.salixproj";
+        const auto docs=fs::path(storage.path()).parent_path()/"Documents";
+        REQUIRE(fs::create_directory(docs));
+        const auto storage_paths=derive_user_storage_paths(docs,{});
+        const auto navigation=storage_paths.preferences_directory/"ProjectNavigation.yaml";
         std::string error;
         REQUIRE(create_authored_project(a,error));
         REQUIRE(create_authored_project(b,error));
@@ -2765,7 +2770,7 @@ TEST_SUITE("CRI078b1_OpenProject") {
             repo=repo.parent_path();
         REQUIRE(fs::exists(repo/"Assets"/"Shaders"));
         fs::current_path(repo);
-        Salix::Engine engine;
+        Salix::Engine engine(storage_paths);
         ApplicationConfig config;
         config.renderer_type=RendererType::OpenGL;
         config.gui_type=GuiType::ImGui;
@@ -2791,6 +2796,9 @@ TEST_SUITE("CRI078b1_OpenProject") {
         // Keep the Editor's initialization log in our owned temporary folder.
         fs::current_path(root_a);
         auto* projects=engine.make_context().project_manager;REQUIRE(projects);
+        projects->remember_editor_project_directory(root_a.string());
+        REQUIRE(fs::is_regular_file(navigation));
+        const auto navigation_a=read_text(navigation.string());
         auto* gl=dynamic_cast<IRenderer3D*>(engine.get_renderer());REQUIRE(gl);
         auto* dummy=gl->get_active_camera();REQUIRE(dummy);
         auto enter=[&](const fs::path& path){
@@ -2827,6 +2835,7 @@ TEST_SUITE("CRI078b1_OpenProject") {
         CHECK_FALSE(editor->close_project_requested_for_testing());
         CHECK(ctx->editor_realm_manager->get_archetype(id(11))->name=="Saved Camera A");
         CHECK(read_text(source_a.string())==original_a);
+        CHECK(read_text(navigation.string())==navigation_a);
         // Unnamed document blocks Save All and Open, preserving successful saves.
         editor->request_realm_new_for_testing("Unnamed");frame();frame();
         REQUIRE(editor->realm_workspace_for_testing()->size()==2);
@@ -2850,6 +2859,7 @@ TEST_SUITE("CRI078b1_OpenProject") {
         frame();CHECK(engine.is_running());
         CHECK_FALSE(editor->close_project_requested_for_testing());
         CHECK(editor->exit_status_for_testing().find("interrupted")!=std::string::npos);
+        CHECK(read_text(navigation.string())==navigation_a);
         {std::ofstream out(b,std::ios::binary);out<<descriptor_b;REQUIRE(out.good());}
         // Switch after explicit discard, preserving the just-saved source.
         const auto saved_a=read_text(source_a.string());
@@ -2878,6 +2888,8 @@ TEST_SUITE("CRI078b1_OpenProject") {
         CHECK(ctx_b->editor_realm_manager->get_archetype(id(11))->name!="Saved Camera A");
         CHECK(fs::equivalent(Salix::g_project_root_path,root_b));
         CHECK(fs::equivalent(projects->editor_project_browse_directory(),root_b));
+        {ProjectManager fresh(storage_paths);CHECK(fs::equivalent(fresh.editor_project_browse_directory(),root_b));}
+        CHECK(read_text(navigation.string())!=navigation_a);
         CHECK(read_text(source_b.string())==original_b);
         CHECK(read_text(source_a.string())==saved_a);
         CHECK(read_text(a.string())==descriptor_a);CHECK(read_text(b.string())==descriptor_b);
@@ -2904,5 +2916,6 @@ TEST_SUITE("CRI078b1_OpenProject") {
         CHECK(read_text(a.string())==descriptor_a);CHECK(read_text(b.string())==descriptor_b);
         CHECK(fs::is_regular_file(session_b));
         CHECK(fs::equivalent(projects->editor_project_browse_directory(),root_a));
+        {ProjectManager fresh(storage_paths);CHECK(fs::equivalent(fresh.editor_project_browse_directory(),root_a));}
     }
 }

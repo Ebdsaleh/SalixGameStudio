@@ -38,6 +38,7 @@ add_library(SalixEngine SHARED
     management/Project.cpp
     management/ProjectDescriptor.cpp
     management/ProjectManager.cpp
+    management/ProjectNavigationPreferences.cpp
     management/RealmManager.cpp
     management/SettingsManager.cpp
     management/UserStoragePaths.cpp

@@ -76,10 +76,13 @@ namespace Salix {
             void set_project_to_load(const std::string full_project_file_path);
             const std::string get_loaded_project_directory() const;
             void set_loaded_project_directory(const std::string loaded_project_directory); // Pass in just the directory path, not the filename.
-            // Launcher navigation only, not active project identity. Retained
-            // across project close in this manager's lifetime, not on disk.
+            // Navigation hint, not active project identity. Explicit host paths
+            // enable best-effort persistence; default construction is memory-only.
             void remember_editor_project_directory(const std::string& directory);
             std::string editor_project_browse_directory() const;
+            // Explicit browser action: lazily ensure the host's default Projects
+            // directory, or return ".". Does not create a project or preferences.
+            std::string prepare_default_project_browse_directory() const;
             
 
         private:

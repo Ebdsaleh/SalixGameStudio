@@ -14,6 +14,7 @@
 #include <Salix/core/EngineMode.h>
 #include <Salix/management/ProjectManager.h>
 #include <Salix/management/UserStoragePaths.h>
+#include <chrono>
 #include <Salix/events/EventManager.h>
 #include <Salix/events/sdl/SDLEvent.h>
 #include <Salix/gui/IThemeManager.h>
@@ -1827,9 +1828,13 @@ TEST_SUITE("CRI078b1a_StoragePaths") {
     TEST_CASE("Native Engine forwards injected storage policy to its owned ProjectManager") {
         Batch7778EngineRepoGuard cwd;
         Batch7778EngineVideoGuard video;
-        const auto paths = Salix::derive_user_storage_paths(
-            std::filesystem::path(L"D:\\Injected Documents"),
-            std::filesystem::path(L"C:\\Injected Local"));
+        const auto root=std::filesystem::temp_directory_path()/("Salix Engine Storage "+
+            std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        REQUIRE(std::filesystem::create_directory(root));
+        struct RemoveRoot {std::filesystem::path root;~RemoveRoot(){
+            std::error_code ec;std::filesystem::remove(root,ec);
+        }} remove_root{root};
+        const auto paths=Salix::derive_user_storage_paths(root/L"Injected Documents",root/L"Injected Local");
         Salix::Engine engine(paths);
         struct Shutdown { Salix::Engine& engine; ~Shutdown() { engine.shutdown(); } } shutdown{engine};
         Salix::ApplicationConfig config;
@@ -1847,5 +1852,6 @@ TEST_SUITE("CRI078b1a_StoragePaths") {
         CHECK(projects->user_storage_paths().cache_directory==paths.cache_directory);
         CHECK(projects->editor_project_browse_directory()==".");
         CHECK(projects->get_project_to_load().empty());
+        CHECK(std::filesystem::is_empty(root));
     }
 }

@@ -1707,7 +1707,12 @@ namespace Salix {
         }
         dialog->set_filters("Project descriptors{.salixproj,.json}");
         auto directory=editor_context->project_manager->editor_project_browse_directory();
-        if (directory==".") directory=export_project_root.string();
+        if (directory==".") {
+            std::error_code ec;
+            if (export_project_root.is_absolute() && std::filesystem::is_directory(export_project_root,ec) && !ec)
+                directory=export_project_root.string();
+            else directory=editor_context->project_manager->prepare_default_project_browse_directory();
+        }
         dialog->set_default_path(directory);
         dialog->set_default_file_name("");
         project_picker_lifetime=std::make_shared<int>(0);

@@ -8,6 +8,7 @@
 #include <Salix/core/Core.h>
 #include <Salix/management/ProjectManager.h>
 #include <Salix/management/UserStoragePaths.h>
+#include <Salix/management/ProjectNavigationPreferences.h>
 #include <Salix/management/Project.h>
 #include <Salix/management/FileManager.h>
 #include <Salix/management/ProjectConfig.h>
@@ -44,7 +45,8 @@ namespace Salix {
         std::string project_to_load;
         std::string runtime_export_filename;
         std::string loaded_project_directory;
-        std::string last_editor_project_directory;
+        std::filesystem::path last_editor_project_directory;
+        project_navigation::Preferences navigation_preferences;
         UserStoragePaths user_storage_paths;
     };
 
@@ -52,6 +54,7 @@ namespace Salix {
     ProjectManager::ProjectManager() : pimpl(std::make_unique<Pimpl>()) {}
     ProjectManager::ProjectManager(const UserStoragePaths& storage_paths) : ProjectManager() {
         pimpl->user_storage_paths = storage_paths;
+        pimpl->last_editor_project_directory = pimpl->navigation_preferences.load(storage_paths.preferences_directory);
     }
     ProjectManager::~ProjectManager() = default;
 
@@ -85,19 +88,23 @@ namespace Salix {
     }
 
     void ProjectManager::remember_editor_project_directory(const std::string& directory) {
-        std::error_code ec;
-        const std::filesystem::path path(directory);
-        if (path.is_absolute() && std::filesystem::is_directory(path,ec) && !ec)
-            pimpl->last_editor_project_directory=path.string();
+        try {
+            const std::filesystem::path path(directory);
+            if (project_navigation::picker_directory(path)==".") return;
+            pimpl->last_editor_project_directory=path;
+            // Failure must not undo validated project selection or the session hint.
+            pimpl->navigation_preferences.remember(path);
+        } catch (const std::exception& e) {
+            std::cerr << "[Project Navigation] Session hint unavailable: " << e.what() << '\n';
+        }
     }
 
     std::string ProjectManager::editor_project_browse_directory() const {
-        std::error_code ec;
-        const std::filesystem::path path(pimpl->last_editor_project_directory);
-        if (path.is_absolute() && std::filesystem::is_directory(path,ec) && !ec)
-            return path.string();
-        // The remembered project may have moved or been removed.
-        return ".";
+        return project_navigation::picker_directory(pimpl->last_editor_project_directory);
+    }
+
+    std::string ProjectManager::prepare_default_project_browse_directory() const {
+        return project_navigation::prepare_projects_directory(pimpl->user_storage_paths.projects_directory);
     }
 
     void ProjectManager::shutdown() {

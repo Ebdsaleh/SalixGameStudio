@@ -5,6 +5,7 @@
 #include <Salix/core/EngineMode.h>
 #include <Salix/gui/DialogBox.h>
 #include <Salix/management/ProjectManager.h>
+#include <Salix/management/UserStoragePaths.h>
 #include <Salix/management/ProjectDescriptor.h>
 #include <Salix/input/ImGuiInputManager.h>
 #include <Tests/SalixEngine/mocking/core/MockEngineInterface.h>
@@ -1394,4 +1395,73 @@ TEST_SUITE("CRI078b1_LaunchContinuation") {
         CHECK(projects.get_project_to_load()==descriptor);
         rejected.on_exit();
     }
+}
+
+TEST_SUITE("CRI078b1b_ProjectNavigation") {
+    TEST_CASE("Launcher buttons use default Projects and restored selection; cancel and invalid open do not persist") {
+        Batch7247ProjectRootGuard guard;
+        Batch7247ImGuiFrame frame;MockEngineInterface engine;
+        Cri077p2OpenProject storage,first;
+        const auto docs=storage.root/"Documents";
+        REQUIRE(std::filesystem::create_directory(docs));
+        const auto paths=Salix::derive_user_storage_paths(docs,{});
+        const auto preference=paths.preferences_directory/"ProjectNavigation.yaml";
+        const auto descriptor=first.descriptor("First.salixproj");
+        {
+            Salix::ProjectManager projects(paths);Batch7247LaunchGui gui;
+            Salix::LaunchState state;state.on_enter(batch7247_launch_context(engine,&gui,&projects));
+            REQUIRE(frame.activate_button("Welcome to Salix Game Studio!","New Project",[&]{state.update(0);}));
+            REQUIRE(gui.get_dialog("ChooseNewProjectLocation"));
+            CHECK(gui.get_dialog("ChooseNewProjectLocation")->get_config().path==paths.projects_directory.string());
+            REQUIRE(frame.activate_button("Welcome to Salix Game Studio!","Open Project",[&]{state.update(0);}));
+            CHECK(gui.get_dialog("ChooseExistingProject")->get_config().path==paths.projects_directory.string());
+            Salix::FileDialogResult canceled{};gui.queue_result("ChooseExistingProject",canceled);
+            frame.run([&]{state.update(0);});CHECK_FALSE(std::filesystem::exists(preference));
+            Salix::FileDialogResult invalid{};invalid.is_ok=true;
+            invalid.file_path_name=(first.root/"Missing.salixproj").string();
+            gui.queue_result("ChooseExistingProject",invalid);
+            frame.run([&]{state.update(0);});CHECK_FALSE(std::filesystem::exists(preference));
+            Salix::FileDialogResult selected{};selected.is_ok=true;selected.file_path_name=descriptor;
+            gui.queue_result("ChooseExistingProject",selected);
+            frame.run([&]{state.update(0);});
+            REQUIRE(std::filesystem::is_regular_file(preference));CHECK(engine.switch_state_calls==1);
+            state.on_exit();
+        }
+        Salix::ProjectManager restored(paths);Batch7247LaunchGui next_gui;
+        Salix::LaunchState next;next.on_enter(batch7247_launch_context(engine,&next_gui,&restored));
+        REQUIRE(frame.activate_button("Welcome to Salix Game Studio!","Open Project",[&]{next.update(0);}));
+        CHECK(next_gui.get_dialog("ChooseExistingProject")->get_config().path==first.root.string());
+        REQUIRE(frame.activate_button("Welcome to Salix Game Studio!","New Project",[&]{next.update(0);}));
+        CHECK(next_gui.get_dialog("ChooseNewProjectLocation")->get_config().path==paths.projects_directory.string());
+        CHECK(restored.get_project_to_load().empty());next.on_exit();
+    }
+
+    TEST_CASE("New Project preserves collection root, then persists a valid dedicated folder") {
+        Batch7247ProjectRootGuard guard;
+        Batch7247ImGuiFrame frame;MockEngineInterface engine;Batch7247LaunchGui gui;
+        Cri077p2OpenProject storage;
+        const auto docs=storage.root/"Documents";
+        REQUIRE(std::filesystem::create_directory(docs));
+        const auto paths=Salix::derive_user_storage_paths(docs,{});
+        const auto preference=paths.preferences_directory/"ProjectNavigation.yaml";
+        Salix::ProjectManager projects(paths);
+        Salix::LaunchState state;state.on_enter(batch7247_launch_context(engine,&gui,&projects));
+        REQUIRE(frame.activate_button("Welcome to Salix Game Studio!","New Project",[&]{state.update(0);}));
+        Salix::FileDialogResult selected{};selected.is_ok=true;
+        selected.file_path_name=(paths.projects_directory/"Never.salixproj").string();
+        gui.queue_result("ChooseNewProjectLocation",selected);frame.run([&]{state.update(0);});
+        CHECK(engine.switch_state_calls==0);CHECK(std::filesystem::is_empty(paths.projects_directory));
+        CHECK_FALSE(std::filesystem::exists(preference));
+        const auto child=paths.projects_directory/"New Game";
+        REQUIRE(std::filesystem::create_directory(child));
+        selected.file_path_name=(child/"New Game.salixproj").string();
+        gui.queue_result("ChooseNewProjectLocation",selected);frame.run([&]{state.update(0);});
+        CHECK(engine.switch_state_calls==1);
+        REQUIRE(std::filesystem::is_regular_file(child/"New Game.salixproj"));
+        REQUIRE(std::filesystem::is_regular_file(preference));
+        Salix::ProjectManager fresh(paths);
+        CHECK(fresh.editor_project_browse_directory()==child.string());
+        state.on_exit();
+    }
+
 }
