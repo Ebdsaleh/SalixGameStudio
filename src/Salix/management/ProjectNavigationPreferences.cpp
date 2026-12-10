@@ -14,6 +14,8 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <Windows.h>
+#include <shellapi.h>
+#include <objbase.h>
 
 namespace Salix::project_navigation {
     namespace {
@@ -120,19 +122,19 @@ namespace Salix::project_navigation {
             return values;
         }
 
-        std::string emit(const fs::path& directory) {
+        std::string emit(const fs::path& directory,bool enabled=true) {
             YAML::Emitter out;
             out << YAML::BeginMap
                 << YAML::Key << "format_version" << YAML::Value << 1
                 << YAML::Key << "project_navigation" << YAML::Value << YAML::BeginMap
-                << YAML::Key << "remember_last_directory" << YAML::Value << true
+                << YAML::Key << "remember_last_directory" << YAML::Value << enabled
                 << YAML::Key << "last_project_directory" << YAML::Value << YAML::DoubleQuoted << directory.u8string()
                 << YAML::EndMap << YAML::EndMap;
             require(out.good(),"Could not encode navigation preferences");
             auto bytes=std::string(out.c_str())+'\n';
             require(bytes.size()<=max_bytes,"Navigation preferences exceed size limit");
             const auto checked=parse(bytes);
-            require(checked.enabled && checked.directory==directory,"Navigation preference roundtrip mismatch");
+            require(checked.enabled==enabled && checked.directory==directory,"Navigation preference roundtrip mismatch");
             return bytes;
         }
 
@@ -190,6 +192,7 @@ namespace Salix::project_navigation {
             return enabled?persisted_directory:fs::path{};
         } catch (const std::exception& e) {
             blocked=true;
+            error=e.what();
             std::cerr << "[Project Navigation] Persistence unavailable; existing file retained: " << e.what() << '\n';
             return {};
         }
@@ -208,8 +211,65 @@ namespace Salix::project_navigation {
             // Do not keep retrying a conflict, corrupt file or unavailable
             // destination. Session navigation remains usable; restart to reload.
             blocked=true;
+            error=e.what();
             std::cerr << "[Project Navigation] Persistence stopped for this session: " << e.what() << '\n';
         }
+    }
+
+    bool Preferences::set_enabled(bool value,const fs::path& session_directory) {
+        if (!is_available()) return false;
+        try {
+            require(snapshot(file)==baseline,"Navigation preferences changed externally; restart before retrying");
+            if (value==enabled) return true;
+            // Turning off persistence removes the saved directory, not the
+            // current session hint. Turning on saves only a currently valid hint.
+            const auto directory=value && picker_directory(session_directory)!="."
+                ?session_directory:fs::path{};
+            auto bytes=emit(directory,value);
+            publish(file,baseline,bytes);
+            baseline=std::move(bytes);
+            persisted_directory=directory;
+            enabled=value;
+            return true;
+        } catch (const std::exception& e) {
+            blocked=true;
+            error=e.what();
+            std::cerr << "[Project Navigation] Preference change not verified: " << error << '\n';
+            return false;
+        }
+    }
+
+    bool prepare_preferences_directory(const fs::path& directory,std::string& error) {
+        error.clear();
+        try {
+            ensure_app_child(directory,L"Preferences");
+            return true;
+        } catch (const std::exception& e) {
+            error=e.what();
+            return false;
+        }
+    }
+
+    bool open_preferences_directory(const fs::path& directory,std::string& error) {
+        if (!prepare_preferences_directory(directory,error)) return false;
+        const HRESULT hr=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+        struct Apartment {
+            HRESULT hr;
+            ~Apartment(){if (SUCCEEDED(hr)) CoUninitialize();}
+        } apartment{hr};
+        if (FAILED(hr) && hr!=RPC_E_CHANGED_MODE) {
+            error="Windows COM initialization failed while opening Preferences";
+            return false;
+        }
+        // Fixed verb, resolved directory as a separate parameter; no command
+        // string, user-supplied executable, or working-directory change.
+        const auto result=ShellExecuteW(nullptr,L"open",directory.c_str(),nullptr,nullptr,SW_SHOWNORMAL);
+        const auto code=reinterpret_cast<INT_PTR>(result);
+        if (code<=32) {
+            error="Windows could not open Preferences folder (shell code "+std::to_string(code)+")";
+            return false;
+        }
+        return true; // shell accepted request, not proof of an Explorer window
     }
 
     std::string picker_directory(const fs::path& directory) {

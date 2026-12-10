@@ -19,6 +19,7 @@
 #include <imgui_internal.h>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <atomic>
 #include <memory>
 #include <string>
@@ -1464,4 +1465,52 @@ TEST_SUITE("CRI078b1b_ProjectNavigation") {
         state.on_exit();
     }
 
+}
+
+TEST_SUITE("CRI078b1c_Preferences") {
+    TEST_CASE("Launcher Preferences opens read-only and actual checkbox saves deliberate changes") {
+        Batch7247ImGuiFrame frame;MockEngineInterface engine;Batch7247LaunchGui gui;
+        Cri077p2OpenProject storage;
+        const auto docs=storage.root/"Documents";REQUIRE(std::filesystem::create_directory(docs));
+        const auto paths=Salix::derive_user_storage_paths(docs,{});
+        Salix::ProjectManager projects(paths);
+        Salix::LaunchState state;state.on_enter(batch7247_launch_context(engine,&gui,&projects));
+        REQUIRE(frame.activate_button("Welcome to Salix Game Studio!","Preferences",[&]{state.update(0);}));
+        REQUIRE(ImGui::FindWindowByName("Preferences"));
+        CHECK_FALSE(std::filesystem::exists(paths.preferences_directory));
+        CHECK_FALSE(std::filesystem::exists(paths.projects_directory));
+        CHECK(engine.switch_state_calls==0);
+        REQUIRE(frame.activate_button("Preferences","Remember last project directory across restarts",[&]{state.update(0);}));
+        CHECK_FALSE(projects.project_navigation_persistence_enabled());
+        REQUIRE(std::filesystem::is_regular_file(paths.preferences_directory/"ProjectNavigation.yaml"));
+        REQUIRE(frame.activate_button("Preferences","Remember last project directory across restarts",[&]{state.update(0);}));
+        CHECK(projects.project_navigation_persistence_enabled());
+        CHECK_FALSE(std::filesystem::exists(paths.projects_directory));
+        REQUIRE(frame.activate_button("Preferences","Close",[&]{state.update(0);}));
+        frame.run([&]{state.update(0);});
+        CHECK_FALSE(ImGui::FindWindowByName("Preferences")->Active);
+        state.on_exit();
+    }
+    TEST_CASE("Launcher stale persisted directory uses Projects on actual button and cancel retains YAML") {
+        Batch7247ProjectRootGuard guard;
+        Batch7247ImGuiFrame frame;MockEngineInterface engine;Batch7247LaunchGui gui;
+        Cri077p2OpenProject storage;
+        const auto docs=storage.root/"Documents";REQUIRE(std::filesystem::create_directory(docs));
+        const auto paths=Salix::derive_user_storage_paths(docs,{});
+        const auto missing=storage.root/"Old Game";REQUIRE(std::filesystem::create_directory(missing));
+        {Salix::ProjectManager initial(paths);initial.remember_editor_project_directory(missing.string());}
+        const auto file=paths.preferences_directory/"ProjectNavigation.yaml";
+        auto bytes=[&]{std::ifstream in(file,std::ios::binary);REQUIRE(in.is_open());
+            return std::string(std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>());};
+        const auto before=bytes();REQUIRE(std::filesystem::remove(missing));
+        Salix::ProjectManager projects(paths);
+        Salix::LaunchState state;state.on_enter(batch7247_launch_context(engine,&gui,&projects));
+        REQUIRE(frame.activate_button("Welcome to Salix Game Studio!","Open Project",[&]{state.update(0);}));
+        REQUIRE(gui.get_dialog("ChooseExistingProject"));
+        CHECK(gui.get_dialog("ChooseExistingProject")->get_default_path()==paths.projects_directory.string());
+        Salix::FileDialogResult canceled{};gui.queue_result("ChooseExistingProject",canceled);
+        frame.run([&]{state.update(0);});CHECK(bytes()==before);
+        CHECK(engine.switch_state_calls==0);CHECK(projects.get_project_to_load().empty());
+        state.on_exit();
+    }
 }

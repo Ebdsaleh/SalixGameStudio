@@ -192,3 +192,85 @@ TEST_SUITE("CRI078b1b_ProjectNavigation") {
         CHECK_FALSE(fs::exists(paths.cache_directory));
     }
 }
+
+TEST_SUITE("CRI078b1c_Preferences") {
+    TEST_CASE("Explicit disable clears persisted hint, keeps session, reenable restores current hint") {
+        NavigationFixture f;
+        Salix::ProjectManager manager(f.paths);
+        manager.remember_editor_project_directory(f.first.string());
+        REQUIRE(manager.project_navigation_persistence_available());
+        CHECK(manager.project_navigation_persistence_enabled());
+        REQUIRE(manager.set_project_navigation_persistence(false));
+        CHECK_FALSE(manager.project_navigation_persistence_enabled());
+        CHECK(manager.editor_project_browse_directory()==f.first.string());
+        const auto disabled=f.bytes();
+        CHECK(disabled.find("remember_last_directory: false")!=std::string::npos);
+        CHECK(disabled.find("Project A")==std::string::npos);
+        manager.remember_editor_project_directory(f.second.string());
+        CHECK(f.bytes()==disabled);
+        {Salix::ProjectManager fresh(f.paths);
+         CHECK_FALSE(fresh.project_navigation_persistence_enabled());
+         CHECK(fresh.editor_project_browse_directory()==".");}
+        REQUIRE(manager.set_project_navigation_persistence(true));
+        Salix::ProjectManager fresh(f.paths);
+        CHECK(fresh.project_navigation_persistence_enabled());
+        CHECK(fresh.editor_project_browse_directory()==f.second.string());
+    }
+    TEST_CASE("Explicit opt out before any selection writes policy without creating Projects or cache") {
+        NavigationFixture f;
+        Salix::ProjectManager manager(f.paths);
+        REQUIRE(manager.set_project_navigation_persistence(false));
+        CHECK(fs::is_regular_file(f.file()));
+        CHECK_FALSE(fs::exists(f.paths.projects_directory));
+        CHECK_FALSE(fs::exists(f.paths.cache_directory));
+        REQUIRE(manager.set_project_navigation_persistence(true));
+        Salix::ProjectManager fresh(f.paths);
+        CHECK(fresh.project_navigation_persistence_enabled());
+        CHECK(fresh.editor_project_browse_directory()==".");
+    }
+    TEST_CASE("External edit blocks toggle and preserves exact bytes and session policy") {
+        NavigationFixture f;f.write(yaml(f.first));
+        Salix::ProjectManager manager(f.paths);
+        f.write("# external\n"+yaml(f.second));
+        const auto before=f.bytes();
+        CHECK_FALSE(manager.set_project_navigation_persistence(false));
+        CHECK(manager.project_navigation_persistence_enabled());
+        CHECK_FALSE(manager.project_navigation_persistence_available());
+        CHECK_FALSE(manager.project_navigation_diagnostic().empty());
+        CHECK(f.bytes()==before);
+        CHECK(manager.editor_project_browse_directory()==f.first.string());
+    }
+    TEST_CASE("Malformed file cannot be overwritten by preference control") {
+        NavigationFixture f;f.write("unknown: [");
+        Salix::ProjectManager manager(f.paths);
+        CHECK_FALSE(manager.project_navigation_persistence_available());
+        CHECK_FALSE(manager.project_navigation_diagnostic().empty());
+        CHECK_FALSE(manager.set_project_navigation_persistence(false));
+        CHECK(f.bytes()=="unknown: [");
+    }
+    TEST_CASE("Folder preparation creates only Preferences and retains existing YAML") {
+        NavigationFixture f;const auto cwd=fs::current_path();
+        Salix::ProjectManager manager(f.paths);
+        std::string error;
+        REQUIRE(manager.prepare_preferences_folder(error));CHECK(error.empty());
+        CHECK(fs::is_empty(f.paths.preferences_directory));
+        CHECK_FALSE(fs::exists(f.paths.projects_directory));
+        CHECK_FALSE(fs::exists(f.paths.cache_directory));
+        f.write("# preserve\n"+yaml(f.first));
+        const auto before=f.bytes();
+        REQUIRE(manager.prepare_preferences_folder(error));
+        CHECK(f.bytes()==before);CHECK(fs::current_path()==cwd);
+    }
+    TEST_CASE("Unavailable host or obstructed folder fails before shell invocation") {
+        NavigationFixture f;std::string error;
+        Salix::ProjectManager disabled;
+        CHECK_FALSE(disabled.project_navigation_persistence_available());
+        CHECK_FALSE(disabled.set_project_navigation_persistence(false));
+        CHECK_FALSE(disabled.open_preferences_folder(error));CHECK_FALSE(error.empty());
+        REQUIRE(fs::create_directory(f.paths.preferences_directory.parent_path()));
+        {std::ofstream out(f.paths.preferences_directory);out<<"preserve";out.close();REQUIRE(out.good());}
+        Salix::ProjectManager blocked(f.paths);
+        CHECK_FALSE(blocked.open_preferences_folder(error));CHECK_FALSE(error.empty());
+        CHECK(fs::is_regular_file(f.paths.preferences_directory));
+    }
+}

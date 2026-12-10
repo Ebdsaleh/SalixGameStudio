@@ -2919,3 +2919,23 @@ TEST_SUITE("CRI078b1_OpenProject") {
         {ProjectManager fresh(storage_paths);CHECK(fs::equivalent(fresh.editor_project_browse_directory(),root_a));}
     }
 }
+
+TEST_SUITE("CRI078b1c_Preferences") {
+    using namespace EditorCri;
+    TEST_CASE("Editor Edit Preferences opens shared storage window without changing project or Realm") {
+        StateMenuActionFixture f;
+        auto& state=f.startup.f.state;
+        auto* context=state.get_context_for_testing();REQUIRE(context);
+        auto frame=[&]{f.gui.frame([&]{state.update(.016f);});};
+        frame();frame();
+        const auto descriptor=read_text("fixture.salixproj");
+        const auto realm=read_text("Assets/Realms/start.yaml");
+        f.open("Edit");f.activate("Preferences");frame();
+        REQUIRE(ImGui::FindWindowByName("Preferences"));
+        CHECK(ImGui::FindWindowByName("Preferences")->Active);
+        CHECK(state.get_context_for_testing()==context);
+        CHECK(f.startup.f.engine.is_running());
+        CHECK(read_text("fixture.salixproj")==descriptor);
+        CHECK(read_text("Assets/Realms/start.yaml")==realm);
+    }
+}

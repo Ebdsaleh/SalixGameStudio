@@ -8,6 +8,7 @@
 #include <Salix/rendering/opengl/OpenGLRenderer.h>
 #include <Salix/management/ProjectManager.h>
 #include <Salix/management/UserStoragePaths.h>
+#include <Salix/gui/StoragePreferencesWindow.h>
 #include <Salix/management/ProjectDescriptor.h>
 #include <filesystem>
 #include <array>
@@ -41,6 +42,8 @@ namespace Salix {
         std::array<char,256> runtime_export_filename{};
         std::string runtime_export_error;
         std::string initial_editor_project;
+        bool show_preferences=false;
+        std::string preferences_status;
         // Dialog registry outlives states. Each entry has its own lifetime.
         std::shared_ptr<int> callback_lifetime;
 
@@ -82,6 +85,8 @@ namespace Salix {
         pimpl->launch_target.fill('\0');
         pimpl->runtime_export_filename.fill('\0');
         pimpl->runtime_export_error.clear();
+        pimpl->show_preferences=false;
+        pimpl->preferences_status.clear();
         pimpl->context.engine->set_mode(EngineMode::Launch);
         // Reset flags on entry to ensure a clean state
         pimpl->reset_transition_flags();
@@ -181,7 +186,7 @@ namespace Salix {
         const ImGuiViewport* viewport = ImGui::GetMainViewport();
         // Define a fixed size for your launcher window
         ImVec2 window_size((std::min)(620.0f,viewport->WorkSize.x),
-            (std::min)(420.0f,viewport->WorkSize.y)); 
+            (std::min)(460.0f,viewport->WorkSize.y)); 
         // Calculate the position to center it
         ImVec2 window_pos = viewport->GetCenter();
         window_pos.x -= window_size.x * 0.5f;
@@ -233,6 +238,9 @@ namespace Salix {
             if (launch_target[0]) select_run_target(launch_target.data());
             else context.gui->show_dialog_by_key(run_project_key);
         }
+        if (ImGui::Button("Preferences", ImVec2(-1, 0))) {
+            show_preferences=true;
+        }
         if (ImGui::Button("Options", ImVec2(-1, 0))) {
             should_switch_to_options = true;
         }
@@ -242,6 +250,7 @@ namespace Salix {
         if (!runtime_export_error.empty()) ImGui::TextWrapped("%s",runtime_export_error.c_str());
 
         ImGui::End();
+        draw_storage_preferences_window(context.project_manager,show_preferences,preferences_status);
     }
     
 

@@ -83,6 +83,13 @@ namespace Salix {
             // Explicit browser action: lazily ensure the host's default Projects
             // directory, or return ".". Does not create a project or preferences.
             std::string prepare_default_project_browse_directory() const;
+            bool project_navigation_persistence_enabled() const;
+            bool project_navigation_persistence_available() const;
+            std::string project_navigation_diagnostic() const;
+            bool set_project_navigation_persistence(bool enabled);
+            // Explicit user actions; no preferences file created by folder opening.
+            bool prepare_preferences_folder(std::string& error) const;
+            bool open_preferences_folder(std::string& error) const;
             
 
         private:

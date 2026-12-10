@@ -29,6 +29,7 @@
 #include <Salix/events/EventManager.h>
 #include <Salix/management/FileManager.h>
 #include <Salix/management/ProjectManager.h>
+#include <Salix/gui/StoragePreferencesWindow.h>
 #include <Salix/management/ProjectDescriptor.h>
 #include <Salix/management/Project.h>
 #include <Salix/management/RealmManager.h>
@@ -133,6 +134,8 @@ namespace Salix {
         std::vector<std::string> realm_open_files;
         std::optional<std::uint64_t> save_close_target;
         bool show_realm_status=false;
+        bool show_preferences=false;
+        std::string preferences_status;
         bool realm_ui_ready() const;
         void begin_realm_form(RealmForm form,bool close_after=false);
         bool submit_realm_form(const std::string& value);
@@ -1417,6 +1420,8 @@ namespace Salix {
         project_save_active=false;
         project_save_destinations.clear();
         show_realm_status=false;
+        show_preferences=false;
+        preferences_status.clear();
     }
 
     bool EditorState::Pimpl::realm_ui_ready() const {
@@ -2039,7 +2044,7 @@ namespace Salix {
             }
             if (ImGui::BeginMenu("Edit"))
             {
-            if (ImGui::MenuItem("Preferences")) { /* TODO: Open preferences window */ }
+            if (ImGui::MenuItem("Preferences")) show_preferences=true;
             if (ImGui::MenuItem("Theme")) {
                 show_panel("Theme Editor Panel");
                 }
@@ -2139,6 +2144,7 @@ namespace Salix {
         if (panel_manager) {
             panel_manager->update_all_panels();
          }
+        draw_storage_preferences_window(editor_context?editor_context->project_manager:nullptr,show_preferences,preferences_status);
         draw_realm_status();
         draw_realm_form();
         draw_exit_confirmation();

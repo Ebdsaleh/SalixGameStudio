@@ -107,6 +107,27 @@ namespace Salix {
         return project_navigation::prepare_projects_directory(pimpl->user_storage_paths.projects_directory);
     }
 
+    bool ProjectManager::project_navigation_persistence_enabled() const {
+        return pimpl->navigation_preferences.is_enabled();
+    }
+    bool ProjectManager::project_navigation_persistence_available() const {
+        return pimpl->navigation_preferences.is_available();
+    }
+    std::string ProjectManager::project_navigation_diagnostic() const {
+        if (pimpl->user_storage_paths.preferences_directory.empty())
+            return "Preferences storage is unavailable or disabled for this host.";
+        return pimpl->navigation_preferences.diagnostic();
+    }
+    bool ProjectManager::set_project_navigation_persistence(bool enabled) {
+        return pimpl->navigation_preferences.set_enabled(enabled,pimpl->last_editor_project_directory);
+    }
+    bool ProjectManager::prepare_preferences_folder(std::string& error) const {
+        return project_navigation::prepare_preferences_directory(pimpl->user_storage_paths.preferences_directory,error);
+    }
+    bool ProjectManager::open_preferences_folder(std::string& error) const {
+        return project_navigation::open_preferences_directory(pimpl->user_storage_paths.preferences_directory,error);
+    }
+
     void ProjectManager::shutdown() {
         if (pimpl->active_project) {
             pimpl->active_project->shutdown();

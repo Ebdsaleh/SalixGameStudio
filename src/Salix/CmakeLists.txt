@@ -23,6 +23,7 @@ add_library(SalixEngine SHARED
     events/sdl/SDLEventPoller.cpp
     events/ApplicationEventListener.cpp
     gui/DialogBox.cpp
+    gui/StoragePreferencesWindow.cpp
     gui/imgui/ImGuiTheme.cpp
     gui/imgui/ImGuiThemeData.cpp
     gui/imgui/ImGuiThemeManager.cpp
