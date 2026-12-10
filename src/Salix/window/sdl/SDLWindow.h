@@ -28,6 +28,7 @@ namespace Salix {
         void query_dimensions(int& out_width, int& out_height) const override;
         void set_size(int width, int height) override;
         float get_dpi_scale() const override;
+        void apply_contextual_title(const std::string& context);
 
     private:
         // The actual, underlying SDL_Window object.

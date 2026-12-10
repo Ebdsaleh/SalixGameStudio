@@ -91,6 +91,19 @@ namespace Salix {
 
     }
 
+    void IWindow::set_contextual_title(const std::string& context) {
+        if (auto* sdl=dynamic_cast<SDLWindow*>(this))
+            sdl->apply_contextual_title(context);
+    }
+
+    void SDLWindow::apply_contextual_title(const std::string& context) {
+        if (!window) return;
+        const auto title=context.empty()?window_config.title:
+            (window_config.title.empty()?context:context+" - "+window_config.title);
+        // Avoid sending a native title update on every Editor frame.
+        if (title!=SDL_GetWindowTitle(window)) SDL_SetWindowTitle(window,title.c_str());
+    }
+
     float SDLWindow::get_dpi_scale() const {
         float dpi_scale = 1.0f;
         if (!window) {

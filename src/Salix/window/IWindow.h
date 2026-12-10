@@ -34,6 +34,9 @@ namespace Salix {
         virtual int get_height() const = 0;
         virtual void set_size(int width, int height) = 0;
         virtual float get_dpi_scale() const = 0;
+        // Desktop title context; empty restores the original configured title.
+        // Nonvirtual: unsupported window implementations are a safe no-op.
+        void set_contextual_title(const std::string& context);
     };
 
 } // namespace Salix

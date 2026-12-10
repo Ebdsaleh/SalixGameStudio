@@ -2778,6 +2778,10 @@ TEST_SUITE("CRI078b1_OpenProject") {
         config.window_config.title="CRI078 Open Project";
         config.window_config.width=960;config.window_config.height=640;
         REQUIRE(engine.initialize(config));
+        auto* window=engine.get_renderer()->get_window();REQUIRE(window);
+        auto* native_window=static_cast<SDL_Window*>(window->get_native_handle());REQUIRE(native_window);
+        auto title=[&]{return std::string(SDL_GetWindowTitle(native_window));};
+        CHECK(title()==config.window_config.title);
         struct Cleanup {
             Salix::Engine& engine;
             ~Cleanup(){
@@ -2821,6 +2825,7 @@ TEST_SUITE("CRI078b1_OpenProject") {
         };
         auto frame=[&]{update();engine.present_frame_for_testing();};
         auto* editor=enter(a);frame();frame();
+        CHECK(title()=="ProjectA - Main.yaml - CRI078 Open Project");
         auto* ctx=editor->get_context_for_testing();REQUIRE(ctx);
         auto token=ctx->realm_edit_token();
         REQUIRE_FALSE(editor->realm_workspace_for_testing()->active_document()->requires_close_confirmation());
@@ -2836,9 +2841,11 @@ TEST_SUITE("CRI078b1_OpenProject") {
         CHECK(ctx->editor_realm_manager->get_archetype(id(11))->name=="Saved Camera A");
         CHECK(read_text(source_a.string())==original_a);
         CHECK(read_text(navigation.string())==navigation_a);
+        CHECK(title()=="ProjectA - Main.yaml* - CRI078 Open Project");
         // Unnamed document blocks Save All and Open, preserving successful saves.
         editor->request_realm_new_for_testing("Unnamed");frame();frame();
         REQUIRE(editor->realm_workspace_for_testing()->size()==2);
+        CHECK(title()=="ProjectA - Unnamed (unsaved)* - CRI078 Open Project");
         editor->select_open_project_for_testing(b.string());frame();
         REQUIRE(editor->exit_confirmation_for_testing());
         editor->resolve_exit_for_testing(true,false);frame();
@@ -2850,6 +2857,7 @@ TEST_SUITE("CRI078b1_OpenProject") {
         CHECK(read_text(source_a.string()).find("Saved Camera A")!=std::string::npos);
         editor->request_realm_save_for_testing((root_a/"Assets/Realms/Second.yaml").string());frame();frame();
         REQUIRE_FALSE(editor->realm_workspace_for_testing()->active_document()->is_dirty());
+        CHECK(title()=="ProjectA - Second.yaml - CRI078 Open Project");
         editor->select_open_project_for_testing(b.string());update();
         REQUIRE(engine.return_to_launcher_pending_for_testing());
         REQUIRE(fs::remove(b));
@@ -2859,6 +2867,7 @@ TEST_SUITE("CRI078b1_OpenProject") {
         frame();CHECK(engine.is_running());
         CHECK_FALSE(editor->close_project_requested_for_testing());
         CHECK(editor->exit_status_for_testing().find("interrupted")!=std::string::npos);
+        CHECK(title()=="ProjectA - Second.yaml - CRI078 Open Project");
         CHECK(read_text(navigation.string())==navigation_a);
         {std::ofstream out(b,std::ios::binary);out<<descriptor_b;REQUIRE(out.good());}
         // Switch after explicit discard, preserving the just-saved source.
@@ -2866,6 +2875,7 @@ TEST_SUITE("CRI078b1_OpenProject") {
         const auto* workspace=editor->realm_workspace_for_testing();
         const auto first_id=workspace->documents().front()->id();
         editor->request_realm_activate_for_testing(first_id);frame();frame();
+        CHECK(title()=="ProjectA - Main.yaml - CRI078 Open Project");
         REQUIRE(ctx->editor_realm_manager->get_archetype(id(11)));
         ctx->editor_realm_manager->get_archetype(id(11))->name="Discarded Camera A";
         auto final_token=ctx->realm_edit_token();
@@ -2877,6 +2887,7 @@ TEST_SUITE("CRI078b1_OpenProject") {
         engine.present_frame_for_testing();
         REQUIRE(engine.get_mode()==EngineMode::Launch);
         CHECK(final_token.expired());CHECK(gl->get_active_camera()==dummy);
+        CHECK(title()==config.window_config.title);
         CHECK(projects->get_project_to_load().empty());CHECK(Salix::g_project_root_path.empty());
         CHECK(fs::is_regular_file(session_a));CHECK_FALSE(fs::exists(session_b));
         frame(); // One-shot automatic Launcher selection, no second click.
@@ -2885,6 +2896,7 @@ TEST_SUITE("CRI078b1_OpenProject") {
         frame();frame();
         auto* ctx_b=editor_b->get_context_for_testing();REQUIRE(ctx_b);
         REQUIRE(editor_b->realm_workspace_for_testing());
+        CHECK(title()=="ProjectB - Main.yaml - CRI078 Open Project");
         CHECK(ctx_b->editor_realm_manager->get_archetype(id(11))->name!="Saved Camera A");
         CHECK(fs::equivalent(Salix::g_project_root_path,root_b));
         CHECK(fs::equivalent(projects->editor_project_browse_directory(),root_b));
@@ -2908,6 +2920,7 @@ TEST_SUITE("CRI078b1_OpenProject") {
         frame();frame();
         const auto* restored=reopened->realm_workspace_for_testing();REQUIRE(restored);
         CHECK(restored->size()==2);
+        CHECK(title()=="ProjectA - Main.yaml - CRI078 Open Project");
         auto* restored_ctx=reopened->get_context_for_testing();REQUIRE(restored_ctx);
         REQUIRE(restored_ctx->editor_realm_manager->get_archetype(id(11)));
         CHECK(restored_ctx->editor_realm_manager->get_archetype(id(11))->name=="Saved Camera A");

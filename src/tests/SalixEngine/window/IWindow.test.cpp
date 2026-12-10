@@ -374,3 +374,28 @@ TEST_SUITE("Salix::window::IWindowBatch7678") {
     }
 }
 
+TEST_SUITE("CRI078b1d_WindowTitle") {
+    TEST_CASE("Native window title uses configured identity and restores it without changing dimensions") {
+        Batch7678NativeWindow run;
+        REQUIRE(run.initialized);auto* window=run.window();REQUIRE(window);
+        auto* native=static_cast<SDL_Window*>(window->get_native_handle());REQUIRE(native);
+        CHECK(std::string(SDL_GetWindowTitle(native))=="Batch7678 IWindow");
+        window->set_contextual_title("TestProject - Test A.yaml");
+        CHECK(std::string(SDL_GetWindowTitle(native))=="TestProject - Test A.yaml - Batch7678 IWindow");
+        window->set_contextual_title("TestProject - Main.yaml*");
+        CHECK(std::string(SDL_GetWindowTitle(native))=="TestProject - Main.yaml* - Batch7678 IWindow");
+        window->set_contextual_title({});
+        CHECK(std::string(SDL_GetWindowTitle(native))=="Batch7678 IWindow");
+        CHECK(window->get_width()==96);CHECK(window->get_height()==64);
+    }
+    TEST_CASE("Unsupported and failed native window wrappers safely ignore title changes") {
+        MockIWindow mock;
+        int opaque=42;mock.native_handle=&opaque;
+        CHECK_NOTHROW(mock.set_contextual_title("Not an SDL handle"));
+        CHECK(mock.get_native_handle()==&opaque);CHECK(opaque==42);
+        Batch7578FailedOpenGLWindow failed(Salix::WindowConfig{"Title failure",96,64});
+        REQUIRE_FALSE(failed.initialized);REQUIRE(failed.window());
+        CHECK_NOTHROW(failed.window()->set_contextual_title("No window"));
+        CHECK(failed.window()->get_native_handle()==nullptr);
+    }
+}

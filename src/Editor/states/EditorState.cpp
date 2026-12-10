@@ -145,6 +145,9 @@ namespace Salix {
         void draw_realm_form();
         void draw_realm_status();
         void draw_realm_selector();
+        // Derived presentation state, never used as save/exit authorization.
+        bool active_title_dirty=false;
+        void refresh_window_title();
         void reset_realm_ui();
         std::unique_ptr<PanelManager> panel_manager;
         std::unique_ptr<Project> mock_project;
@@ -534,6 +537,7 @@ namespace Salix {
              pimpl->exit_request=engine->defer_shutdown_requests();
          else
              pimpl->exit_request=std::make_shared<bool>(false);
+         pimpl->refresh_window_title();
     }
 
 
@@ -545,6 +549,10 @@ namespace Salix {
         // preference. A rejected or interrupted request must not write it.
         if (pimpl->launcher_return_queued) pimpl->persist_realm_session();
         pimpl->session_exited=true;
+        if (auto* ctx=pimpl->editor_context.get()) {
+            if (ctx->init_context && ctx->init_context->window)
+                ctx->init_context->window->set_contextual_title({});
+        }
         pimpl->project_picker_lifetime.reset();
         pimpl->pending_project_open.reset();
         pimpl->open_project_target.clear();
@@ -793,6 +801,7 @@ namespace Salix {
         pimpl->process_realm_open();
         pimpl->process_project_open();
         pimpl->process_exit_request();
+        pimpl->refresh_window_title();
 
         // e. Update the scene's scripts (if in game mode).
         if (pimpl->editor_context->preview_realm) {
@@ -1658,6 +1667,32 @@ namespace Salix {
         ImGui::PopStyleVar();
     }
 
+    void EditorState::Pimpl::refresh_window_title() {
+        active_title_dirty=false;
+        if (!editor_context || !editor_context->init_context ||
+            !editor_context->init_context->window || !export_session_ready) return;
+        auto* window=editor_context->init_context->window;
+        try {
+            auto project=editor_context->project_config.project_data.project_name;
+            if (project.empty()) project=project_descriptor_file.stem().u8string();
+            if (project.empty()) project="(Unnamed project)";
+            std::string realm="(Realm unavailable)";
+            if (const auto* doc=realm_workspace?realm_workspace->active_document():nullptr) {
+                active_title_dirty=doc->is_dirty();
+                if (doc->has_saved_source()) realm=doc->source_path().filename().u8string();
+                else realm=(doc->name().empty()?std::string("Untitled"):doc->name())+" (unsaved)";
+                if (active_title_dirty) realm+="*";
+            }
+            // Keep authored control characters out of the native caption.
+            auto title=project+" - "+realm;
+            for (auto& c:title) if (static_cast<unsigned char>(c)<32 || c==127) c=' ';
+            window->set_contextual_title(title);
+        } catch (const std::exception&) {
+            // Presentation failure must not undo committed editor work.
+            window->set_contextual_title({});
+        }
+    }
+
     void EditorState::Pimpl::draw_realm_selector() {
         if (!realm_workspace) return;
         const auto* active=realm_workspace->active_document();
@@ -1680,7 +1715,7 @@ namespace Salix {
         }
         auto name=active->name().empty() ? std::string("(unnamed)") : active->name();
         if (name.size()>60) name=name.substr(0,57)+"...";
-        const auto label="Active: "+name+(active->is_dirty()?" *":"");
+        const auto label="Active: "+name+(active_title_dirty?" *":"");
         ImGui::TextUnformatted(label.c_str());
     }
 
