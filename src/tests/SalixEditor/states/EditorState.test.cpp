@@ -2930,6 +2930,49 @@ TEST_SUITE("CRI078b1_OpenProject") {
         CHECK(fs::is_regular_file(session_b));
         CHECK(fs::equivalent(projects->editor_project_browse_directory(),root_a));
         {ProjectManager fresh(storage_paths);CHECK(fs::equivalent(fresh.editor_project_browse_directory(),root_a));}
+
+        // Native New Project continuation, sharing the already initialized engine.
+        const auto root_c=fs::path(storage.path()).parent_path()/"ProjectC";
+        REQUIRE(fs::create_directory(root_c));
+        const auto new_file=root_c/"ProjectC.salixproj";
+        const auto navigation_before=read_text(navigation.string());
+        auto retained_token=restored_ctx->realm_edit_token();
+        restored_ctx->editor_realm_manager->get_archetype(id(11))->name="Save before creating C";
+        reopened->select_new_project_for_testing(new_file.string());frame();
+        REQUIRE(reopened->exit_confirmation_for_testing());
+        CHECK(fs::is_empty(root_c));
+        reopened->resolve_exit_for_testing(false,false);frame();
+        CHECK_FALSE(reopened->close_project_requested_for_testing());
+        CHECK(fs::is_empty(root_c));CHECK_FALSE(retained_token.expired());
+        CHECK(read_text(navigation.string())==navigation_before);
+        CHECK(read_text(source_a.string())==saved_a);
+        // A late occupied destination must preserve the current session.
+        reopened->select_new_project_for_testing(new_file.string());frame();
+        REQUIRE(reopened->exit_confirmation_for_testing());
+        {std::ofstream out(root_c/"occupied");out<<"keep";}
+        reopened->resolve_exit_for_testing(false,true);frame();
+        CHECK(engine.get_mode()==EngineMode::Editor);
+        CHECK_FALSE(reopened->close_project_requested_for_testing());
+        CHECK_FALSE(retained_token.expired());
+        CHECK_FALSE(fs::exists(new_file));CHECK(read_text((root_c/"occupied").string())=="keep");
+        CHECK(restored_ctx->editor_realm_manager->get_archetype(id(11))->name=="Save before creating C");
+        CHECK(read_text(source_a.string())==saved_a);
+        CHECK(read_text(navigation.string())==navigation_before);
+        REQUIRE(fs::remove(root_c/"occupied"));
+        reopened->select_new_project_for_testing(new_file.string());frame();
+        REQUIRE(reopened->exit_confirmation_for_testing());CHECK(fs::is_empty(root_c));
+        reopened->resolve_exit_for_testing(true,false);update();
+        REQUIRE(engine.return_to_launcher_pending_for_testing());
+        CHECK(fs::is_regular_file(new_file));CHECK_FALSE(retained_token.expired());
+        CHECK(read_text(source_a.string()).find("Save before creating C")!=std::string::npos);
+        engine.present_frame_for_testing();REQUIRE(engine.get_mode()==EngineMode::Launch);
+        CHECK(retained_token.expired());frame();REQUIRE(engine.get_mode()==EngineMode::Editor);
+        auto* editor_c=dynamic_cast<EditorState*>(engine.current_state_for_testing());REQUIRE(editor_c);
+        frame();frame();REQUIRE(editor_c->realm_workspace_for_testing());
+        CHECK(title()=="ProjectC - Main.yaml - CRI078 Open Project");
+        CHECK(fs::equivalent(projects->editor_project_browse_directory(),root_c));
+        CHECK(fs::is_regular_file(root_c/"Assets/Realms/Main.yaml"));
+        CHECK(read_text(a.string())==descriptor_a);CHECK(read_text(b.string())==descriptor_b);
     }
 }
 
@@ -2996,5 +3039,34 @@ TEST_SUITE("CRI078b2_PersonalLayout") {
         CHECK(read_text("fixture.salixproj")==descriptor);CHECK(read_text("Assets/Realms/start.yaml")==realm);
         CHECK_FALSE(fs::exists(paths.preferences_directory/"ProjectNavigation.yaml"));
         CHECK_FALSE(fs::exists(paths.cache_directory));
+    }
+}
+
+TEST_SUITE("CRI078b3_NewProject") {
+    using namespace EditorCri;
+    TEST_CASE("Editor New Project picker cancellation and invalid selections retain current work") {
+        Salix::Engine engine;StateMenuActionFixture f(&engine);
+        auto& state=f.startup.f.state;
+        auto frame=[&]{f.gui.frame([&]{state.update(.016f);});};
+        frame();frame();
+        const auto root=std::filesystem::current_path(),target=root/"New";
+        REQUIRE(std::filesystem::create_directory(target));
+        const auto original=read_text("fixture.salixproj");
+        f.open("File");f.activate("New Project...");
+        CHECK(f.startup.f.gui.shown_dialog=="EditorChooseNewProjectLocation");
+        auto* dialog=f.startup.f.gui.get_dialog("EditorChooseNewProjectLocation");REQUIRE(dialog);
+        auto callback=dialog->get_callback();REQUIRE(callback);
+        Salix::FileDialogResult cancel{};callback(cancel);frame();
+        Salix::FileDialogResult selected{};selected.is_ok=true;selected.file_path_name=(target/"New.salixproj").string();
+        callback(selected);frame();CHECK_FALSE(state.close_project_requested_for_testing());
+        CHECK(std::filesystem::is_empty(target));
+        state.select_new_project_for_testing((root/"Existing.salixproj").string());frame();
+        CHECK(state.realm_open_status_for_testing().find("empty project folder")!=std::string::npos);
+        auto* ctx=state.get_context_for_testing();REQUIRE(ctx);
+        ctx->project_config.project_data.project_name="Unsaved config";
+        state.select_new_project_for_testing(selected.file_path_name);frame();
+        CHECK(state.realm_open_status_for_testing().find("Save Project")!=std::string::npos);
+        CHECK_FALSE(state.close_project_requested_for_testing());
+        CHECK(std::filesystem::is_empty(target));CHECK(read_text("fixture.salixproj")==original);
     }
 }

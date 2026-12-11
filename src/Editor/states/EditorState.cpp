@@ -178,9 +178,13 @@ namespace Salix {
         void choose_projection(bool orthographic);
         void request_exit();
         void request_close_project();
-        void show_open_project_picker();
+        void show_open_project_picker(bool create=false);
         void process_project_open();
         std::string open_project_dialog_key="EditorChooseExistingProject";
+        std::string new_project_dialog_key="EditorChooseNewProjectLocation";
+        bool pending_project_creation=false;
+        bool new_project_target=false;
+        bool new_project_created=false;
         std::shared_ptr<int> project_picker_lifetime;
         std::optional<std::string> pending_project_open;
         std::string open_project_target;
@@ -558,6 +562,9 @@ namespace Salix {
         }
         pimpl->project_picker_lifetime.reset();
         pimpl->pending_project_open.reset();
+        pimpl->pending_project_creation=false;
+        pimpl->new_project_target=false;
+        pimpl->new_project_created=false;
         pimpl->open_project_target.clear();
         pimpl->close_project_requested=false;
         pimpl->launcher_return_queued=false;
@@ -713,10 +720,13 @@ namespace Salix {
             pimpl->exit_confirmation=false;
             pimpl->exit_choice=Pimpl::ExitChoice::None;
             pimpl->exit_stamps.clear();
-            pimpl->exit_status=pimpl->open_project_target.empty()
+            pimpl->exit_status=pimpl->new_project_target
+                ?"New Project created but opening interrupted; current project and new files retained. Use Open Project to retry."
+                :pimpl->open_project_target.empty()
                 ?"Close Project interrupted; review and retry."
                 :"Open Project interrupted; current project retained. Review and retry.";
             pimpl->open_project_target.clear();
+            pimpl->new_project_target=false;pimpl->new_project_created=false;
             pimpl->realm_open_status=pimpl->exit_status;
             pimpl->show_realm_status=true;
         }
@@ -1726,7 +1736,7 @@ namespace Salix {
         if (!editor_context || !editor_context->gui) return false;
         // These are the currently registered Editor file-dialog keys.
         for (const auto* key:{"SelectIconImage","SelectImageFile","SelectAudioFile",
-                              "SelectSourceFile","SelectFile","EditorChooseExistingProject"})
+                              "SelectSourceFile","SelectFile","EditorChooseExistingProject","EditorChooseNewProjectLocation"})
             if (editor_context->gui->is_dialog_open(key)) return true;
         return false;
     }
@@ -1739,18 +1749,20 @@ namespace Salix {
             !session_dialog_open();
     }
 
-    void EditorState::Pimpl::show_open_project_picker() {
+    void EditorState::Pimpl::show_open_project_picker(bool create) {
         if (!close_project_ready() || !editor_context->gui ||
             !editor_context->project_manager) return;
-        std::string title="Open Project";
-        auto* dialog=editor_context->gui->create_dialog(open_project_dialog_key,title,DialogType::File,false);
+        auto& key=create?new_project_dialog_key:open_project_dialog_key;
+        std::string title=create?"Create New Project":"Open Project";
+        auto* dialog=editor_context->gui->create_dialog(key,title,DialogType::File,create);
         if (!dialog) {
-            realm_open_status="Open Project rejected: could not register file dialog.";
+            realm_open_status=title+" rejected: could not register file dialog.";
             show_realm_status=true;return;
         }
-        dialog->set_filters("Project descriptors{.salixproj,.json}");
-        auto directory=editor_context->project_manager->editor_project_browse_directory();
-        if (directory==".") {
+        dialog->set_filters(create?"Salix Project (*.salixproj){.salixproj}":"Project descriptors{.salixproj,.json}");
+        auto directory=create?editor_context->project_manager->prepare_default_project_browse_directory():
+            editor_context->project_manager->editor_project_browse_directory();
+        if (!create && directory==".") {
             std::error_code ec;
             if (export_project_root.is_absolute() && std::filesystem::is_directory(export_project_root,ec) && !ec)
                 directory=export_project_root.string();
@@ -1760,29 +1772,59 @@ namespace Salix {
         dialog->set_default_file_name("");
         project_picker_lifetime=std::make_shared<int>(0);
         const std::weak_ptr<int> lifetime=project_picker_lifetime;
-        dialog->set_callback([this,lifetime](const Salix::FileDialogResult& result) {
+        dialog->set_callback([this,lifetime,create](const Salix::FileDialogResult& result) {
             if (lifetime.expired()) return;
             project_picker_lifetime.reset();
-            if (result.is_ok) pending_project_open=result.file_path_name;
+            if (result.is_ok) {
+                pending_project_creation=create;
+                pending_project_open=result.file_path_name;
+            }
         });
-        editor_context->gui->show_dialog_by_key(open_project_dialog_key);
+        editor_context->gui->show_dialog_by_key(key);
     }
 
     void EditorState::Pimpl::process_project_open() {
         // Escape may close the GUI registry without invoking a callback.
         if (editor_context && editor_context->gui &&
-            editor_context->gui->is_dialog_open(open_project_dialog_key)) return;
+            (editor_context->gui->is_dialog_open(open_project_dialog_key) ||
+             editor_context->gui->is_dialog_open(new_project_dialog_key))) return;
         project_picker_lifetime.reset();
         if (!pending_project_open) return;
         auto selected=std::move(*pending_project_open);
+        const bool create=pending_project_creation;
+        pending_project_creation=false;
         pending_project_open.reset();
         auto reject=[&](const std::string& reason) {
-            realm_open_status="Open Project rejected: "+reason;
+            realm_open_status=std::string(create?"New Project rejected: ":"Open Project rejected: ")+reason;
             show_realm_status=true;
         };
         if (!close_project_ready()) {reject("finish pending work and retry.");return;}
         if (!project_configuration_matches_snapshot(editor_context->project_config,project_descriptor_bytes)) {
             reject("Save Project to resolve configuration changes first.");return;
+        }
+        if (create) {
+            try {
+                namespace fs=std::filesystem;
+                const fs::path file(selected);
+                if(!file.is_absolute() || !file.has_filename()) {reject("choose an absolute new project filename.");return;}
+                const auto root=fs::canonical(file.parent_path());
+                const auto& collection=editor_context->project_manager->user_storage_paths().projects_directory;
+                std::error_code ec;
+                if(!collection.empty() && fs::equivalent(root,collection,ec) && !ec) {
+                    reject("choose a dedicated empty project folder, not Projects itself.");return;
+                }
+                if(!fs::is_directory(root) || !fs::is_empty(root)) {
+                    reject("choose an existing empty project folder; existing files will not be overwritten.");return;
+                }
+                const auto target=(root/file.filename()).string();
+                // Read-only preflight. Starter writer revalidates after consent.
+                request_close_project();
+                if(close_project_requested) {
+                    open_project_target=target;
+                    new_project_target=true;
+                }
+            } catch(const std::exception& e) {reject(e.what());}
+            return;
         }
         ProjectConfig config;std::filesystem::path realm;std::string error;
         if (!std::filesystem::path(selected).is_absolute() ||
@@ -1801,6 +1843,7 @@ namespace Salix {
     void EditorState::Pimpl::request_close_project() {
         if (!close_project_ready()) return;
         open_project_target.clear();
+        new_project_target=false;new_project_created=false;
         close_project_requested=true;
         exit_status.clear();
         exit_documents.clear();
@@ -1822,20 +1865,22 @@ namespace Salix {
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(12,12));
         if (!ImGui::IsPopupOpen(title)) ImGui::OpenPopup(title);
         if (ImGui::BeginPopupModal(title,nullptr,ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoSavedSettings)) {
-            ImGui::TextWrapped("%s",!open_project_target.empty()
+            ImGui::TextWrapped("%s",new_project_target
+                ?"Resolve the retained Realm documents before creating a new project."
+                :!open_project_target.empty()
                 ?"Resolve the retained Realm documents before opening another project."
                 :close_project_requested
                 ?"Resolve the retained Realm documents before returning to the Launcher."
                 :"Resolve the retained Realm documents before exiting SalixGameStudio.");
-            if (!open_project_target.empty()) ImGui::TextWrapped("Open: %s",open_project_target.c_str());
+            if (!open_project_target.empty()) ImGui::TextWrapped(new_project_target?"Create: %s":"Open: %s",open_project_target.c_str());
             ImGui::TextWrapped("%s",exit_documents.c_str());
             if (!exit_status.empty()) ImGui::TextWrapped("%s",exit_status.c_str());
             if (!realm_workspace) ImGui::BeginDisabled();
-            if (ImGui::Button(!open_project_target.empty()?"Save All and Open":
+            if (ImGui::Button(new_project_target?"Save All and Create":!open_project_target.empty()?"Save All and Open":
                     close_project_requested?"Save All and Close":"Save All and Exit")) exit_choice=ExitChoice::Save;
             if (!realm_workspace) ImGui::EndDisabled();
             ImGui::SameLine();
-            if (ImGui::Button(!open_project_target.empty()?"Discard and Open":
+            if (ImGui::Button(new_project_target?"Discard and Create":!open_project_target.empty()?"Discard and Open":
                     close_project_requested?"Discard and Close":"Discard and Exit")) exit_choice=ExitChoice::Discard;
             ImGui::SameLine();
             if (ImGui::Button("Cancel")) exit_choice=ExitChoice::Cancel;
@@ -1863,9 +1908,10 @@ namespace Salix {
         exit_choice=ExitChoice::None;
         if (choice==ExitChoice::Cancel) {
             *exit_request=false;exit_confirmation=false;
-            exit_status=!open_project_target.empty()?"Open Project cancelled.":
+            exit_status=new_project_target?"New Project cancelled.":!open_project_target.empty()?"Open Project cancelled.":
                 close_project_requested?"Close Project cancelled.":"Exit cancelled.";
             open_project_target.clear();
+            new_project_target=false;new_project_created=false;
             close_project_requested=false;
             exit_stamps.clear();
             return;
@@ -1890,7 +1936,7 @@ namespace Salix {
                 ProjectConfig config;std::filesystem::path realm;std::string error;
                 if (!project_configuration_matches_snapshot(ctx->project_config,project_descriptor_bytes))
                     throw std::runtime_error("Save Project to resolve configuration changes first.");
-                if (!read_editor_project_selection(open_project_target,config,realm,error))
+                if (!new_project_target && !read_editor_project_selection(open_project_target,config,realm,error))
                     throw std::runtime_error("Selected project is no longer valid: "+error);
             }
             using Stamps=std::vector<std::pair<std::uint64_t,std::string>>;
@@ -1953,6 +1999,15 @@ namespace Salix {
                 auto* engine=dynamic_cast<Engine*>(ctx->init_context->engine);
                 if (!realm_workspace || !engine)
                     throw std::runtime_error("verified project transition unavailable");
+                // Author only after the retained Realm work is resolved.
+                // A failed publication never detaches the current Editor.
+                if(new_project_target) {
+                    std::string error;
+                    if(!create_authored_project(open_project_target,error))
+                        throw std::runtime_error("New Project creation rejected: "+error);
+                    new_project_created=true;
+                    if(!error.empty()) std::cerr<<"[New Project] "<<error<<'\n';
+                }
                 // Keep the lease and all render resources live until the
                 // Engine finishes presentation and calls on_exit.
                 *exit_request=true;
@@ -1960,16 +2015,20 @@ namespace Salix {
                     *exit_request=false;
                     close_project_requested=false;
                     exit_confirmation=false;
-                    exit_status=open_project_target.empty()
+                    exit_status=new_project_target
+                        ?"New Project created but opening rejected; current project and new files retained. Use Open Project to retry."
+                        :open_project_target.empty()
                         ?"Close Project rejected by Engine; session retained."
                         :"Open Project rejected by Engine; session retained.";
                     open_project_target.clear();
+                    new_project_target=false;new_project_created=false;
                     realm_open_status=exit_status;show_realm_status=true;
                     return;
                 }
                 launcher_return_queued=true;
                 exit_confirmation=false;
-                exit_status=open_project_target.empty()?"Close Project authorized.":"Open Project authorized.";
+                exit_status=new_project_target?"New Project created; opening authorized.":
+                    open_project_target.empty()?"Close Project authorized.":"Open Project authorized.";
                 return;
             }
             // Commit only at the frame boundary. No Editor object is
@@ -1980,6 +2039,15 @@ namespace Salix {
             ctx->end_realm_edit_scope();
             ctx->init_context->engine->is_running(false);
         } catch (const std::exception& e) {
+            if(new_project_target) {
+                exit_status=std::string(new_project_created?
+                    "New Project created; current project and new files retained: ":"New Project blocked; current project retained: ")+e.what();
+                realm_open_status=exit_status;show_realm_status=true;
+                if(exit_request) *exit_request=false;
+                close_project_requested=false;exit_confirmation=false;
+                open_project_target.clear();new_project_target=false;new_project_created=false;
+                exit_stamps.clear();return;
+            }
             exit_confirmation=true;
             if (close_project_requested && exit_request) *exit_request=false;
             exit_status=std::string(close_project_requested?"Close Project blocked: ":"Exit blocked: ")+e.what();
@@ -2021,7 +2089,12 @@ namespace Salix {
     bool EditorState::exit_confirmation_for_testing() const { return pimpl->exit_confirmation; }
     std::string EditorState::exit_status_for_testing() const { return pimpl->exit_status; }
     void EditorState::request_close_project_for_testing() { pimpl->request_close_project(); }
-    void EditorState::select_open_project_for_testing(const std::string& path) { pimpl->pending_project_open=path; }
+    void EditorState::select_open_project_for_testing(const std::string& path) {
+        pimpl->pending_project_creation=false;pimpl->pending_project_open=path;
+    }
+    void EditorState::select_new_project_for_testing(const std::string& path) {
+        pimpl->pending_project_creation=true;pimpl->pending_project_open=path;
+    }
     bool EditorState::close_project_requested_for_testing() const { return pimpl->close_project_requested; }
     void EditorState::resolve_exit_for_testing(bool save,bool discard) {
         if (pimpl->exit_confirmation) pimpl->exit_choice=save ? Pimpl::ExitChoice::Save : (discard ? Pimpl::ExitChoice::Discard : Pimpl::ExitChoice::Cancel);
@@ -2049,7 +2122,7 @@ namespace Salix {
         // --- Main Menu Bar ---
         if (ImGui::BeginMenuBar()) {
             if (ImGui::BeginMenu("File")) {
-                if (ImGui::MenuItem("New Project...")) { /* TODO */ }
+                if (ImGui::MenuItem("New Project...",nullptr,false,close_project_ready())) show_open_project_picker(true);
                 if (ImGui::MenuItem("Open Project...",nullptr,false,close_project_ready())) show_open_project_picker();
                 if (ImGui::MenuItem("Save Project",nullptr,false,
                         realm_ui_ready() && !session_dialog_open() && !project_descriptor_bytes.empty()))

@@ -46,6 +46,7 @@ namespace Salix {
         void request_exit_for_testing();
         void request_close_project_for_testing();
         void select_open_project_for_testing(const std::string& path);
+        void select_new_project_for_testing(const std::string& path);
         bool close_project_requested_for_testing() const;
         bool submit_realm_form_for_testing(const std::string& value);
         void cancel_realm_form_for_testing();
