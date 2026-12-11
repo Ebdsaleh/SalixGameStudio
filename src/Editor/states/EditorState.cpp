@@ -29,6 +29,7 @@
 #include <Salix/events/EventManager.h>
 #include <Salix/management/FileManager.h>
 #include <Salix/management/ProjectManager.h>
+#include <Salix/management/UserStoragePaths.h>
 #include <Salix/gui/StoragePreferencesWindow.h>
 #include <Salix/management/ProjectDescriptor.h>
 #include <Salix/management/Project.h>
