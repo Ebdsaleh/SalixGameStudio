@@ -13,6 +13,14 @@ namespace Salix {
 
     SALIX_API RealmFileKind realm_file_kind(const std::filesystem::path& file);
 
+    // Read exact bytes of a regular native YAML file with the codec byte limit.
+    // No parsing, writes or file-format inference. Empty/oversized files reject.
+    SALIX_API std::optional<std::string> read_native_realm_bytes(
+        const std::filesystem::path& file, std::string& error);
+
+    // OS-generated persistent document identity; not a session or Entity ID.
+    SALIX_API std::optional<std::string> create_realm_document_guid(std::string& error);
+
     struct NativeRealmYamlDocument {
         std::string document_guid;
         YAML::Node authored;

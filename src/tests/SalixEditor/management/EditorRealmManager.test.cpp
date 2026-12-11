@@ -1,3 +1,4 @@
+#include <Salix/management/RealmFormat.h>
 // Tests for Editor/management/EditorRealmManager.
 #ifndef IMGUI_DEFINE_MATH_OPERATORS
 #define IMGUI_DEFINE_MATH_OPERATORS
@@ -420,5 +421,35 @@ TEST_SUITE("EditorCRI016_EditorRealmManager") {
         CHECK(f.get(11)->child_ids[0] == id(12));
         CHECK(f.manager.get_hierarchy().size() == 1);
         CHECK_FALSE(f.manager.is_dirty());
+    }
+}
+
+TEST_SUITE("CRI078c2_EditorRealmManager") {
+    using namespace EditorCri;
+    TEST_CASE("Native manager load reconstructs hierarchy once and failed strict load retains the model") {
+        namespace fs=std::filesystem;
+        TempRealm temp;
+        const auto path=fs::path(temp.path()).parent_path()/"Native.realmy";
+        std::string error;
+        const auto bytes=encode_native_realm_yaml(YAML::Load(
+            "RealmFileVersion: 1.0\nSettings: {name: Test}\nEntities: [{name: Child, id: 12, parent: 11}, {name: Root, id: 11}]\n"),
+            "12345678-90ab-4cde-8123-456789abcdef",error);
+        REQUIRE(bytes.has_value());
+        {std::ofstream out(path,std::ios::binary);out<<*bytes;out.close();REQUIRE(out.good());}
+        EditorRealmManager manager;
+        manager.load_realm_from_file(path.string());
+        REQUIRE(manager.get_realm_size()==2);
+        auto* root=manager.get_archetype(id(11));
+        REQUIRE(root);
+        REQUIRE(root->child_ids.size()==1);
+        CHECK(root->child_ids[0]==id(12));
+        REQUIRE(manager.get_hierarchy().size()==1);
+        REQUIRE(manager.get_hierarchy()[0]->children.size()==1);
+        const auto* snapshot=manager.get_snapshot();
+        {std::ofstream out(path,std::ios::binary|std::ios::trunc);out<<"Entities: []\n";}
+        manager.load_realm_from_file(path.string());
+        CHECK(manager.get_realm_size()==2);
+        CHECK(manager.get_archetype(id(11))==root);
+        CHECK(manager.get_snapshot()==snapshot);
     }
 }

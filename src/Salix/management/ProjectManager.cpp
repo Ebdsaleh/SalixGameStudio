@@ -7,6 +7,7 @@
 
 #include <Salix/core/Core.h>
 #include <Salix/management/ProjectManager.h>
+#include <Salix/management/RealmFormat.h>
 #include <Salix/management/UserStoragePaths.h>
 #include <Salix/management/ProjectNavigationPreferences.h>
 #include <Salix/management/Project.h>
@@ -568,6 +569,10 @@ namespace Salix {
         std::error_code ec;
         if (starting_file.empty() || !fs::is_regular_file(starting_file,ec)) {
             error="Could not load starting realm: missing regular file.";
+            return false;
+        }
+        if (realm_file_kind(starting_file)==RealmFileKind::NativeYaml) {
+            error="Native authored Realm YAML is not a runtime archive; export to runtime JSON first.";
             return false;
         }
         std::ifstream realm(starting_file,std::ios::binary);

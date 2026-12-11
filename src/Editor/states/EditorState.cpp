@@ -35,6 +35,7 @@
 #include <Salix/management/Project.h>
 #include <Salix/management/RealmManager.h>
 #include <Editor/management/RealmLoader.h>
+#include <Salix/management/RealmFormat.h>
 #include <Editor/management/EditorRealmWorkspace.h>
 #include <limits>
 #include <algorithm>
@@ -327,6 +328,22 @@ namespace Salix {
             std::cerr << "[Editor] Project selection rejected: " << project_error << '\n';
             return;
         }
+        std::optional<AuthoredRealmDocument> native_startup;
+        std::optional<std::string> native_startup_bytes;
+        if (realm_file_kind(authored_realm)==RealmFileKind::NativeYaml) {
+            native_startup_bytes=read_native_realm_bytes(authored_realm,project_error);
+            if (!native_startup_bytes) {
+                log_file<<"[FATAL] Native Realm startup rejected: "<<project_error<<'\n';
+                return;
+            }
+            auto parsed=read_authored_realm_source(*native_startup_bytes,authored_realm);
+            if (!parsed.document) {
+                log_file<<"[FATAL] Native Realm startup rejected: "<<parsed.error<<'\n';
+                std::cerr<<"[Editor] Native Realm startup rejected: "<<parsed.error<<'\n';
+                return;
+            }
+            native_startup=std::move(parsed.document);
+        }
         g_project_root_path=std::filesystem::path(project_config.project_data.project_path);
         log_file << "[DEBUG] Declared starting Realm: " << authored_realm << std::endl;
 
@@ -487,7 +504,11 @@ namespace Salix {
                 std::cout << "DEBUG: Starting YAML load..." << std::endl;
                 std::cout << "[Editor] Setting path to the realm from Project Manager..." << std::endl;
                 std::cout << "REALM TO LOAD: " << authored_realm << std::endl;
-                pimpl->editor_context->editor_realm_manager->load_realm_from_file(authored_realm.string());
+                if (native_startup)
+                    pimpl->editor_context->editor_realm_manager->initialize_detached_document(
+                        std::move(native_startup->entities));
+                else
+                    pimpl->editor_context->editor_realm_manager->load_realm_from_file(authored_realm.string());
 
                 std::cout << "DEBUG: Load completed. Vector size: " 
                         << pimpl->editor_context->editor_realm_manager->get_realm_size() << std::endl;
@@ -508,9 +529,15 @@ namespace Salix {
          try {
              auto workspace = std::make_unique<EditorRealmWorkspace>(pimpl->export_project_root);
              std::string error;
-             if (workspace->open(authored_realm,error) &&
-                 workspace->bind_active(*pimpl->editor_context,error)) {
+             bool opened=workspace->open(authored_realm,error);
+             if (opened && native_startup_bytes &&
+                 workspace->active_document()->source_bytes()!=*native_startup_bytes) {
+                 error="Native Realm changed during startup; reopen the project";
+                 opened=false;
+             }
+             if (opened && workspace->bind_active(*pimpl->editor_context,error)) {
                  pimpl->realm_workspace=std::move(workspace);
+                 if (native_startup) pimpl->workspace_switched=true;
                  std::string detail;
                  std::unique_ptr<Realm> restored_preview;
                  std::filesystem::path restored_source;
@@ -1341,6 +1368,9 @@ namespace Salix {
                 editor_context->editor_realm_manager->is_dirty() ||
                 (workspace_switched && realm_workspace && realm_workspace->active_document()->is_dirty()))
                 throw std::runtime_error("unsaved or pending edits; export requires a clean saved Realm");
+            if (realm_file_kind(export_source)==RealmFileKind::NativeYaml &&
+                (!realm_workspace || !realm_workspace->active_document()))
+                throw std::runtime_error("native Realm export requires a verified workspace source");
             if (workspace_switched && realm_workspace && !realm_workspace->active_document()->source_matches_disk())
                 throw std::runtime_error("saved source changed outside the active document");
             if (filename.empty() || filename.find_first_of("/\\\\:")!=std::string::npos ||
@@ -1427,7 +1457,7 @@ namespace Salix {
         if (ImGui::Begin("Save Realm as Draft", &show_draft_window, ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::TextUnformatted("Save the current authored Realm, including unsaved edits.");
             ImGui::TextWrapped("Output directory: %s",(export_project_root/"Assets"/"Realms").string().c_str());
-            ImGui::TextUnformatted("Create-only YAML (.yaml or .yml). Existing files are never replaced.");
+            ImGui::TextUnformatted("Create-only YAML (.yaml/.yml or native .realmy/.rlmy). Existing files are never replaced.");
             ImGui::TextUnformatted("Does not replace the source, reset dirty state or change the startup Realm.");
             ImGui::TextUnformatted("This is an authored draft, not a playable runtime export.");
             ImGui::InputText("New filename",draft_filename.data(),draft_filename.size());
@@ -1491,7 +1521,9 @@ namespace Salix {
                     if (!entry.is_regular_file(ec)) continue;
                     auto extension=entry.path().extension().string();
                     for (auto& ch:extension) if (ch>='A' && ch<='Z') ch+= 'a'-'A';
-                    if (extension==".realm" || extension==".yaml" || extension==".yml")
+                    const auto kind=realm_file_kind(entry.path());
+                    if (extension==".realm" || kind==RealmFileKind::InterchangeYaml ||
+                        kind==RealmFileKind::NativeYaml)
                         realm_open_files.push_back(entry.path().filename().string());
                 }
                 std::sort(realm_open_files.begin(),realm_open_files.end());
@@ -1535,8 +1567,9 @@ namespace Salix {
                 const auto target=export_project_root/"Assets"/"Realms"/relative;
                 if (realm_form==RealmForm::Open) request_realm_open(target);
                 else {
-                    if (relative.extension()!=".yaml" && relative.extension()!=".yml")
-                        throw std::runtime_error("new authored files require .yaml or .yml");
+                    const auto kind=realm_file_kind(relative);
+                    if (kind!=RealmFileKind::InterchangeYaml && kind!=RealmFileKind::NativeYaml)
+                        throw std::runtime_error("new authored files require .yaml or .yml or native .realmy/.rlmy");
                     if (project_save_active) {
                         // Backend is authoritative for case aliases, containment,
                         // occupied files and all create-only restrictions.
@@ -1643,7 +1676,7 @@ namespace Salix {
                 if (form!=RealmForm::New) {
                     ImGui::TextWrapped("Path relative to this project's Assets/Realms directory.");
                     if (form==RealmForm::SaveAs)
-                        ImGui::TextWrapped("Create a new .yaml or .yml file. Existing files are never overwritten.");
+                        ImGui::TextWrapped("Create a new .realmy/.rlmy or .yaml/.yml file. Existing files are never overwritten.");
                     if (form==RealmForm::Open && !realm_open_files.empty()) {
                         ImGui::BeginChild("##RealmFiles",ImVec2(0,120),true);
                         for (std::size_t i=0;i<realm_open_files.size();++i) {

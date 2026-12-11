@@ -1,5 +1,6 @@
 // Editor/management/AuthoredRealmBuilder.cpp
 #include <Editor/management/AuthoredRealmBuilder.h>
+#include <Salix/management/RealmFormat.h>
 #include <Salix/serialization/YamlConverters.h>
 #include <Salix/ecs/Entity.h>
 #include <Salix/ecs/Transform.h>
@@ -732,9 +733,14 @@ namespace Salix {
         AuthoredRealmPublicationResult result;
         try {
             const auto destination=checked_publication_destination(absolute_project_root,absolute_destination);
-            const auto extension=destination.extension().string();
-            if(extension!=".yaml" && extension!=".yml")
-                throw std::runtime_error("draft filename must end in .yaml or .yml");
+            if (realm_file_kind(destination)==RealmFileKind::NativeYaml) {
+                if (realm_name.empty()) throw std::runtime_error("draft Realm name is empty");
+                std::string bytes;
+                return publish_workspace_realm_save(entities,realm_name,absolute_project_root,
+                    absolute_destination,std::nullopt,bytes);
+            }
+            if (realm_file_kind(destination)!=RealmFileKind::InterchangeYaml)
+                throw std::runtime_error("draft filename must end in .yaml or .yml or native .realmy/.rlmy");
             const auto root=make_draft(entities,realm_name);
             YAML::Emitter emitter;
             emitter<<root;
@@ -766,6 +772,12 @@ namespace Salix {
 
     namespace {
         std::string read_save_bytes(const std::filesystem::path& path) {
+            if (realm_file_kind(path)==RealmFileKind::NativeYaml) {
+                std::string error;
+                auto bytes=read_native_realm_bytes(path,error);
+                if (!bytes) throw std::runtime_error(error);
+                return std::move(*bytes);
+            }
             std::ifstream in(path,std::ios::binary);
             if (!in) throw std::runtime_error("cannot read saved Realm bytes");
             std::string bytes;
@@ -781,31 +793,65 @@ namespace Salix {
         const std::vector<EntityArchetype>& entities,const std::string& realm_name,
         const std::string& absolute_project_root,const std::string& absolute_destination,
         const std::optional<std::string>& expected_source,std::string& verified_bytes) {
+        return publish_workspace_realm_save(entities,realm_name,absolute_project_root,
+            absolute_destination,expected_source,verified_bytes,{});
+    }
+
+    AuthoredRealmPublicationResult publish_workspace_realm_save(
+        const std::vector<EntityArchetype>& entities,const std::string& realm_name,
+        const std::string& absolute_project_root,const std::string& absolute_destination,
+        const std::optional<std::string>& expected_source,std::string& verified_bytes,
+        const std::string& document_guid) {
         PrivateRealmStage stage;
         AuthoredRealmPublicationResult result;
         verified_bytes.clear();
         try {
             const auto destination=checked_publication_destination(
                 absolute_project_root,absolute_destination,expected_source.has_value());
-            const auto extension=destination.extension().string();
-            if (extension!=".yaml" && extension!=".yml" &&
-                !(expected_source && extension==".realm"))
-                throw std::runtime_error("save requires .yaml or .yml (existing authored .realm also supported)");
+            const auto kind=realm_file_kind(destination);
+            const bool native=kind==RealmFileKind::NativeYaml;
+            if (!native && kind!=RealmFileKind::InterchangeYaml &&
+                !(expected_source && destination.extension()==".realm"))
+                throw std::runtime_error("save requires .yaml or .yml or native .realmy/.rlmy (existing authored .realm also supported)");
             if (expected_source && read_save_bytes(destination)!=*expected_source)
                 throw std::runtime_error("saved source changed outside the document");
-            YAML::Emitter emitter;
-            emitter<<make_draft(entities,realm_name,true);
-            if (!emitter.good()) throw std::runtime_error("save YAML emission failed");
-            std::string candidate=std::string(emitter.c_str())+'\n';
-            stage.create(destination.parent_path(),"candidate.yaml");
+            std::string candidate;
+            auto guid=document_guid;
+            const auto payload=make_draft(entities,realm_name,true);
+            if (native) {
+                std::string diagnostic;
+                if (expected_source) {
+                    const auto original=decode_native_realm_yaml(*expected_source,diagnostic);
+                    if (!original) throw std::runtime_error(diagnostic);
+                    if (!guid.empty() && guid!=original->document_guid)
+                        throw std::runtime_error("native Realm document identity changed");
+                    guid=original->document_guid;
+                } else if (guid.empty()) {
+                    auto generated=create_realm_document_guid(diagnostic);
+                    if (!generated) throw std::runtime_error(diagnostic);
+                    guid=std::move(*generated);
+                }
+                auto encoded=encode_native_realm_yaml(payload,guid,diagnostic);
+                if (!encoded) throw std::runtime_error(diagnostic);
+                candidate=std::move(*encoded);
+            } else {
+                if (!guid.empty()) throw std::runtime_error("plain YAML cannot carry a native document GUID");
+                YAML::Emitter emitter;
+                emitter<<payload;
+                if (!emitter.good()) throw std::runtime_error("save YAML emission failed");
+                candidate=std::string(emitter.c_str())+'\n';
+            }
+            stage.create(destination.parent_path(),native?"candidate.realmy":"candidate.yaml");
             std::ofstream out(stage.file(),std::ios::binary);
             out.write(candidate.data(),static_cast<std::streamsize>(candidate.size()));
             out.close();
             if (!out.good()) throw std::runtime_error("save stage write failed");
             if (read_save_bytes(stage.file())!=candidate)
                 throw std::runtime_error("save stage byte mismatch");
-            auto checked=read_authored_realm_text(candidate);
+            std::string checked_guid;
+            auto checked=read_authored_realm_source(candidate,destination,&checked_guid);
             if (!checked.document) throw std::runtime_error(checked.error);
+            if (checked_guid!=guid) throw std::runtime_error("saved Realm identity verification failed");
             verify_draft(entities,realm_name,*checked.document,true);
             // All output allocations precede the move. Recheck immediately
             // before it, not just when the document was opened.
@@ -838,6 +884,8 @@ namespace Salix {
         const std::string& absolute_destination) {
         try {
             const auto destination=checked_publication_destination(absolute_project_root,absolute_destination);
+            if (realm_file_kind(destination)==RealmFileKind::NativeYaml)
+                throw std::runtime_error("native authored YAML suffix is reserved; choose a runtime JSON filename");
             return run_stage(filepath,absolute_project_root,settings,renderer,
                 destination.parent_path().string(),true,destination);
         } catch (const std::exception& error) {

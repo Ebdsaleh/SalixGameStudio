@@ -6,6 +6,7 @@
 #include <vector>
 #include <string>
 #include <optional>
+#include <filesystem>
 
 namespace Salix {
 
@@ -34,6 +35,13 @@ namespace Salix {
     // Strict read of the exact captured source bytes; additionally bounds
     // nested property traversal for detached authoring documents.
     EDITOR_API AuthoredRealmReadResult read_authored_realm_text(const std::string& bytes);
+
+    // Path-aware strict read of the exact captured source. Native YAML requires
+    // its envelope and native suffix; legacy paths retain the old text parser.
+    // On success optional identity is set (empty for legacy); on failure unchanged.
+    EDITOR_API AuthoredRealmReadResult read_authored_realm_source(
+        const std::string& bytes, const std::filesystem::path& source,
+        std::string* document_guid = nullptr);
 
     // Initial built-in Planar2D conversion profile. Includes structural
     // parsing, property checks and project-relative asset preflight.

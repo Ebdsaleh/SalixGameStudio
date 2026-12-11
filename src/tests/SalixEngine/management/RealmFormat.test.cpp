@@ -1,3 +1,4 @@
+#include <fstream>
 #include <doctest.h>
 #include <Salix/management/RealmFormat.h>
 #include <string>
@@ -175,5 +176,49 @@ Entities:
         CHECK_FALSE(error.empty());
         CHECK(encode_native_realm_yaml(YAML::Load(empty_realm), guid, error).has_value());
         CHECK(error.empty());
+    }
+}
+
+TEST_SUITE("CRI078c2_RealmFormat") {
+    TEST_CASE("Generated persistent native GUIDs are distinct and accepted by the codec") {
+        std::string error="stale";
+        const auto first=create_realm_document_guid(error);
+        REQUIRE(first.has_value());
+        CHECK(error.empty());
+        const auto second=create_realm_document_guid(error);
+        REQUIRE(second.has_value());
+        CHECK(*first!=*second);
+        const auto bytes=encode_native_realm_yaml(YAML::Load(empty_realm),*first,error);
+        REQUIRE(bytes.has_value());
+        const auto decoded=decode_native_realm_yaml(*bytes,error);
+        REQUIRE(decoded.has_value());
+        CHECK(decoded->document_guid==*first);
+        CHECK(error.empty());
+    }
+
+    TEST_CASE("Native source reads retain exact bytes and reject invalid or oversized files") {
+        namespace fs=std::filesystem;
+        std::string error;
+        const auto identity=create_realm_document_guid(error);
+        REQUIRE(identity.has_value());
+        const auto root=fs::temp_directory_path()/("Salix_CRI078c2_"+*identity);
+        REQUIRE(fs::create_directory(root));
+        struct Cleanup { fs::path p; ~Cleanup(){std::error_code ec;fs::remove_all(p,ec);} } cleanup{root};
+        const auto file=root/"Realm.realmy";
+        const std::string raw="line one\r\nline two\r\n";
+        {std::ofstream out(file,std::ios::binary);out<<raw;out.close();REQUIRE(out.good());}
+        const auto bytes=read_native_realm_bytes(file,error);
+        REQUIRE(bytes.has_value());
+        CHECK(*bytes==raw);
+        CHECK(error.empty());
+        CHECK_FALSE(read_native_realm_bytes(root/"missing.realmy",error).has_value());
+        CHECK_FALSE(error.empty());
+        CHECK_FALSE(read_native_realm_bytes(root,error).has_value());
+        {std::ofstream out(file,std::ios::binary|std::ios::trunc);out.close();REQUIRE(out.good());}
+        CHECK_FALSE(read_native_realm_bytes(file,error).has_value());
+        {std::ofstream out(file,std::ios::binary|std::ios::trunc);
+         out<<std::string(16u*1024u*1024u+1u,'x');out.close();REQUIRE(out.good());}
+        CHECK_FALSE(read_native_realm_bytes(file,error).has_value());
+        CHECK(error.find("byte limit")!=std::string::npos);
     }
 }

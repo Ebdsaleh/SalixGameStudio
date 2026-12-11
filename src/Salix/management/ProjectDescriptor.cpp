@@ -1,4 +1,5 @@
 #include <Salix/management/ProjectDescriptor.h>
+#include <Salix/management/RealmFormat.h>
 #include <yaml-cpp/yaml.h>
 #include <fstream>
 #include <sstream>
@@ -512,7 +513,35 @@ Entities:
             }
             require(!candidate.empty() && fs::is_regular_file(candidate),
                     "Declared starting Realm is missing or is not a regular file");
-            const auto authored=YAML::LoadFile(candidate.string());
+            YAML::Node authored;
+            if (realm_file_kind(candidate)==RealmFileKind::NativeYaml) {
+                // Native authoring files must be usable by the project workspace.
+                const auto root=fs::canonical(fs::path(data.project_path));
+                const auto realms=fs::canonical(root/"Assets"/"Realms");
+                const auto actual=fs::canonical(candidate);
+                auto below=[](const fs::path& child,const fs::path& parent) {
+                    auto current=child.parent_path();
+                    while (!current.empty()) {
+                        if (fs::equivalent(current,parent)) return true;
+                        const auto next=current.parent_path();
+                        if (next==current) break;
+                        current=next;
+                    }
+                    return false;
+                };
+                require(fs::is_directory(realms) && below(realms,root) && below(actual,realms) &&
+                    realm_file_kind(actual)==RealmFileKind::NativeYaml,
+                    "Native authored Realm must be below project Assets/Realms");
+                std::string diagnostic;
+                const auto bytes=read_native_realm_bytes(actual,diagnostic);
+                if (!bytes) throw std::runtime_error(diagnostic);
+                const auto decoded=decode_native_realm_yaml(*bytes,diagnostic);
+                if (!decoded) throw std::runtime_error(diagnostic);
+                authored=decoded->authored;
+                candidate=actual;
+            } else {
+                authored=YAML::LoadFile(candidate.string());
+            }
             check_map(authored);
             const auto entities=authored["Entities"];
             require(entities.IsDefined() && entities.IsSequence(),

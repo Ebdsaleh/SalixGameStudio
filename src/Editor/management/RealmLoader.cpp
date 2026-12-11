@@ -1,6 +1,7 @@
 // Editor/management/RealmLoader.cpp
 #include <Salix/serialization/YamlConverters.h>
 #include <Editor/management/RealmLoader.h>
+#include <Salix/management/RealmFormat.h>
 #include <Editor/Archetypes.h>
 #include <yaml-cpp/yaml.h>
 #include <Salix/core/SimpleGuid.h>
@@ -11,6 +12,8 @@
 #include <initializer_list>
 #include <filesystem>
 #include <cmath>
+#include <limits>
+#include <utility>
 
 
 namespace Salix {
@@ -21,6 +24,14 @@ namespace Salix {
         std::vector<EntityArchetype> archetypes;
         
         try {
+            if (realm_file_kind(filepath)==RealmFileKind::NativeYaml) {
+                auto strict=read_authored_realm_for_conversion(filepath);
+                if (!strict.document) throw std::runtime_error(strict.error);
+                // Match the legacy vector API: inverse child links are
+                // reconstructed by the manager, not by this recovery reader.
+                for (auto& entity:strict.document->entities) entity.child_ids.clear();
+                return std::move(strict.document->entities);
+            }
             YAML::Node realm_yaml = YAML::LoadFile(filepath);
             
             if (!realm_yaml["Entities"] || !realm_yaml["Entities"].IsSequence()) {
@@ -296,6 +307,12 @@ namespace Salix {
     }
     AuthoredRealmReadResult read_authored_realm_for_conversion(const std::string& filepath) {
         try {
+            if (realm_file_kind(filepath)==RealmFileKind::NativeYaml) {
+                std::string error;
+                const auto bytes=read_native_realm_bytes(filepath,error);
+                if (!bytes) return {std::nullopt,std::move(error)};
+                return read_authored_realm_source(*bytes,filepath);
+            }
             return parse_authored_realm(YAML::LoadAllFromFile(filepath));
         } catch (const std::exception& error) {
             return {std::nullopt, std::string("Realm: ") + error.what()};
@@ -332,6 +349,39 @@ namespace Salix {
             return parse_authored_realm(documents);
         } catch (const std::exception& error) {
             return {std::nullopt, std::string("Realm: ") + error.what()};
+        }
+    }
+
+    AuthoredRealmReadResult read_authored_realm_source(
+        const std::string& bytes,const std::filesystem::path& source,
+        std::string* document_guid) {
+        try {
+            if (realm_file_kind(source)!=RealmFileKind::NativeYaml) {
+                auto result=read_authored_realm_text(bytes);
+                if (result.document && document_guid) document_guid->clear();
+                return result;
+            }
+            std::string error;
+            auto decoded=decode_native_realm_yaml(bytes,error);
+            if (!decoded) return {std::nullopt,std::move(error)};
+            auto result=parse_authored_realm({decoded->authored});
+            if (!result.document) return result;
+            // Native startup must not pass invalid names to debug validation
+            // or exhaust the shared ID allocator. Match the established
+            // workspace activation headroom; legacy recovery is unchanged.
+            constexpr auto ceiling=(std::numeric_limits<std::uint64_t>::max)()-1000000;
+            for (const auto& entity:result.document->entities) {
+                if (entity.name.empty()) return {std::nullopt,"Native Realm: empty Entity name"};
+                if (entity.id.get_value()>ceiling)
+                    return {std::nullopt,"Native Realm: Entity ID exceeds allocation headroom"};
+                for (const auto& element:entity.elements)
+                    if (element.id.get_value()>ceiling)
+                        return {std::nullopt,"Native Realm: Element ID exceeds allocation headroom"};
+            }
+            if (document_guid) document_guid->swap(decoded->document_guid);
+            return result;
+        } catch (const std::exception& e) {
+            return {std::nullopt,std::string("Realm source: ")+e.what()};
         }
     }
 

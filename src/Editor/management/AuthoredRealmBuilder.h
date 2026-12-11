@@ -70,7 +70,7 @@ namespace Salix {
     // Create-only authored draft from current archetypes, not the saved
     // file or live runtime Realm. Structural roundtrip only: no asset
     // decoding, script loading, snapshot changes or descriptor updates.
-    // YAML v1, destination .yaml/.yml below project Assets/Realms.
+    // YAML v1, destination .yaml/.yml or native .realmy/.rlmy below project Assets/Realms.
     // Reject duplicate component types (v1 mapping cannot represent them).
     EDITOR_API AuthoredRealmPublicationResult publish_authored_realm_draft(
         const std::vector<EntityArchetype>& entities, const std::string& realm_name,
@@ -84,6 +84,15 @@ namespace Salix {
         const std::vector<EntityArchetype>& entities, const std::string& realm_name,
         const std::string& absolute_project_root, const std::string& absolute_destination,
         const std::optional<std::string>& expected_source, std::string& verified_bytes);
+
+    // Native workspace caller may supply a preallocated document identity.
+    // Ordinary native Save must match the identity in the captured source.
+    // Empty identity generates one for a new native document.
+    EDITOR_API AuthoredRealmPublicationResult publish_workspace_realm_save(
+        const std::vector<EntityArchetype>& entities, const std::string& realm_name,
+        const std::string& absolute_project_root, const std::string& absolute_destination,
+        const std::optional<std::string>& expected_source, std::string& verified_bytes,
+        const std::string& document_guid);
 
     // Create-only publication of the exact verified staged JSON. Destination
     // must be absolute, with an existing canonical parent below (or equal to)

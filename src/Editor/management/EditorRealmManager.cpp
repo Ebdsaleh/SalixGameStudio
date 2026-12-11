@@ -3,6 +3,7 @@
 #include <Editor/management/EditorRealmManager.h>
 #include <unordered_set>
 #include <Editor/management/RealmLoader.h>
+#include <Salix/management/RealmFormat.h>
 #include <Editor/management/RealmSnapshot.h>
 #include <Editor/EditorContext.h>
 #include <Editor/ArchetypeFactory.h>
@@ -127,6 +128,22 @@ namespace Salix {
     }
 
     void EditorRealmManager::load_realm_from_file(const std::string& filepath) {
+        bool native=false;
+        try {
+            native=realm_file_kind(filepath)==RealmFileKind::NativeYaml;
+        } catch (const std::exception& e) {
+            std::cerr<<"[EditorRealmManager] Invalid Realm path: "<<e.what()<<'\n';
+            return;
+        }
+        if (native) {
+            auto parsed=read_authored_realm_for_conversion(filepath);
+            if (!parsed.document) {
+                std::cerr<<"[EditorRealmManager] "<<parsed.error<<'\n';
+                return;
+            }
+            initialize_detached_document(std::move(parsed.document->entities));
+            return;
+        }
         pimpl->realm = load_archetypes_from_file(filepath);
 
         // Like a self-parent, a cycle is not a valid entity hierarchy.

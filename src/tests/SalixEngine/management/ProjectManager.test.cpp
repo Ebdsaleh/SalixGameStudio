@@ -1,3 +1,5 @@
+#include <Salix/management/RealmFormat.h>
+#include <Salix/management/ProjectDescriptor.h>
 #include <doctest.h>
 #include <Salix/management/ProjectManager.h>
 #include <Salix/management/Project.h>
@@ -1787,5 +1789,31 @@ TEST_SUITE("Salix::management::ProjectManagerBatch9178") {
 
         Salix::ProjectManager manager;
         CHECK_FALSE(manager.create_new_external_project(env.projects.string(), "ForcedSerialize9178"));
+    }
+}
+
+TEST_SUITE("CRI078c2_ProjectManager") {
+    using namespace Salix;
+    TEST_CASE("Native YAML suffix cannot launch as runtime JSON even with a valid JSON envelope") {
+        namespace fs=std::filesystem;
+        Batch1947ProjectRoot temp;
+        const auto descriptor=temp.path/"Native.salixproj";
+        std::string error;
+        REQUIRE(create_authored_project(descriptor,error));
+        const auto native=temp.path/"Assets/Realms/Run.realmy";
+        const auto runtime=temp.path/"Assets/Realms/Run.json";
+        const std::string json=R"({"value0":{"name":"Run","path":"","entities":[],"main_camera_entity_id":0}})";
+        {std::ofstream out(native,std::ios::binary);out<<json;out.close();REQUIRE(out.good());}
+        {std::ofstream out(runtime,std::ios::binary);out<<json;out.close();REQUIRE(out.good());}
+        ProjectManager manager;
+        manager.set_project_to_load("prior.salixproj");
+        CHECK_FALSE(manager.select_runtime_export(descriptor.string(),"Run.realmy",error));
+        CHECK(error.find("not a runtime archive")!=std::string::npos);
+        CHECK(manager.get_project_to_load()=="prior.salixproj");
+        CHECK(manager.get_active_project()==nullptr);
+        REQUIRE(manager.select_runtime_export(descriptor.string(),"Run.json",error));
+        CHECK(error.empty());
+        CHECK(fs::equivalent(manager.get_project_to_load(),descriptor));
+        CHECK(manager.get_active_project()==nullptr);
     }
 }

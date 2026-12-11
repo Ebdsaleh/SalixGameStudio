@@ -1,5 +1,6 @@
 #include <Editor/management/EditorRealmWorkspace.h>
 #include <Editor/management/RealmLoader.h>
+#include <Salix/management/RealmFormat.h>
 #include <Editor/management/AuthoredRealmBuilder.h>
 #include <Editor/management/RealmSnapshot.h>
 #include <Editor/EditorContext.h>
@@ -41,6 +42,12 @@ namespace Salix {
         }
 
         std::string read_bytes(const fs::path& file) {
+            if (realm_file_kind(file)==RealmFileKind::NativeYaml) {
+                std::string error;
+                auto bytes=read_native_realm_bytes(file,error);
+                if (!bytes) throw std::runtime_error(error);
+                return std::move(*bytes);
+            }
             std::ifstream input(file, std::ios::binary);
             if (!input) throw std::runtime_error("cannot read authored Realm");
             std::string bytes;
@@ -209,7 +216,7 @@ namespace Salix {
     struct EditorRealmDocument::Pimpl {
         std::uint64_t id = 0;
         fs::path source;
-        std::string bytes, name, baseline;
+        std::string bytes, name, baseline, guid;
         std::unique_ptr<EditorRealmManager> manager;
         EditorRealmManager* bound_manager = nullptr;
         EditorRealmManager* current_manager() const noexcept {
@@ -221,6 +228,7 @@ namespace Salix {
     std::uint64_t EditorRealmDocument::id() const { return pimpl->id; }
     const fs::path& EditorRealmDocument::source_path() const { return pimpl->source; }
     const std::string& EditorRealmDocument::source_bytes() const { return pimpl->bytes; }
+    const std::string& EditorRealmDocument::document_guid() const { return pimpl->guid; }
     const std::string& EditorRealmDocument::name() const { return pimpl->name; }
     void EditorRealmDocument::set_name(const std::string& name) { pimpl->name = name; }
     const EditorRealmManager& EditorRealmDocument::manager() const { return *pimpl->current_manager(); }
@@ -464,15 +472,30 @@ namespace Salix {
             snapshot->set_source_file_path(destination.string());
             std::optional<std::string> expected;
             if (replace) expected=document.bytes;
+            std::string guid;
+            if (realm_file_kind(destination)==RealmFileKind::NativeYaml) {
+                if (replace) {
+                    guid=document.guid;
+                    if (guid.empty()) throw std::runtime_error("native Realm source has no captured identity");
+                } else {
+                    auto generated=create_realm_document_guid(error);
+                    if (!generated) throw std::runtime_error(error);
+                    guid=std::move(*generated);
+                    for (const auto& other:pimpl->documents)
+                        if (other->document_guid()==guid)
+                            throw std::runtime_error("generated native Realm identity is already open; retry Save As");
+                }
+            }
             std::string bytes;
             auto result=publish_workspace_realm_save(manager->get_realm(),document.name,
-                pimpl->root.string(),destination.string(),expected,bytes);
+                pimpl->root.string(),destination.string(),expected,bytes,guid);
             if (!result.published) throw std::runtime_error(result.error);
             // No reload, manager replacement, or selection invalidation.
             // Raw baseline represents the exact current in-memory model;
             // the writer canonicalizes reserved metadata in the saved YAML.
             document.source.swap(destination);
             document.bytes.swap(bytes);
+            document.guid.swap(guid);
             document.baseline.swap(baseline);
             manager->accept_saved_snapshot(std::move(snapshot));
             warning.swap(result.cleanup_warning);
@@ -714,8 +737,14 @@ namespace Salix {
             }
 
             auto bytes = read_bytes(source);
-            auto parsed = read_authored_realm_text(bytes);
+            std::string guid;
+            auto parsed = read_authored_realm_source(bytes,source,&guid);
             if (!parsed.document) throw std::runtime_error(parsed.error);
+            if (!guid.empty()) {
+                for (const auto& document:pimpl->documents)
+                    if (document->document_guid()==guid)
+                        throw std::runtime_error("native Realm document GUID is already open at another path");
+            }
             // Prepare all owning data and both baselines before publication.
             auto candidate = std::unique_ptr<EditorRealmDocument>(new EditorRealmDocument());
             auto& next = *candidate->pimpl;
@@ -724,6 +753,7 @@ namespace Salix {
             next.id = pimpl->next_id;
             next.source = source;
             next.bytes = std::move(bytes);
+            next.guid = std::move(guid);
             next.name = std::move(parsed.document->name);
             next.baseline = authored_baseline(next.name, parsed.document->entities);
             next.manager = std::make_unique<EditorRealmManager>();

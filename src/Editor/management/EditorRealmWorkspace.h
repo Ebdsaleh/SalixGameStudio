@@ -20,6 +20,8 @@ namespace Salix {
         std::uint64_t id() const;
         const std::filesystem::path& source_path() const;
         const std::string& source_bytes() const;
+        // Persistent native identity, empty for plain/legacy/unsaved documents.
+        const std::string& document_guid() const;
         const std::string& name() const;
         void set_name(const std::string& name);
         const EditorRealmManager& manager() const;

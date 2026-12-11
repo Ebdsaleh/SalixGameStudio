@@ -1,3 +1,4 @@
+#include <Salix/management/RealmFormat.h>
 #include <doctest.h>
 #include <Salix/management/ProjectDescriptor.h>
 #include <Salix/management/ProjectManager.h>
@@ -439,5 +440,40 @@ TEST_SUITE("CRI078a1_ProjectDescriptorSave") {
         const auto broken=temp.write("Broken.salixproj","invalid");
         CHECK_FALSE(read_project_descriptor_snapshot(broken,config,bytes,error));
         CHECK(bytes==json);CHECK(config.project_data.project_name=="Edited JSON");
+    }
+}
+
+TEST_SUITE("CRI078c2_ProjectDescriptor") {
+    using namespace Salix;
+    TEST_CASE("Native starting Realm preflight distinguishes envelope and suffix without changing the descriptor") {
+        DescriptorRoot temp;
+        fs::create_directories(temp.root/"Assets/Realms");
+        const auto native=temp.root/"Assets/Realms/start.realmy";
+        const auto descriptor_bytes=replace(yaml,"Assets/Realms/start.yaml","Assets/Realms/start.realmy");
+        const auto descriptor=temp.write("Native.salixproj",descriptor_bytes);
+        const std::string plain="RealmFileVersion: 1.0\nSettings: {name: Main}\nEntities: []\n";
+        std::string error,saved="old";
+        const auto encoded=encode_native_realm_yaml(YAML::Load(plain),
+            "12345678-90ab-4cde-8123-456789abcdef",error);
+        REQUIRE(encoded.has_value());
+        temp.write("Assets/Realms/start.realmy",*encoded);
+        ProjectConfig config;fs::path source;
+        REQUIRE(read_editor_project_selection_snapshot(descriptor,config,source,saved,error));
+        CHECK(fs::equivalent(source,native));
+        CHECK(saved==descriptor_bytes);
+        CHECK(config.project_data.starting_realm=="Start");
+        temp.write("Assets/Realms/start.realmy",plain);
+        CHECK_FALSE(read_editor_project_selection_snapshot(descriptor,config,source,saved,error));
+        CHECK(saved==descriptor_bytes);
+        CHECK(fs::equivalent(source,native));
+        temp.write("Assets/Realms/start.realmy",*encoded);
+        temp.write("Assets/Realms/start.yaml",*encoded);
+        const auto wrong=temp.write("Wrong.salixproj",yaml);
+        CHECK_FALSE(read_editor_project_selection_snapshot(wrong,config,source,saved,error));
+        CHECK(saved==descriptor_bytes);
+        CHECK(fs::equivalent(source,native));
+        temp.write("Assets/Realms/start.yaml",plain);
+        REQUIRE(read_editor_project_selection_snapshot(wrong,config,source,saved,error));
+        CHECK(source.filename()=="start.yaml");
     }
 }

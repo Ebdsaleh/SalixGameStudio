@@ -1,3 +1,4 @@
+#include <Salix/management/RealmFormat.h>
 // Tests for Editor/management/RealmLoader.
 #ifndef IMGUI_DEFINE_MATH_OPERATORS
 #define IMGUI_DEFINE_MATH_OPERATORS
@@ -1333,5 +1334,68 @@ Entities:
         CHECK(read_text(output.string())==before);
         CHECK_FALSE(fs::exists(root/"Outside.yaml"));CHECK_FALSE(fs::exists(parent/"NotDraft.json"));
         CHECK(std::distance(fs::directory_iterator(parent),fs::directory_iterator{})==1);
+    }
+}
+
+TEST_SUITE("CRI078c2_RealmLoader") {
+    using namespace EditorCri;
+    TEST_CASE("Path-aware strict read preserves native identity and rejects wrong suffix or graph") {
+        const std::string guid="12345678-90ab-4cde-8123-456789abcdef";
+        const auto payload=YAML::Load("RealmFileVersion: 1.0\nSettings: {name: Native}\nEntities: [{id: 12, name: Child, parent: 11}, {id: 11, name: Parent}]\n");
+        std::string error,identity="sentinel";
+        const auto bytes=encode_native_realm_yaml(payload,guid,error);
+        REQUIRE(bytes.has_value());
+        auto parsed=read_authored_realm_source(*bytes,"Native.RLMY",&identity);
+        REQUIRE(parsed.document.has_value());
+        CHECK(identity==guid);
+        REQUIRE(parsed.document->entities.size()==2);
+        CHECK(parsed.document->entities[0].parent_id==id(11));
+        REQUIRE(parsed.document->entities[1].child_ids.size()==1);
+        CHECK(parsed.document->entities[1].child_ids[0]==id(12));
+        CHECK_FALSE(read_authored_realm_source(*bytes,"Wrong.yaml",&identity).document.has_value());
+        CHECK(identity==guid);
+        CHECK_FALSE(read_authored_realm_source(YAML::Dump(payload),"Wrong.realmy",&identity).document.has_value());
+        CHECK(identity==guid);
+        auto bad=YAML::Clone(payload);bad["Entities"][0]["parent"]=99;
+        const auto bad_bytes=encode_native_realm_yaml(bad,guid,error);
+        REQUIRE(bad_bytes.has_value());
+        CHECK_FALSE(read_authored_realm_source(*bad_bytes,"Bad.realmy",&identity).document.has_value());
+        CHECK(identity==guid);
+        auto high=YAML::Load("RealmFileVersion: 1.0\nSettings: {name: High}\nEntities: [{id: 18446744073709551615, name: Root}]\n");
+        const auto high_bytes=encode_native_realm_yaml(high,guid,error);
+        REQUIRE(high_bytes.has_value());
+        auto rejected=read_authored_realm_source(*high_bytes,"High.rlmy",&identity);
+        CHECK_FALSE(rejected.document.has_value());
+        CHECK(rejected.error.find("allocation headroom")!=std::string::npos);
+        CHECK(identity==guid);
+        REQUIRE(read_authored_realm_source(YAML::Dump(payload),"Legacy.realm",&identity).document.has_value());
+        CHECK(identity.empty());
+    }
+
+    TEST_CASE("Native file conversion accepts a valid authored starter while recovery vector retains its contract") {
+        namespace fs=std::filesystem;
+        TempRealm temp;
+        const auto root=fs::path(temp.path()).parent_path();
+        const auto descriptor=root/"Starter.salixproj";
+        std::string error;
+        REQUIRE(create_authored_project(descriptor,error));
+        ProjectConfig config;fs::path plain;
+        REQUIRE(read_editor_project_selection(descriptor,config,plain,error));
+        const auto native=root/"Assets/Realms/Main.realmy";
+        const auto bytes=encode_native_realm_yaml(YAML::LoadFile(plain.string()),
+            "12345678-90ab-4cde-8123-456789abcdef",error);
+        REQUIRE(bytes.has_value());
+        {std::ofstream out(native,std::ios::binary);out<<*bytes;out.close();REQUIRE(out.good());}
+        auto parsed=read_planar_realm_for_conversion(native.string(),root.string());
+        INFO(parsed.error);
+        REQUIRE(parsed.document.has_value());
+        CHECK(parsed.document->main_camera_entity_id==id(11));
+        const auto legacy=load_archetypes_from_file(native.string());
+        REQUIRE(legacy.size()==1);
+        CHECK(legacy[0].id==id(11));
+        CHECK(legacy[0].name=="Main Camera");
+        {std::ofstream out(native,std::ios::binary|std::ios::trunc);out<<"Entities: []\n";}
+        CHECK(load_archetypes_from_file(native.string()).empty());
+        CHECK_FALSE(read_authored_realm_for_conversion(native.string()).document.has_value());
     }
 }

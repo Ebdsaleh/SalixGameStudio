@@ -4,6 +4,15 @@
 #include <stdexcept>
 #include <unordered_set>
 #include <utility>
+#include <fstream>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <Windows.h>
+#include <objbase.h>
 
 namespace Salix {
     RealmFileKind realm_file_kind(const std::filesystem::path& file) {
@@ -128,6 +137,51 @@ namespace Salix {
                         !same_tree(it->second, other->second)) return false;
             } else return false;
             return true;
+        }
+    }
+
+    std::optional<std::string> read_native_realm_bytes(
+        const std::filesystem::path& file, std::string& error) {
+        try {
+            require(std::filesystem::is_regular_file(file), "native Realm is not a regular file");
+            std::ifstream in(file, std::ios::binary);
+            require(in.is_open(), "cannot open native Realm");
+            std::string bytes;
+            char chunk[8192];
+            while (in.read(chunk, sizeof chunk) || in.gcount() != 0) {
+                const auto count = static_cast<std::size_t>(in.gcount());
+                require(count <= max_bytes - bytes.size(), "native Realm exceeds byte limit");
+                bytes.append(chunk, count);
+            }
+            require(!in.bad() && in.eof() && !bytes.empty(), "native Realm read failed or empty");
+            error.clear();
+            return bytes;
+        } catch (const std::exception& ex) {
+            error = std::string("Native Realm read: ") + ex.what();
+            return std::nullopt;
+        }
+    }
+
+    std::optional<std::string> create_realm_document_guid(std::string& error) {
+        try {
+            GUID id{};
+            require(SUCCEEDED(CoCreateGuid(&id)), "could not generate document GUID");
+            wchar_t formatted[39]{};
+            require(StringFromGUID2(id, formatted, 39) == 39, "could not format document GUID");
+            std::string result;
+            result.reserve(36);
+            for (std::size_t i = 1; i <= 36; ++i) {
+                auto ch = formatted[i];
+                if (ch >= L'A' && ch <= L'F') ch += L'a' - L'A';
+                require(ch <= 127, "unexpected GUID character");
+                result.push_back(static_cast<char>(ch));
+            }
+            check_guid(result);
+            error.clear();
+            return result;
+        } catch (const std::exception& ex) {
+            error = std::string("Native Realm identity: ") + ex.what();
+            return std::nullopt;
         }
     }
 

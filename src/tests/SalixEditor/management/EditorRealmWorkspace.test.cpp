@@ -1,3 +1,5 @@
+#include <Salix/management/RealmFormat.h>
+#include <Editor/management/RealmLoader.h>
 #include "../fixtures/ArchetypeFixtures.h"
 #include <Editor/management/EditorRealmWorkspace.h>
 #include <Editor/management/RealmSnapshot.h>
@@ -387,5 +389,116 @@ TEST_SUITE("CRI077h3d1_Workspace") {
         REQUIRE(w.create_new("Next",error));REQUIRE(w.active_document());
         CHECK(w.active_document()->id()>second_id);
         CHECK_FALSE(w.activate(second_id));CHECK(f.read(a)=="Entities: []\n");
+    }
+}
+
+TEST_SUITE("CRI078c2_RealmWorkspace") {
+    using namespace EditorCri;
+    TEST_CASE("Native Save As creates identity, ordinary Save retains it and another Save As is independent") {
+        WorkspaceFixture f;
+        const auto legacy=f.write(f.realms/"A.realm",f.authored("Alpha"));
+        const auto original=f.read(legacy);
+        const auto a=f.realms/"A.realmy",b=f.realms/"B.rlmy",plain=f.realms/"B.yaml";
+        EditorRealmWorkspace w(f.root);
+        std::string error,warning;
+        REQUIRE(w.open(legacy,error));
+        auto* doc=w.active_document();
+        REQUIRE(doc);
+        const auto session_id=doc->id();
+        CHECK(doc->document_guid().empty());
+        REQUIRE(w.save_active(a,error,warning));
+        REQUIRE_FALSE(doc->document_guid().empty());
+        const auto first_guid=doc->document_guid();
+        const auto first=f.read(a);
+        CHECK(doc->id()==session_id);
+        CHECK(f.read(legacy)==original);
+        REQUIRE(w.save_active({},error,warning));
+        CHECK(f.read(a)==first);
+        doc->set_name("Edited");
+        REQUIRE(w.save_active({},error,warning));
+        const auto edited=f.read(a);
+        CHECK(edited!=first);
+        CHECK(doc->document_guid()==first_guid);
+        CHECK_FALSE(doc->is_dirty());
+        auto decoded=decode_native_realm_yaml(edited,error);
+        REQUIRE(decoded.has_value());
+        CHECK(decoded->document_guid==first_guid);
+        CHECK(decoded->authored["Settings"]["name"].Scalar()=="Edited");
+        REQUIRE(w.save_active(b,error,warning));
+        REQUIRE_FALSE(doc->document_guid().empty());
+        CHECK(doc->document_guid()!=first_guid);
+        const auto second_guid=doc->document_guid(),second=f.read(b);
+        CHECK(doc->id()==session_id);
+        CHECK(f.read(a)==edited);
+        REQUIRE(w.open(a,error));
+        REQUIRE(w.size()==2);
+        CHECK(w.active_document()->document_guid()==first_guid);
+        REQUIRE(w.activate(session_id));
+        CHECK(w.active_document()->document_guid()==second_guid);
+        REQUIRE(w.save_active(plain,error,warning));
+        CHECK(doc->document_guid().empty());
+        CHECK(f.read(b)==second);
+        CHECK(read_authored_realm_text(f.read(plain)).document.has_value());
+        CHECK_FALSE(YAML::Load(f.read(plain))["SalixRealm"].IsDefined());
+        CHECK(f.read(legacy)==original);
+        CHECK(doc->id()==session_id);
+    }
+
+    TEST_CASE("Duplicate native GUID and external edit cannot replace retained authored work") {
+        WorkspaceFixture f;
+        const auto source=f.realms/"A.realmy",copy=f.realms/"Copied.rlmy";
+        std::string error,warning;
+        const auto bytes=encode_native_realm_yaml(YAML::Load(f.authored("Alpha")),
+            "12345678-90ab-4cde-8123-456789abcdef",error);
+        REQUIRE(bytes.has_value());
+        f.write(source,*bytes);f.write(copy,*bytes);
+        EditorRealmWorkspace w(f.root);
+        REQUIRE(w.open(source,error));
+        auto* doc=w.active_document();
+        REQUIRE(doc);
+        REQUIRE(w.open(source,error));
+        CHECK(w.size()==1);
+        CHECK_FALSE(w.open(copy,error));
+        CHECK(error.find("already open")!=std::string::npos);
+        CHECK(w.size()==1);
+        CHECK(w.active_document()==doc);
+        doc->set_name("Retained edit");
+        f.write(source,*bytes+"\n");
+        CHECK_FALSE(w.save_active({},error,warning));
+        CHECK(doc->is_dirty());
+        CHECK(doc->source_bytes()==*bytes);
+        CHECK(f.read(source)==*bytes+"\n");
+        CHECK(f.read(copy)==*bytes);
+        REQUIRE(w.save_active(f.realms/"Recovery.realmy",error,warning));
+        CHECK(doc->document_guid()!="12345678-90ab-4cde-8123-456789abcdef");
+        CHECK(f.read(source)==*bytes+"\n");
+        CHECK_FALSE(doc->is_dirty());
+    }
+
+    TEST_CASE("Mixed Save All preserves inactive native identity and first-saves an unnamed native document") {
+        WorkspaceFixture f;
+        const auto a=f.realms/"A.realmy",b=f.realms/"B.rlmy";
+        std::string error,warning;
+        const auto original=encode_native_realm_yaml(YAML::Load(f.authored("Alpha")),
+            "12345678-90ab-4cde-8123-456789abcdef",error);
+        REQUIRE(original.has_value());
+        f.write(a,*original);
+        EditorRealmWorkspace w(f.root);
+        REQUIRE(w.open(a,error));
+        auto* inactive=w.active_document();REQUIRE(inactive);
+        inactive->set_name("Alpha changed");
+        REQUIRE(w.create_new("Beta",error));
+        auto* active=w.active_document();REQUIRE(active!=inactive);
+        const auto reports=w.save_all({{active->id(),b}});
+        REQUIRE(reports.size()==2);
+        CHECK(reports[0].outcome==RealmSaveOutcome::Saved);
+        CHECK(reports[1].outcome==RealmSaveOutcome::Saved);
+        CHECK(w.active_document()==active);
+        CHECK(inactive->document_guid()=="12345678-90ab-4cde-8123-456789abcdef");
+        REQUIRE_FALSE(active->document_guid().empty());
+        CHECK(active->document_guid()!=inactive->document_guid());
+        CHECK_FALSE(inactive->is_dirty());CHECK_FALSE(active->is_dirty());
+        CHECK(f.read(a)==inactive->source_bytes());CHECK(f.read(b)==active->source_bytes());
+        CHECK(f.read(a)!=*original);
     }
 }
