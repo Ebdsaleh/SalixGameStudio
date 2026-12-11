@@ -1,0 +1,179 @@
+#include <doctest.h>
+#include <Salix/management/RealmFormat.h>
+#include <string>
+
+namespace {
+    using namespace Salix;
+    const std::string guid = "12345678-90ab-4cde-8123-456789abcdef";
+    const char* empty_realm = "RealmFileVersion: 1.0\nSettings: {name: Empty}\nEntities: []\n";
+    std::string native_bytes(const std::string& header, const std::string& realm =
+        "  RealmFileVersion: 1.0\n  Settings: {name: Empty}\n  Entities: []\n") {
+        return "SalixRealm:\n" + header + "Realm:\n" + realm;
+    }
+    const std::string valid_header =
+        "  format_version: 1\n  document_guid: " + guid + "\n";
+}
+
+TEST_SUITE("CRI078c1_RealmFormat") {
+    TEST_CASE("Realm suffix intent is ASCII case insensitive and not content detection") {
+        CHECK(realm_file_kind("Ghost.realm") == RealmFileKind::NativeBinary);
+        CHECK(realm_file_kind("Ghost.RLM") == RealmFileKind::NativeBinary);
+        CHECK(realm_file_kind("Ghost.realmy") == RealmFileKind::NativeYaml);
+        CHECK(realm_file_kind("Ghost.RLMY") == RealmFileKind::NativeYaml);
+        CHECK(realm_file_kind("Ghost.YAML") == RealmFileKind::InterchangeYaml);
+        CHECK(realm_file_kind("Ghost.yml") == RealmFileKind::InterchangeYaml);
+        CHECK(realm_file_kind("Ghost.realm.json") == RealmFileKind::Unknown);
+        CHECK(realm_file_kind("Ghost.salixproj") == RealmFileKind::Unknown);
+        CHECK(realm_file_kind("Ghost") == RealmFileKind::Unknown);
+        CHECK(realm_file_kind(std::filesystem::u8path(u8"\u6811/Ghost.REALMY")) ==
+            RealmFileKind::NativeYaml);
+    }
+
+    TEST_CASE("Native YAML roundtrip preserves identity and ordered authored raw properties") {
+        const auto authored = YAML::Load(R"(RealmFileVersion: 1.0
+Settings: {name: Ghost}
+Entities:
+  - id: 12
+    parent: 11
+    name: Child
+    visible: false
+    elements:
+      UnknownElement:
+        id: 22
+        visible: false
+        data:
+          first: !salix-example "001"
+          second: [null, "true", -0.5]
+  - id: 11
+    name: Parent
+)");
+        std::string error = "old error";
+        const auto before = YAML::Dump(authored);
+        const auto encoded = encode_native_realm_yaml(authored, guid, error);
+        REQUIRE(encoded.has_value());
+        CHECK(error.empty());
+        CHECK(YAML::Dump(authored) == before);
+        CHECK(encoded->back() == '\n');
+        auto result = decode_native_realm_yaml(*encoded, error);
+        REQUIRE(result.has_value());
+        CHECK(error.empty());
+        CHECK(result->document_guid == guid);
+        const auto& document = result->authored;
+        const auto entities = document["Entities"];
+        REQUIRE(entities.size() == 2);
+        CHECK(entities[0]["id"].as<int>() == 12);
+        CHECK(entities[0]["parent"].as<int>() == 11);
+        CHECK_FALSE(entities[0]["visible"].as<bool>());
+        CHECK(entities[1]["id"].as<int>() == 11);
+        const auto element = entities[0]["elements"]["UnknownElement"];
+        CHECK(element["id"].as<int>() == 22);
+        CHECK_FALSE(element["visible"].as<bool>());
+        const auto data = element["data"];
+        REQUIRE(data.size() == 2);
+        CHECK(data.begin()->first.Scalar() == "first");
+        CHECK(data["first"].Scalar() == "001");
+        CHECK(data["first"].Tag() == "!salix-example");
+        CHECK(data["second"][0].IsNull());
+        CHECK(data["second"][1].Scalar() == "true");
+        CHECK(data["second"][2].Scalar() == "-0.5");
+        CHECK_FALSE(document["SalixRealm"].IsDefined());
+        const auto again = encode_native_realm_yaml(document, guid, error);
+        REQUIRE(again.has_value());
+        CHECK(*again == *encoded);
+    }
+
+    TEST_CASE("Native YAML supports an empty Realm and clears stale diagnostics") {
+        std::string error = "stale";
+        const auto bytes = encode_native_realm_yaml(YAML::Load(empty_realm), guid, error);
+        REQUIRE(bytes.has_value());
+        CHECK(error.empty());
+        error = "stale";
+        const auto decoded = decode_native_realm_yaml(*bytes, error);
+        REQUIRE(decoded.has_value());
+        CHECK(error.empty());
+        CHECK(decoded->document_guid == guid);
+        CHECK(decoded->authored["Settings"]["name"].Scalar() == "Empty");
+        CHECK(decoded->authored["Entities"].IsSequence());
+        CHECK(decoded->authored["Entities"].size() == 0);
+    }
+
+    TEST_CASE("Both native codec directions reject malformed and nil document identities") {
+        const auto authored = YAML::Load(empty_realm);
+        for (const auto* invalid : {"", "123", "00000000-0000-0000-0000-000000000000",
+            "12345678-90AB-4cde-8123-456789abcdef", "12345678990ab-4cde-8123-456789abcdef",
+            "12345678-90ab-4cde-8123-456789abcdeg"}) {
+            std::string error;
+            CHECK_FALSE(encode_native_realm_yaml(authored, invalid, error).has_value());
+            CHECK_FALSE(error.empty());
+            const auto bytes = native_bytes(std::string("  format_version: 1\n  document_guid: \"") +
+                invalid + "\"\n");
+            CHECK_FALSE(decode_native_realm_yaml(bytes, error).has_value());
+            CHECK_FALSE(error.empty());
+        }
+    }
+
+    TEST_CASE("Native reader rejects legacy interchange, malformed and ambiguous envelopes") {
+        std::string error;
+        const std::string valid = native_bytes(valid_header);
+        REQUIRE(decode_native_realm_yaml(valid, error).has_value());
+        for (const auto& bytes : {std::string(empty_realm), std::string("not: [valid"),
+            native_bytes("  format_version: 2\n  document_guid: " + guid + "\n"),
+            native_bytes("  format_version: 1\n"),
+            native_bytes(valid_header + "  unexpected: true\n"),
+            native_bytes(valid_header + "  format_version: 1\n"),
+            native_bytes("  format_version: !custom 1\n  document_guid: " + guid + "\n"),
+            valid + "extra: true\n", valid + "---\n" + valid,
+            native_bytes(valid_header, "  RealmFileVersion: 2\n  Settings: {name: Test}\n  Entities: []\n"),
+            native_bytes(valid_header, "  RealmFileVersion: 1\n  Settings: {name: Test}\n  Entities: {}\n")}) {
+            CHECK_FALSE(decode_native_realm_yaml(bytes, error).has_value());
+            CHECK_FALSE(error.empty());
+        }
+        CHECK(decode_native_realm_yaml(valid, error).has_value());
+        CHECK(error.empty());
+    }
+
+    TEST_CASE("Native codec rejects ambiguous, undefined and excessively deep raw property trees") {
+        std::string error;
+        const auto duplicate = "  RealmFileVersion: 1\n  Settings: {name: Test}\n"
+            "  Entities: [{data: {value: 1, value: 2}}]\n";
+        CHECK_FALSE(decode_native_realm_yaml(native_bytes(valid_header, duplicate), error).has_value());
+        CHECK_FALSE(error.empty());
+        const auto duplicate_payload = YAML::Load(
+            "RealmFileVersion: 1\nSettings: {name: Test}\nEntities: [{data: {value: 1, value: 2}}]\n");
+        CHECK_FALSE(encode_native_realm_yaml(duplicate_payload, guid, error).has_value());
+        CHECK_FALSE(error.empty());
+        auto authored = YAML::Load(empty_realm);
+        YAML::Node nested(YAML::NodeType::Sequence);
+        nested.push_back(1);
+        for (unsigned i = 0; i < 66; ++i) {
+            YAML::Node parent(YAML::NodeType::Sequence);
+            parent.push_back(nested);
+            nested.reset(parent);
+        }
+        authored["Entities"].push_back(nested);
+        CHECK_FALSE(encode_native_realm_yaml(authored, guid, error).has_value());
+        CHECK_FALSE(error.empty());
+        CHECK_FALSE(decode_native_realm_yaml(native_bytes(valid_header,
+            "  RealmFileVersion: 1\n  Settings: {name: Test}\n  Entities: [&loop [*loop]]\n"),
+            error).has_value());
+        CHECK_FALSE(error.empty());
+        CHECK_FALSE(encode_native_realm_yaml(YAML::Node(YAML::NodeType::Undefined),
+            guid, error).has_value());
+        CHECK_FALSE(error.empty());
+    }
+
+    TEST_CASE("Native codec rejects oversized bytes and scalar data before publication") {
+        std::string error;
+        CHECK_FALSE(decode_native_realm_yaml("", error).has_value());
+        CHECK_FALSE(error.empty());
+        const std::string oversized(16u * 1024u * 1024u + 1u, 'x');
+        CHECK_FALSE(decode_native_realm_yaml(oversized, error).has_value());
+        CHECK_FALSE(error.empty());
+        auto authored = YAML::Load(empty_realm);
+        authored["Settings"]["name"] = oversized;
+        CHECK_FALSE(encode_native_realm_yaml(authored, guid, error).has_value());
+        CHECK_FALSE(error.empty());
+        CHECK(encode_native_realm_yaml(YAML::Load(empty_realm), guid, error).has_value());
+        CHECK(error.empty());
+    }
+}
