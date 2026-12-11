@@ -515,7 +515,8 @@ namespace Salix {
                  std::unique_ptr<Realm> restored_preview;
                  std::filesystem::path restored_source;
                  Camera* restored_camera=nullptr;
-                 if (pimpl->realm_workspace->restore_session(pimpl->project_workspace_file,
+                 if (engine_context.project_manager->workspace_persistence_enabled() &&
+                     pimpl->realm_workspace->restore_session(pimpl->project_workspace_file,
                          *pimpl->editor_context,[&](const EditorRealmDocument& doc) {
                              restored_source=doc.source_path();
                              restored_preview=pimpl->stage_realm_preview(doc,restored_camera);
@@ -1936,7 +1937,8 @@ namespace Salix {
     }
 
     void EditorState::Pimpl::persist_realm_session() {
-        if (!realm_workspace) return;
+        if (!realm_workspace || !editor_context || !editor_context->project_manager ||
+            !editor_context->project_manager->workspace_persistence_enabled()) return;
         // Best-effort Editor preference; successful Realm saves are not
         // rolled back or blocked by a preference publication failure.
         std::string detail;

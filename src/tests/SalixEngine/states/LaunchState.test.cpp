@@ -1486,6 +1486,13 @@ TEST_SUITE("CRI078b1c_Preferences") {
         REQUIRE(frame.activate_button("Preferences","Remember last project directory across restarts",[&]{state.update(0);}));
         CHECK(projects.project_navigation_persistence_enabled());
         CHECK_FALSE(std::filesystem::exists(paths.projects_directory));
+        CHECK(projects.workspace_persistence_enabled());
+        REQUIRE(frame.activate_button("Preferences","Remember and restore workspace automatically",[&]{state.update(0);}));
+        CHECK_FALSE(projects.workspace_persistence_enabled());
+        REQUIRE(std::filesystem::is_regular_file(paths.preferences_directory/"WorkspacePreferences.yaml"));
+        CHECK(projects.project_navigation_persistence_enabled());
+        REQUIRE(frame.activate_button("Preferences","Remember and restore workspace automatically",[&]{state.update(0);}));
+        CHECK(projects.workspace_persistence_enabled());
         REQUIRE(frame.activate_button("Preferences","Close",[&]{state.update(0);}));
         frame.run([&]{state.update(0);});
         CHECK_FALSE(ImGui::FindWindowByName("Preferences")->Active);

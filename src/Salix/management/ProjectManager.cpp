@@ -47,6 +47,7 @@ namespace Salix {
         std::string loaded_project_directory;
         std::filesystem::path last_editor_project_directory;
         project_navigation::Preferences navigation_preferences;
+        project_navigation::WorkspacePreferences workspace_preferences;
         UserStoragePaths user_storage_paths;
     };
 
@@ -55,6 +56,7 @@ namespace Salix {
     ProjectManager::ProjectManager(const UserStoragePaths& storage_paths) : ProjectManager() {
         pimpl->user_storage_paths = storage_paths;
         pimpl->last_editor_project_directory = pimpl->navigation_preferences.load(storage_paths.preferences_directory);
+        pimpl->workspace_preferences.load(storage_paths.preferences_directory);
     }
     ProjectManager::~ProjectManager() = default;
 
@@ -120,6 +122,20 @@ namespace Salix {
     }
     bool ProjectManager::set_project_navigation_persistence(bool enabled) {
         return pimpl->navigation_preferences.set_enabled(enabled,pimpl->last_editor_project_directory);
+    }
+    bool ProjectManager::workspace_persistence_enabled() const {
+        return pimpl->workspace_preferences.is_enabled();
+    }
+    bool ProjectManager::workspace_persistence_available() const {
+        return pimpl->workspace_preferences.is_available();
+    }
+    std::string ProjectManager::workspace_persistence_diagnostic() const {
+        if (pimpl->user_storage_paths.preferences_directory.empty())
+            return "Preferences storage is unavailable or disabled for this host.";
+        return pimpl->workspace_preferences.diagnostic();
+    }
+    bool ProjectManager::set_workspace_persistence(bool enabled) {
+        return pimpl->workspace_preferences.set_enabled(enabled);
     }
     bool ProjectManager::prepare_preferences_folder(std::string& error) const {
         return project_navigation::prepare_preferences_directory(pimpl->user_storage_paths.preferences_directory,error);

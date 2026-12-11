@@ -274,3 +274,66 @@ TEST_SUITE("CRI078b1c_Preferences") {
         CHECK(fs::is_regular_file(f.paths.preferences_directory));
     }
 }
+
+TEST_SUITE("CRI078b6_WorkspacePreferences") {
+    TEST_CASE("Workspace policy is independent of navigation and persists across manager lifetimes") {
+        NavigationFixture f;
+        const auto file=f.paths.preferences_directory/L"WorkspacePreferences.yaml";
+        Salix::ProjectManager manager(f.paths);
+        CHECK(manager.workspace_persistence_enabled());
+        CHECK(manager.workspace_persistence_available());
+        CHECK_FALSE(fs::exists(f.paths.preferences_directory));
+        manager.remember_editor_project_directory(f.first.string());
+        const auto navigation=f.bytes();
+        REQUIRE(manager.set_workspace_persistence(false));
+        CHECK_FALSE(manager.workspace_persistence_enabled());
+        REQUIRE(fs::is_regular_file(file));
+        auto read=[&]{std::ifstream in(file,std::ios::binary);REQUIRE(in.is_open());
+            return std::string(std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>());};
+        CHECK(read()=="format_version: 1\nremember_workspace: false\n");
+        CHECK(f.bytes()==navigation);
+        Salix::ProjectManager restored(f.paths);
+        CHECK_FALSE(restored.workspace_persistence_enabled());
+        CHECK(restored.editor_project_browse_directory()==f.first.string());
+        REQUIRE(restored.set_workspace_persistence(true));
+        CHECK(read()=="format_version: 1\nremember_workspace: true\n");
+        CHECK(f.bytes()==navigation);
+        Salix::ProjectManager fresh(f.paths);CHECK(fresh.workspace_persistence_enabled());
+        CHECK_FALSE(fs::exists(f.paths.cache_directory));
+    }
+
+    TEST_CASE("Malformed workspace preference disables automatic session policy without altering navigation") {
+        NavigationFixture f;f.write(yaml(f.first));
+        const auto navigation=f.bytes(),invalid=std::string("format_version: 2\nremember_workspace: true\n");
+        const auto file=f.paths.preferences_directory/L"WorkspacePreferences.yaml";
+        {std::ofstream out(file,std::ios::binary);out<<invalid;}
+        Salix::ProjectManager manager(f.paths);
+        CHECK_FALSE(manager.workspace_persistence_enabled());
+        CHECK_FALSE(manager.workspace_persistence_available());
+        CHECK_FALSE(manager.workspace_persistence_diagnostic().empty());
+        CHECK_FALSE(manager.set_workspace_persistence(true));
+        CHECK(manager.editor_project_browse_directory()==f.first.string());
+        CHECK(f.bytes()==navigation);
+        std::ifstream in(file,std::ios::binary);REQUIRE(in.is_open());
+        const std::string preserved{std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>()};
+        CHECK(preserved==invalid);
+    }
+
+    TEST_CASE("Workspace preference external conflict preserves bytes and previously verified policy") {
+        NavigationFixture f;Salix::ProjectManager manager(f.paths);
+        REQUIRE(manager.set_workspace_persistence(false));
+        const auto file=f.paths.preferences_directory/L"WorkspacePreferences.yaml";
+        const std::string external="# external\nformat_version: 1\nremember_workspace: false\n";
+        {std::ofstream out(file,std::ios::binary|std::ios::trunc);out<<external;}
+        CHECK_FALSE(manager.set_workspace_persistence(true));
+        CHECK_FALSE(manager.workspace_persistence_enabled());
+        CHECK_FALSE(manager.workspace_persistence_available());
+        std::ifstream in(file,std::ios::binary);REQUIRE(in.is_open());
+        const std::string preserved{std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>()};
+        CHECK(preserved==external);CHECK_FALSE(fs::exists(f.file()));
+        Salix::ProjectManager no_storage;
+        CHECK(no_storage.workspace_persistence_enabled());
+        CHECK_FALSE(no_storage.workspace_persistence_available());
+        CHECK_FALSE(no_storage.set_workspace_persistence(false));
+    }
+}

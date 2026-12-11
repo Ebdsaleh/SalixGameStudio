@@ -407,8 +407,14 @@ namespace {
 using namespace EditorCri;
 struct StateMenuFixture {
     GuiFrame gui; StartupFixture startup;
-    explicit StateMenuFixture(EngineInterface* engine=nullptr){
+    explicit StateMenuFixture(EngineInterface* engine=nullptr,Salix::ProjectManager* projects=nullptr){
         if(engine) startup.f.init.engine=engine;
+        if(projects) {
+            const auto root=std::filesystem::current_path();
+            projects->set_project_to_load((root/"fixture.salixproj").string());
+            projects->set_loaded_project_directory(root.string());
+            startup.f.init.project_manager=projects;
+        }
         startup.enter();startup.f.init.engine->is_running(true);
     }
     void frame(const char* open=nullptr){gui.frame([&]{
@@ -3271,5 +3277,54 @@ TEST_SUITE("CRI078b5_SaveWorkspace") {
         CHECK(entity->name=="Retained work");CHECK_FALSE(token.expired());
         CHECK(state.realm_workspace_for_testing()->active_document()->is_dirty());
         CHECK(f.startup.f.engine.is_running());
+    }
+}
+
+TEST_SUITE("CRI078b6_WorkspacePreferences") {
+    using namespace EditorCri;
+    TEST_CASE("Disabled automatic workspace policy keeps explicit snapshot and starts at declared Realm until reenabled") {
+        namespace fs=std::filesystem;
+        TempRealm storage;
+        const auto docs=fs::path(storage.path()).parent_path()/"Documents";
+        REQUIRE(fs::create_directory(docs));
+        const auto paths=Salix::derive_user_storage_paths(docs,{});
+        Salix::ProjectManager projects(paths);
+        REQUIRE(projects.set_workspace_persistence(false));
+        StateMenuActionFixture f(nullptr,&projects);
+        auto& state=f.startup.f.state;
+        auto frame=[&]{f.gui.frame([&]{state.update(.016f);});};
+        frame();frame();
+        const auto root=fs::current_path(),second=root/"Assets/Realms/Second.yaml";
+        const auto session=root/"fixture.salixproj.editor-workspace";
+        {std::ofstream out(second,std::ios::binary);out<<"Settings: {name: Second}\nEntities: []\n";}
+        const auto descriptor=read_text("fixture.salixproj"),realm=read_text("Assets/Realms/start.yaml");
+        const auto* workspace=state.realm_workspace_for_testing();REQUIRE(workspace);
+        const auto start=workspace->active_document()->id();
+        state.request_realm_open_for_testing(second.string());frame();REQUIRE(workspace->size()==2);
+        f.open("File");f.activate("Save Workspace");frame();
+        REQUIRE(state.realm_save_status_for_testing().find("Workspace saved:")==0);
+        const auto saved=read_text(session.string());
+        CHECK(saved.find("\"Second.yaml\"")!=std::string::npos);
+        state.request_realm_activate_for_testing(start);frame();frame();
+        REQUIRE(workspace->active_document()->id()==start);
+        state.request_exit_for_testing();frame();
+        REQUIRE_FALSE(f.startup.f.engine.is_running());
+        CHECK(read_text(session.string())==saved);
+        state.on_exit();
+        EditorState disabled;disabled.on_enter(f.startup.f.init);
+        const auto* fallback=disabled.realm_workspace_for_testing();REQUIRE(fallback);
+        REQUIRE(fallback->size()==1);
+        CHECK(fallback->active_document()->source_path().filename()=="start.yaml");
+        CHECK(read_text(session.string())==saved);
+        disabled.on_exit();
+        REQUIRE(projects.set_workspace_persistence(true));
+        EditorState enabled;enabled.on_enter(f.startup.f.init);
+        const auto* restored=enabled.realm_workspace_for_testing();REQUIRE(restored);
+        REQUIRE(restored->size()==2);
+        CHECK(restored->active_document()->source_path().filename()=="Second.yaml");
+        CHECK(read_text(session.string())==saved);
+        CHECK(read_text("fixture.salixproj")==descriptor);CHECK(read_text("Assets/Realms/start.yaml")==realm);
+        CHECK_FALSE(fs::exists(paths.preferences_directory/"ProjectNavigation.yaml"));
+        enabled.on_exit();
     }
 }

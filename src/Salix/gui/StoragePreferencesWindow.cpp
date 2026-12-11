@@ -17,7 +17,7 @@ namespace Salix {
     void draw_storage_preferences_window(ProjectManager* projects,bool& visible,std::string& status) {
         if (!visible) return;
         const auto* viewport=ImGui::GetMainViewport();
-        ImGui::SetNextWindowSize(ImVec2(560,340),ImGuiCond_Appearing);
+        ImGui::SetNextWindowSize(ImVec2(560,420),ImGuiCond_Appearing);
         ImGui::SetNextWindowPos(viewport->GetCenter(),ImGuiCond_Appearing,ImVec2(.5f,.5f));
         if (ImGui::Begin("Preferences",&visible,ImGuiWindowFlags_NoDocking|ImGuiWindowFlags_NoSavedSettings)) {
             ImGui::TextUnformatted("Storage and project navigation");
@@ -39,6 +39,17 @@ namespace Salix {
                 ImGui::TextWrapped("Session navigation remains available even when restart persistence is off.");
                 const auto diagnostic=projects->project_navigation_diagnostic();
                 if (!diagnostic.empty()) ImGui::TextWrapped("Storage diagnostic: %s",diagnostic.c_str());
+                ImGui::Separator();
+                bool workspace=projects->workspace_persistence_enabled();
+                ImGui::BeginDisabled(!projects->workspace_persistence_available());
+                if (ImGui::Checkbox("Remember and restore workspace automatically",&workspace)) {
+                    status=projects->set_workspace_persistence(workspace)
+                        ?"Workspace preference saved.":"Workspace preference change not verified; see diagnostic.";
+                }
+                ImGui::EndDisabled();
+                ImGui::TextWrapped("Applies on project open and authorized close/exit. Save Workspace remains available when off.");
+                const auto workspace_diagnostic=projects->workspace_persistence_diagnostic();
+                if (!workspace_diagnostic.empty()) ImGui::TextWrapped("Workspace diagnostic: %s",workspace_diagnostic.c_str());
                 ImGui::BeginDisabled(paths.preferences_directory.empty());
                 if (ImGui::Button("Open Preferences Folder")) {
                     std::string error;

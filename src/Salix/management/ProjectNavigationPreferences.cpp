@@ -239,6 +239,55 @@ namespace Salix::project_navigation {
         }
     }
 
+    namespace {
+        bool parse_workspace_policy(const std::string& bytes) {
+            const auto documents=YAML::LoadAll(bytes);
+            require(documents.size()==1,"Expected one workspace preferences document");
+            const auto root=documents.front();
+            exact_fields(root,{"format_version","remember_workspace"});
+            const auto version=root["format_version"],remember=root["remember_workspace"];
+            require(version.IsScalar() && plain_tag(version) && version.Scalar()=="1",
+                "Unsupported workspace preference version");
+            require(remember.IsScalar() && plain_tag(remember) &&
+                (remember.Scalar()=="true" || remember.Scalar()=="false"),
+                "Invalid workspace preference value");
+            return remember.Scalar()=="true";
+        }
+    }
+
+    void WorkspacePreferences::load(const fs::path& directory) {
+        if (directory.empty()) return;
+        try {
+            require(absolute_path(directory) && directory.filename()==L"Preferences" &&
+                directory.parent_path().filename()==L"Salix Game Studio",
+                "Invalid injected Preferences location");
+            file=directory/L"WorkspacePreferences.yaml";
+            baseline=snapshot(file);
+            if (baseline) enabled=parse_workspace_policy(*baseline);
+        } catch(const std::exception& e) {
+            // An unreadable policy is not consent to replace a saved session.
+            enabled=false;
+            blocked=true;error=e.what();
+            std::cerr<<"[Editor Workspace] Automatic session persistence unavailable: "<<error<<'\n';
+        }
+    }
+
+    bool WorkspacePreferences::set_enabled(bool value) {
+        if (!is_available()) return false;
+        try {
+            require(snapshot(file)==baseline,"Workspace preferences changed externally; restart before retrying");
+            if (value==enabled) return true;
+            auto bytes=std::string("format_version: 1\nremember_workspace: ")+(value?"true\n":"false\n");
+            require(parse_workspace_policy(bytes)==value,"Workspace preference roundtrip mismatch");
+            publish(file,baseline,bytes);
+            baseline=std::move(bytes);enabled=value;return true;
+        } catch(const std::exception& e) {
+            blocked=true;error=e.what();
+            std::cerr<<"[Editor Workspace] Preference change not verified: "<<error<<'\n';
+            return false;
+        }
+    }
+
     bool prepare_preferences_directory(const fs::path& directory,std::string& error) {
         error.clear();
         try {

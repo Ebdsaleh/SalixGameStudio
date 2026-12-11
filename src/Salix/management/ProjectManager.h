@@ -87,6 +87,12 @@ namespace Salix {
             bool project_navigation_persistence_available() const;
             std::string project_navigation_diagnostic() const;
             bool set_project_navigation_persistence(bool enabled);
+            // Personal automatic workspace save/restore policy, independent of
+            // navigation and explicit Save Workspace.
+            bool workspace_persistence_enabled() const;
+            bool workspace_persistence_available() const;
+            std::string workspace_persistence_diagnostic() const;
+            bool set_workspace_persistence(bool enabled);
             // Explicit user actions; no preferences file created by folder opening.
             bool prepare_preferences_folder(std::string& error) const;
             bool open_preferences_folder(std::string& error) const;
