@@ -1932,10 +1932,21 @@ namespace Salix {
             return;
         }
         try {
+            // Realm save/discard consent is not project configuration consent.
+            // Recheck after queued edits and after any Realm confirmation.
+            // Cancel the transition so the ordinary Save Project path is
+            // available, including its explicit Save As collection and
+            // exact descriptor conflict checks. Never implicitly discard config.
+            if (!project_configuration_matches_snapshot(ctx->project_config,project_descriptor_bytes)) {
+                exit_status="Project transition blocked: Save Project to resolve configuration changes first.";
+                realm_open_status=exit_status;show_realm_status=true;
+                *exit_request=false;exit_confirmation=false;close_project_requested=false;
+                open_project_target.clear();new_project_target=false;new_project_created=false;
+                exit_documents.clear();exit_stamps.clear();
+                return;
+            }
             if (!open_project_target.empty()) {
                 ProjectConfig config;std::filesystem::path realm;std::string error;
-                if (!project_configuration_matches_snapshot(ctx->project_config,project_descriptor_bytes))
-                    throw std::runtime_error("Save Project to resolve configuration changes first.");
                 if (!new_project_target && !read_editor_project_selection(open_project_target,config,realm,error))
                     throw std::runtime_error("Selected project is no longer valid: "+error);
             }
@@ -2127,6 +2138,9 @@ namespace Salix {
                 if (ImGui::MenuItem("Save Project",nullptr,false,
                         realm_ui_ready() && !session_dialog_open() && !project_descriptor_bytes.empty()))
                     request_project_save();
+                if (editor_context && !project_descriptor_bytes.empty() &&
+                    !project_configuration_matches_snapshot(editor_context->project_config,project_descriptor_bytes))
+                    ImGui::TextUnformatted("Project configuration has unsaved changes.");
                 if (ImGui::MenuItem("Close Project",nullptr,false,close_project_ready())) request_close_project();
                 if (close_project_requested && !exit_status.empty())
                     ImGui::TextWrapped("%s",exit_status.c_str());

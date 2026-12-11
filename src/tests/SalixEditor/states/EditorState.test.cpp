@@ -3070,3 +3070,95 @@ TEST_SUITE("CRI078b3_NewProject") {
         CHECK(std::filesystem::is_empty(target));CHECK(read_text("fixture.salixproj")==original);
     }
 }
+
+TEST_SUITE("CRI078b4_ConfigurationProtection") {
+    using namespace EditorCri;
+    TEST_CASE("File Exit retains modified configuration and permits explicit Save Project then exit") {
+        StateMenuActionFixture f;auto& state=f.startup.f.state;
+        auto frame=[&]{f.gui.frame([&]{state.update(.016f);});};
+        frame();frame();
+        auto* ctx=state.get_context_for_testing();REQUIRE(ctx);
+        auto& engine=f.startup.f.engine;
+        engine.is_running(true);
+        auto token=ctx->realm_edit_token();
+        const auto original=read_text("fixture.salixproj");
+        const auto realm=read_text("Assets/Realms/start.yaml");
+        ctx->project_config.project_data.project_name="Retained configuration";
+        f.open("File");f.activate("Exit");frame();
+        CHECK(engine.is_running());CHECK_FALSE(token.expired());
+        CHECK_FALSE(state.exit_confirmation_for_testing());
+        CHECK(state.exit_status_for_testing().find("Save Project")!=std::string::npos);
+        CHECK(ctx->project_config.project_data.project_name=="Retained configuration");
+        CHECK(read_text("fixture.salixproj")==original);
+        CHECK(read_text("Assets/Realms/start.yaml")==realm);
+        CHECK_FALSE(std::filesystem::exists("fixture.salixproj.editor-workspace"));
+        f.open("File");f.activate("Save Project");frame();frame();
+        REQUIRE(state.realm_save_status_for_testing().find("Project saved:")==0);
+        CHECK(read_text("fixture.salixproj").find("Retained configuration")!=std::string::npos);
+        f.open("File");f.activate("Exit");frame();
+        CHECK_FALSE(engine.is_running());CHECK(token.expired());
+        CHECK(read_text("Assets/Realms/start.yaml")==realm);
+    }
+
+    TEST_CASE("Close Project and native close reject unsaved configuration even when Realms are clean") {
+        Salix::Engine engine;StateMenuActionFixture f(&engine);
+        auto& state=f.startup.f.state;
+        auto frame=[&]{f.gui.frame([&]{state.update(.016f);});};
+        frame();frame();
+        auto* ctx=state.get_context_for_testing();REQUIRE(ctx);
+        auto token=ctx->realm_edit_token();
+        const auto before=read_text("fixture.salixproj");
+        const auto* workspace=state.realm_workspace_for_testing();REQUIRE(workspace);
+        REQUIRE_FALSE(workspace->active_document()->is_dirty());
+        ctx->project_config.project_data.project_name="Configuration only";
+        f.open("File");f.activate("Close Project");frame();
+        CHECK_FALSE(state.close_project_requested_for_testing());
+        CHECK_FALSE(state.exit_confirmation_for_testing());
+        CHECK(state.exit_status_for_testing().find("Save Project")!=std::string::npos);
+        CHECK(engine.is_running());CHECK_FALSE(token.expired());
+        Salix::ApplicationEventListener listener;REQUIRE(listener.initialize(&engine));
+        WindowCloseEvent close;listener.on_event(close);frame();
+        CHECK(engine.is_running());CHECK_FALSE(token.expired());
+        CHECK(state.exit_status_for_testing().find("Save Project")!=std::string::npos);
+        CHECK(ctx->project_config.project_data.project_name=="Configuration only");
+        CHECK(read_text("fixture.salixproj")==before);
+        CHECK_FALSE(std::filesystem::exists("fixture.salixproj.editor-workspace"));
+        CHECK_FALSE(engine.return_to_launcher_pending_for_testing());
+    }
+
+    TEST_CASE("Late configuration change invalidates Realm discard consent and failed Save Project retains config") {
+        Salix::Engine engine;StateMenuActionFixture f(&engine);
+        auto& state=f.startup.f.state;
+        auto frame=[&]{f.gui.frame([&]{state.update(.016f);});};
+        frame();frame();
+        auto* ctx=state.get_context_for_testing();REQUIRE(ctx);
+        auto token=ctx->realm_edit_token();
+        const auto realm=read_text("Assets/Realms/start.yaml");
+        ctx->editor_realm_manager->get_archetype(id(11))->name="Dirty Realm";
+        state.request_close_project_for_testing();frame();
+        REQUIRE(state.exit_confirmation_for_testing());
+        ctx->project_config.project_data.project_name="Late configuration";
+        state.resolve_exit_for_testing(false,true);frame();
+        CHECK_FALSE(state.close_project_requested_for_testing());
+        CHECK_FALSE(state.exit_confirmation_for_testing());
+        CHECK(state.exit_status_for_testing().find("Save Project")!=std::string::npos);
+        CHECK(engine.is_running());CHECK_FALSE(token.expired());
+        CHECK(read_text("Assets/Realms/start.yaml")==realm);
+        CHECK(state.realm_workspace_for_testing()->active_document()->is_dirty());
+        CHECK_FALSE(engine.return_to_launcher_pending_for_testing());
+        // The existing descriptor conflict protection remains authoritative.
+        {std::ofstream out("fixture.salixproj",std::ios::binary|std::ios::app);out<<"# external edit\n";}
+        const auto external=read_text("fixture.salixproj");
+        f.open("File");f.activate("Save Project");frame();frame();
+        REQUIRE(state.realm_save_status_for_testing().find("configuration rejected")!=std::string::npos);
+        CHECK(read_text("fixture.salixproj")==external);
+        CHECK(ctx->project_config.project_data.project_name=="Late configuration");
+        CHECK_FALSE(state.realm_workspace_for_testing()->active_document()->is_dirty());
+        CHECK(read_text("Assets/Realms/start.yaml").find("Dirty Realm")!=std::string::npos);
+        state.request_exit_for_testing();frame();
+        CHECK(engine.is_running());CHECK_FALSE(token.expired());
+        CHECK(state.exit_status_for_testing().find("Save Project")!=std::string::npos);
+        CHECK(read_text("fixture.salixproj")==external);
+        CHECK_FALSE(std::filesystem::exists("fixture.salixproj.editor-workspace"));
+    }
+}
