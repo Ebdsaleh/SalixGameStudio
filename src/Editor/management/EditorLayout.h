@@ -1,9 +1,13 @@
 #pragma once
+#include <Salix/core/Core.h>
+#include <optional>
 #include <array>
 #include <filesystem>
 #include <string>
 #include <vector>
 #include <imgui/imgui.h>
+
+namespace Salix { class ProjectManager; struct UserStoragePaths; }
 
 namespace Salix::editor_layout {
     // Private Editor workspace data, separate from project/Realm serialization.
@@ -27,7 +31,20 @@ namespace Salix::editor_layout {
         std::array<Panel,titles.size()> panels;
     };
     Layout initial_layout();
-    std::filesystem::path user_default_path();
+    // Session-owned personal layout store. The host supplies resolved paths;
+    // no environment discovery, implicit writes on configuration, or CWD changes.
+    class PersonalLayout {
+    public:
+        EDITOR_API void configure(const UserStoragePaths&);
+        EDITOR_API bool restore(const ProjectManager&,Layout&,std::string& detail);
+        EDITOR_API bool save(const ProjectManager&,const Layout&,std::string& detail);
+        const std::filesystem::path& path() const {return file;}
+    private:
+        std::filesystem::path file,legacy;
+        std::optional<std::string> baseline;
+        std::string blocked_reason;
+        bool baseline_valid=true;
+    };
     bool read(const std::filesystem::path&,Layout&,std::string& error);
     bool write(const std::filesystem::path&,const Layout&,std::string& error);
     // Called only on the ImGui thread, with the Editor host begun but

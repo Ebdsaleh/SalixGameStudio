@@ -157,6 +157,7 @@ namespace Salix {
         bool show_camera_debug_window = true;
         bool layout_pending=true;
         std::filesystem::path project_layout_file,default_layout_file,project_workspace_file;
+        editor_layout::PersonalLayout personal_layout;
         void persist_realm_session();
         enum class LayoutAction { None, SaveProject, SaveDefault, RestoreProject, RestoreDefault };
         LayoutAction layout_action=LayoutAction::None;
@@ -266,6 +267,7 @@ namespace Salix {
         pimpl->project_layout_file.clear();
         pimpl->project_workspace_file.clear();
         pimpl->default_layout_file.clear();
+        pimpl->personal_layout=editor_layout::PersonalLayout{};
         pimpl->is_first_frame=true;
         pimpl->pending_export.reset();
         pimpl->show_export_window=false;
@@ -330,11 +332,12 @@ namespace Salix {
             (project_config.project_data.project_file_name+".editor-layout");
         pimpl->project_workspace_file=pimpl->export_project_root/
             (project_config.project_data.project_file_name+".editor-workspace");
-        pimpl->default_layout_file=editor_layout::user_default_path();
 #ifdef SALIX_TESTS_ENABLED
         if (!pimpl->test_default_layout_file.empty())
             pimpl->default_layout_file=pimpl->test_default_layout_file;
+        else
 #endif
+            pimpl->personal_layout.configure(engine_context.project_manager->user_storage_paths());
         pimpl->editor_context->project_config=std::move(project_config);
         log_file << "[DEBUG] Creating PanelManager..." << std::endl;
         pimpl->panel_manager = std::make_unique<PanelManager>();
@@ -2217,11 +2220,19 @@ namespace Salix {
             editor_layout::Layout l;std::string error;
             if ((initial||project) && editor_layout::read(project_layout_file,l,error))
                 layout_status="Restored project layout.";
-            else if ((initial||defaults) && editor_layout::read(default_layout_file,l,error))
-                layout_status="Restored personal default layout.";
+            else if ((initial||defaults) && [&] {
+                if(!default_layout_file.empty()) {
+                    if(!editor_layout::read(default_layout_file,l,error)) return false;
+                    layout_status="Restored personal default layout.";return true;
+                }
+                if(!personal_layout.restore(*editor_context->project_manager,l,error)) return false;
+                layout_status=error;return true;
+            }()) { /* restored above */ }
             else if(initial) {
                 l=editor_layout::initial_layout();
                 layout_status="Using initial captured docking layout.";
+                if(!personal_layout.path().empty() && !error.empty())
+                    layout_status+=" Personal layout: "+error;
             } else {
                 layout_status="Restore rejected: "+error;
                 return;
@@ -2238,11 +2249,13 @@ namespace Salix {
         layout_action=LayoutAction::None;
         try {
             const auto l=editor_layout::capture(id,size,layout_visibility());
-            const auto file=defaults?default_layout_file:project_layout_file;
+            const bool personal=defaults && default_layout_file.empty();
+            const auto file=personal?personal_layout.path():(defaults?default_layout_file:project_layout_file);
             if(file.empty()) throw std::runtime_error("layout path unavailable");
-            if(defaults) std::filesystem::create_directories(file.parent_path());
+            if(defaults && !personal) std::filesystem::create_directories(file.parent_path());
             std::string error;
-            if(editor_layout::write(file,l,error)) {
+            if(personal?personal_layout.save(*editor_context->project_manager,l,error):
+                        editor_layout::write(file,l,error)) {
                 layout_status="Saved layout: "+file.string();
                 if(!error.empty()) layout_status+="; warning: "+error;
             } else layout_status="Save rejected: "+error;

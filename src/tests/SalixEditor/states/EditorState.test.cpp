@@ -2952,3 +2952,49 @@ TEST_SUITE("CRI078b1c_Preferences") {
         CHECK(read_text("Assets/Realms/start.yaml")==realm);
     }
 }
+
+TEST_SUITE("CRI078b2_PersonalLayout") {
+    using namespace EditorCri;
+    TEST_CASE("Editor restores and saves personal layout using injected storage independently of project layout") {
+        namespace fs=std::filesystem;
+        // Manager must outlive the EditorState and its explicit exit.
+        std::unique_ptr<Salix::ProjectManager> projects;
+        GuiFrame gui;StartupFixture startup;
+        ImGui::GetIO().ConfigFlags|=ImGuiConfigFlags_DockingEnable;
+        const auto root=fs::current_path();
+        REQUIRE(fs::create_directory(root/"Documents"));
+        const auto paths=Salix::derive_user_storage_paths(root/"Documents",root/"Local");
+        const auto legacy=paths.cache_directory.parent_path()/"EditorLayout.v1";
+        const auto current=paths.preferences_directory/"EditorLayout.v1";
+        fs::create_directories(legacy.parent_path());
+        std::string original="SALIX_EDITOR_LAYOUT_V1\n1 0\nL 0\n";
+        for(int i=0;i<7;++i)
+            original+=std::string("0 ")+(i>=1 && i<=3?"1":"0")+" 0.1 0.1 0.4 0.4 0 -1\n";
+        {std::ofstream out(legacy,std::ios::binary);out<<original;out.close();REQUIRE(out.good());}
+        projects=std::make_unique<Salix::ProjectManager>(paths);
+        projects->set_project_to_load((root/"fixture.salixproj").string());
+        projects->set_loaded_project_directory(root.string());
+        startup.f.init.project_manager=projects.get();
+        const auto descriptor=read_text("fixture.salixproj"),realm=read_text("Assets/Realms/start.yaml");
+        startup.enter();
+        CHECK_FALSE(fs::exists(current));
+        auto& state=startup.f.state;
+        auto frame=[&]{gui.frame([&]{state.update(.016f);});};
+        frame();frame();
+        REQUIRE(fs::is_regular_file(current));CHECK(read_text(current.string())==original);
+        CHECK(state.layout_status_for_testing().find("Migrated")!=std::string::npos);
+        auto* tree=state.get_panel_for_testing("World Tree Panel");REQUIRE(tree);CHECK_FALSE(tree->get_visibility());
+        tree->set_visibility(true);state.request_layout_for_testing(true,true);frame();
+        INFO(state.layout_status_for_testing());
+        REQUIRE(state.layout_status_for_testing().find("Saved layout:")==0);
+        const auto saved=read_text(current.string());CHECK(saved!=original);
+        CHECK(read_text(legacy.string())==original);
+        CHECK_FALSE(fs::exists("fixture.salixproj.editor-layout"));
+        state.request_layout_for_testing(true,false);frame();
+        CHECK(fs::is_regular_file("fixture.salixproj.editor-layout"));
+        CHECK(read_text(current.string())==saved);
+        CHECK(read_text("fixture.salixproj")==descriptor);CHECK(read_text("Assets/Realms/start.yaml")==realm);
+        CHECK_FALSE(fs::exists(paths.preferences_directory/"ProjectNavigation.yaml"));
+        CHECK_FALSE(fs::exists(paths.cache_directory));
+    }
+}

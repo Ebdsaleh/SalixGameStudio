@@ -1,5 +1,7 @@
 #define IMGUI_HAS_DOCK
 #include <Editor/management/EditorLayout.h>
+#include <Salix/management/ProjectManager.h>
+#include <Salix/management/UserStoragePaths.h>
 #include <imgui/imgui_internal.h>
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -12,7 +14,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
-#include <cstdlib>
+#include <iostream>
 #include <fstream>
 #include <iomanip>
 #include <locale>
@@ -121,15 +123,138 @@ namespace Salix::editor_layout {
         return l;
     }
 
-    fs::path user_default_path() {
-        wchar_t* raw=nullptr;
-        std::size_t count=0;
-        const auto status=_wdupenv_s(&raw,&count,L"LOCALAPPDATA");
-        const std::unique_ptr<wchar_t,decltype(&std::free)> env(raw,&std::free);
-        if (status!=0 || !env || count<=1 || !*env.get()) return {};
-        const fs::path root(env.get());
-        if (!root.is_absolute()) return {};
-        return root/"SalixGameStudio"/"EditorLayout.v1";
+    namespace {
+        Layout parse(const std::string& data) {
+            std::istringstream input(data);input.imbue(std::locale::classic());
+            std::string version;std::size_t count=0;
+            require(bool(input>>version>>count) && version=="SALIX_EDITOR_LAYOUT_V1" &&
+                count>0 && count<=max_nodes,"unsupported or malformed layout header");
+            Layout l;l.nodes.resize(count);
+            require(bool(input>>l.central_leaf),"missing central layout leaf");
+            for(auto& n:l.nodes) require(bool(input>>n.axis>>n.ratio),"malformed layout node");
+            for(auto& p:l.panels)
+                require(bool(input>>p.leaf>>p.visible>>p.x>>p.y>>p.w>>p.h>>p.collapsed>>p.order),"malformed layout panel");
+            input>>std::ws;require(input.eof(),"unexpected layout data");
+            validate(l);return l;
+        }
+
+        // Missing is not synonymous with unreadable/offline/unsupported.
+        std::optional<std::string> personal_snapshot(const fs::path& file) {
+            require(file.is_absolute(),"personal layout path unavailable");
+            const auto attrs=GetFileAttributesW(file.c_str());
+            if(attrs==INVALID_FILE_ATTRIBUTES) {
+                const auto code=GetLastError();
+                if(code==ERROR_FILE_NOT_FOUND || code==ERROR_PATH_NOT_FOUND) return std::nullopt;
+                throw std::system_error(static_cast<int>(code),std::system_category(),"personal layout attributes");
+            }
+            require(!(attrs&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE)) &&
+                fs::is_regular_file(file) && fs::hard_link_count(file)==1,
+                "personal layout is not an available ordinary single-link file");
+            std::ifstream in(file,std::ios::binary);
+            require(in.is_open(),"could not open personal layout");
+            std::string bytes(max_bytes+1,'\0');
+            in.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));
+            require(!in.bad() && (in.eof() || !in.fail()),"personal layout read failed");
+            bytes.resize(static_cast<std::size_t>(in.gcount()));
+            require(bytes.size()<=max_bytes && bytes.find('\0')==std::string::npos,"invalid personal layout bytes");
+            return bytes;
+        }
+
+        void publish_personal(const fs::path& file,const std::optional<std::string>& expected,
+                              const std::string& bytes,const ProjectManager& projects) {
+            require(file.parent_path()==projects.user_storage_paths().preferences_directory,
+                "personal layout destination is not the configured Preferences directory");
+            std::string detail;
+            if(!projects.prepare_preferences_folder(detail)) throw std::runtime_error(detail);
+            require(personal_snapshot(file)==expected,"personal layout changed externally; restart before saving");
+            struct Stage {
+                fs::path root;
+                ~Stage() {
+                    if(root.empty()) return;
+                    std::error_code file_error,dir_error;
+                    fs::remove(root/L"layout",file_error);fs::remove(root,dir_error);
+                    if(file_error || dir_error)
+                        std::cerr<<"[Editor Layout] Personal layout stage cleanup incomplete.\n";
+                }
+            } stage;
+            static std::atomic<unsigned long long> serial{0};
+            for(int i=0;i<32;++i) {
+                auto next=file.parent_path()/("salix-personal-layout-stage-"+std::to_string(
+                    std::chrono::steady_clock::now().time_since_epoch().count())+"-"+std::to_string(++serial));
+                if(fs::create_directory(next)) {stage.root=std::move(next);break;}
+            }
+            require(!stage.root.empty(),"could not reserve personal layout stage");
+            const auto staged=stage.root/L"layout";
+            std::ofstream out(staged,std::ios::binary);
+            out.write(bytes.data(),static_cast<std::streamsize>(bytes.size()));
+            out.close();
+            require(out.good() && personal_snapshot(staged)==std::optional<std::string>(bytes),
+                "personal layout stage verification failed");
+            (void)parse(bytes);
+            require(personal_snapshot(file)==expected,"personal layout changed externally; restart before saving");
+            const DWORD flags=MOVEFILE_WRITE_THROUGH|(expected?MOVEFILE_REPLACE_EXISTING:0);
+            if(!MoveFileExW(staged.c_str(),file.c_str(),flags))
+                throw std::system_error(static_cast<int>(GetLastError()),std::system_category(),"personal layout publication failed");
+            require(personal_snapshot(file)==std::optional<std::string>(bytes),
+                "personal layout published but readback could not be verified");
+        }
+    }
+
+    void PersonalLayout::configure(const UserStoragePaths& paths) {
+        file.clear();legacy.clear();baseline.reset();blocked_reason.clear();baseline_valid=true;
+        if(paths.cache_directory.is_absolute() && paths.cache_directory.filename()==L"Cache" &&
+           paths.cache_directory.parent_path().filename()==L"SalixGameStudio")
+            legacy=paths.cache_directory.parent_path()/L"EditorLayout.v1";
+        if(!paths.preferences_directory.is_absolute()) {
+            blocked_reason="personal layout storage unavailable";
+            return;
+        }
+        file=paths.preferences_directory/L"EditorLayout.v1";
+        try {
+            baseline=personal_snapshot(file);
+            if(baseline) (void)parse(*baseline);
+        } catch(const std::exception& e) {baseline_valid=false;blocked_reason=e.what();}
+    }
+
+    bool PersonalLayout::restore(const ProjectManager& projects,Layout& result,std::string& detail) {
+        try {
+            // An existing but bad Documents file is not a missing file. Do
+            // not hide its error by restoring an unrelated older arrangement.
+            if(!baseline_valid) throw std::runtime_error(blocked_reason);
+            if(!file.empty()) {
+                require(personal_snapshot(file)==baseline,"personal layout changed externally; restart before restoring");
+                if(baseline) {
+                    result=parse(*baseline);detail="Restored personal default layout.";return true;
+                }
+            }
+            require(!legacy.empty(),"personal layout file unavailable");
+            const auto original=personal_snapshot(legacy);
+            require(original.has_value(),"personal layout file unavailable");
+            auto layout=parse(*original);
+            // A failed migration must not prevent reading the valid old layout.
+            try {
+                if(!blocked_reason.empty()) throw std::runtime_error(blocked_reason);
+                require(!file.empty(),"Preferences location unavailable");
+                publish_personal(file,std::nullopt,*original,projects);
+                baseline=*original;
+                detail="Migrated and restored personal default layout; legacy retained.";
+            } catch(const std::exception& e) {
+                blocked_reason=e.what();
+                detail="Restored legacy personal default layout (read-only); migration unavailable: "+blocked_reason;
+            }
+            result=std::move(layout);return true;
+        } catch(const std::exception& e) {detail=e.what();return false;}
+    }
+
+    bool PersonalLayout::save(const ProjectManager& projects,const Layout& layout,std::string& detail) {
+        try {
+            if(!blocked_reason.empty()) throw std::runtime_error(blocked_reason);
+            std::ostringstream out;emit(out,layout);
+            const auto bytes=out.str();require(bytes.size()<=max_bytes,"personal layout too large");
+            require(personal_snapshot(file)==baseline,"personal layout changed externally; restart before saving");
+            if(!baseline || *baseline!=bytes) publish_personal(file,baseline,bytes,projects);
+            baseline=bytes;detail.clear();return true;
+        } catch(const std::exception& e) {blocked_reason=e.what();detail=blocked_reason;return false;}
     }
 
     bool read(const fs::path& file,Layout& result,std::string& error) {
@@ -142,17 +267,7 @@ namespace Salix::editor_layout {
             in.read(data.data(),static_cast<std::streamsize>(data.size()));
             require(!in.bad() && static_cast<std::size_t>(in.gcount())<=max_bytes,"layout read failed");
             data.resize(static_cast<std::size_t>(in.gcount()));
-            std::istringstream input(data);input.imbue(std::locale::classic());
-            std::string version;std::size_t count=0;
-            require(bool(input>>version>>count) && version=="SALIX_EDITOR_LAYOUT_V1" &&
-                count>0 && count<=max_nodes,"unsupported or malformed layout header");
-            Layout l;l.nodes.resize(count);
-            require(bool(input>>l.central_leaf),"missing central layout leaf");
-            for(auto& n:l.nodes) require(bool(input>>n.axis>>n.ratio),"malformed layout node");
-            for(auto& p:l.panels)
-                require(bool(input>>p.leaf>>p.visible>>p.x>>p.y>>p.w>>p.h>>p.collapsed>>p.order),"malformed layout panel");
-            input>>std::ws;require(input.eof(),"unexpected layout data");
-            validate(l);result=std::move(l);error.clear();return true;
+            result=parse(data);error.clear();return true;
         } catch(const std::exception& e) {error=e.what();return false;}
     }
 
