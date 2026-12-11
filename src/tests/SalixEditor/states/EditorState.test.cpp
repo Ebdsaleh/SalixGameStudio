@@ -3162,3 +3162,114 @@ TEST_SUITE("CRI078b4_ConfigurationProtection") {
         CHECK_FALSE(std::filesystem::exists("fixture.salixproj.editor-workspace"));
     }
 }
+
+TEST_SUITE("CRI078b5_SaveWorkspace") {
+    using namespace EditorCri;
+    TEST_CASE("File Save Workspace stores named references and active selection without saving authored changes") {
+        namespace fs=std::filesystem;
+        StateMenuActionFixture f;
+        auto& state=f.startup.f.state;
+        auto frame=[&]{f.gui.frame([&]{state.update(.016f);});};
+        frame();frame();
+        const auto root=fs::current_path();
+        const auto target=root/"Assets/Realms/Second.yaml";
+        const auto session=root/"fixture.salixproj.editor-workspace";
+        {std::ofstream out(target,std::ios::binary);out<<"Settings: {name: Second}\nEntities: [{id: 11, name: Saved Second}]\n";}
+        const auto source=read_text(target.string());
+        const auto initial=read_text("Assets/Realms/start.yaml");
+        const auto descriptor=read_text("fixture.salixproj");
+        const auto* workspace=state.realm_workspace_for_testing();REQUIRE(workspace);
+        const auto start_id=workspace->active_document()->id();
+        state.request_realm_open_for_testing(target.string());frame();
+        REQUIRE(workspace->size()==2);
+        auto* ctx=state.get_context_for_testing();REQUIRE(ctx);
+        REQUIRE(ctx->editor_realm_manager->get_archetype(id(11)));
+        ctx->editor_realm_manager->get_archetype(id(11))->name="Unsaved Second";
+        ctx->project_config.project_data.project_name="Unsaved Configuration";
+        const auto* active=workspace->active_document();
+        REQUIRE(active->is_dirty());
+        auto token=ctx->realm_edit_token();
+        f.open("File");f.activate("Save Workspace");
+        CHECK_FALSE(fs::exists(session));
+        frame();
+        INFO(state.realm_save_status_for_testing());
+        REQUIRE(state.realm_save_status_for_testing().find("Workspace saved:")==0);
+        REQUIRE(fs::is_regular_file(session));
+        const auto saved=read_text(session.string());
+        CHECK(saved=="SALIX_EDITOR_WORKSPACE_V1\n2 1\n\"start.yaml\"\n\"Second.yaml\"\n");
+        CHECK(read_text(target.string())==source);
+        CHECK(read_text("Assets/Realms/start.yaml")==initial);
+        CHECK(read_text("fixture.salixproj")==descriptor);
+        CHECK_FALSE(fs::exists("fixture.salixproj.editor-layout"));
+        CHECK(active==workspace->active_document());CHECK(active->is_dirty());
+        CHECK_FALSE(token.expired());
+        CHECK(ctx->project_config.project_data.project_name=="Unsaved Configuration");
+        // Save Project is not Save Workspace: it may save authored data,
+        // but must not change the explicitly captured active selection.
+        state.request_realm_activate_for_testing(start_id);frame();frame();
+        REQUIRE(workspace->active_document()->id()==start_id);
+        f.open("File");f.activate("Save Project");frame();frame();
+        REQUIRE(state.realm_save_status_for_testing().find("Project saved:")==0);
+        CHECK(read_text(session.string())==saved);
+        CHECK(read_text(target.string()).find("Unsaved Second")!=std::string::npos);
+        CHECK(read_text("fixture.salixproj").find("Unsaved Configuration")!=std::string::npos);
+        state.on_exit();
+        EditorState reopened;
+        reopened.set_default_layout_file_for_testing((root/"test-default.layout").string());
+        reopened.on_enter(f.startup.f.init);
+        const auto* restored=reopened.realm_workspace_for_testing();REQUIRE(restored);
+        REQUIRE(restored->size()==2);
+        CHECK(restored->active_document()->source_path().filename()=="Second.yaml");
+        CHECK_FALSE(restored->active_document()->is_dirty());
+        reopened.on_exit();
+    }
+
+    TEST_CASE("Save Workspace reports unnamed and changed sources as omissions without discarding them") {
+        namespace fs=std::filesystem;
+        StateMenuActionFixture f;auto& state=f.startup.f.state;
+        auto frame=[&]{f.gui.frame([&]{state.update(.016f);});};
+        frame();frame();
+        const auto root=fs::current_path(),other=root/"Assets/Realms/Changed.yaml";
+        {std::ofstream out(other,std::ios::binary);out<<"Settings: {name: Changed}\nEntities: []\n";}
+        state.request_realm_open_for_testing(other.string());frame();
+        const auto* workspace=state.realm_workspace_for_testing();REQUIRE(workspace);
+        REQUIRE(workspace->size()==2);
+        {std::ofstream out(other,std::ios::binary|std::ios::app);out<<"# external change\n";}
+        const auto changed=read_text(other.string()),descriptor=read_text("fixture.salixproj");
+        state.request_realm_new_for_testing("Unsaved");frame();
+        REQUIRE(workspace->size()==3);
+        const auto* active=workspace->active_document();REQUIRE(active);REQUIRE(active->is_dirty());
+        f.open("File");f.activate("Save Workspace");frame();
+        const auto status=state.realm_save_status_for_testing();
+        INFO(status);REQUIRE(status.find("Workspace saved:")==0);
+        CHECK(status.find("Omitted unnamed Realm")!=std::string::npos);
+        CHECK(status.find("Omitted changed or missing source")!=std::string::npos);
+        CHECK(read_text("fixture.salixproj.editor-workspace")=="SALIX_EDITOR_WORKSPACE_V1\n1 0\n\"start.yaml\"\n");
+        CHECK(read_text(other.string())==changed);CHECK(read_text("fixture.salixproj")==descriptor);
+        CHECK(workspace->size()==3);CHECK(workspace->active_document()==active);CHECK(active->is_dirty());
+        CHECK_FALSE(fs::exists("Assets/Realms/Unsaved.yaml"));
+    }
+
+    TEST_CASE("Save Workspace reports publication failure without modifying live work or obstructing directory") {
+        namespace fs=std::filesystem;
+        StateMenuActionFixture f;auto& state=f.startup.f.state;
+        auto frame=[&]{f.gui.frame([&]{state.update(.016f);});};
+        frame();frame();
+        const auto session=fs::current_path()/"fixture.salixproj.editor-workspace";
+        REQUIRE(fs::create_directory(session));
+        {std::ofstream out(session/"keep",std::ios::binary);out<<"retained";}
+        const auto source=read_text("Assets/Realms/start.yaml"),descriptor=read_text("fixture.salixproj");
+        auto* ctx=state.get_context_for_testing();REQUIRE(ctx);
+        auto* entity=ctx->editor_realm_manager->get_archetype(id(11));REQUIRE(entity);
+        entity->name="Retained work";
+        auto token=ctx->realm_edit_token();
+        f.open("File");f.activate("Save Workspace");frame();
+        INFO(state.realm_save_status_for_testing());
+        CHECK(state.realm_save_status_for_testing().find("Save Workspace rejected:")==0);
+        CHECK(fs::is_directory(session));CHECK(read_text((session/"keep").string())=="retained");
+        CHECK(read_text("Assets/Realms/start.yaml")==source);CHECK(read_text("fixture.salixproj")==descriptor);
+        CHECK(entity->name=="Retained work");CHECK_FALSE(token.expired());
+        CHECK(state.realm_workspace_for_testing()->active_document()->is_dirty());
+        CHECK(f.startup.f.engine.is_running());
+    }
+}

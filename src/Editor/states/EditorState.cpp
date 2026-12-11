@@ -159,6 +159,9 @@ namespace Salix {
         std::filesystem::path project_layout_file,default_layout_file,project_workspace_file;
         editor_layout::PersonalLayout personal_layout;
         void persist_realm_session();
+        bool pending_workspace_save=false;
+        void request_workspace_save();
+        void process_workspace_save();
         enum class LayoutAction { None, SaveProject, SaveDefault, RestoreProject, RestoreDefault };
         LayoutAction layout_action=LayoutAction::None;
         std::string layout_status;
@@ -270,6 +273,7 @@ namespace Salix {
         pimpl->layout_status.clear();
         pimpl->project_layout_file.clear();
         pimpl->project_workspace_file.clear();
+        pimpl->pending_workspace_save=false;
         pimpl->default_layout_file.clear();
         pimpl->personal_layout=editor_layout::PersonalLayout{};
         pimpl->is_first_frame=true;
@@ -562,6 +566,7 @@ namespace Salix {
         }
         pimpl->project_picker_lifetime.reset();
         pimpl->pending_project_open.reset();
+        pimpl->pending_workspace_save=false;
         pimpl->pending_project_creation=false;
         pimpl->new_project_target=false;
         pimpl->new_project_created=false;
@@ -812,6 +817,7 @@ namespace Salix {
         pimpl->process_realm_save();
         // Existing publication requests belong to the outgoing document.
         pimpl->process_realm_open();
+        pimpl->process_workspace_save();
         pimpl->process_project_open();
         pimpl->process_exit_request();
         pimpl->refresh_window_title();
@@ -1449,7 +1455,7 @@ namespace Salix {
     bool EditorState::Pimpl::realm_ui_ready() const {
         return export_session_ready && realm_workspace && realm_workspace->active_document() &&
             realm_form==RealmForm::None && !project_save_active && !exit_confirmation && !close_project_requested &&
-            !project_picker_lifetime && !pending_project_open &&
+            !project_picker_lifetime && !pending_project_open && !pending_workspace_save &&
             !launcher_return_queued && !(exit_request && *exit_request) &&
             !pending_realm_open && !pending_realm_activation && !pending_realm_new &&
             !pending_realm_close && !pending_realm_save && !pending_realm_save_all;
@@ -1890,6 +1896,44 @@ namespace Salix {
         ImGui::PopStyleVar();
     }
 
+    void EditorState::Pimpl::request_workspace_save() {
+        if (!realm_ui_ready() || session_dialog_open()) return;
+        pending_workspace_save=true;
+        realm_open_status.clear();
+        realm_save_status="Save Workspace requested.";
+        show_realm_status=true;
+    }
+
+    void EditorState::Pimpl::process_workspace_save() {
+        if (!pending_workspace_save) return;
+        pending_workspace_save=false;
+        auto* ctx=editor_context.get();
+        try {
+            // Session references only, after this frame's edits and switches.
+            // Dirty authored work is allowed and is deliberately not saved.
+            if (!realm_ui_ready() || !ctx || !ctx->event_manager ||
+                ctx->data_mode!=EditorDataMode::Yaml || session_dialog_open() ||
+                !ctx->deferred_commands.empty() || !ctx->sync_queue.empty() ||
+                !ctx->event_manager->is_queue_empty() || ctx->realm_is_dirty ||
+                ctx->is_editing_property || ImGui::IsAnyItemActive() ||
+                ImGui::GetDragDropPayload() || ImGuizmo::IsUsing() ||
+                ImGui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopupId|ImGuiPopupFlags_AnyPopupLevel))
+                throw std::runtime_error("finish pending edits or dialogs and retry");
+            if (!std::filesystem::equivalent(g_project_root_path,export_project_root))
+                throw std::runtime_error("project identity changed");
+            std::string detail;
+            if (!realm_workspace->write_session(project_workspace_file,detail))
+                throw std::runtime_error(detail);
+            realm_save_status="Workspace saved: saved Realm references and active selection only. "
+                "Unsaved authored changes are not saved.";
+            if (!detail.empty()) realm_save_status+="\nWarning: "+detail;
+        } catch (const std::exception& e) {
+            realm_save_status=std::string("Save Workspace rejected: ")+e.what();
+        }
+        show_realm_status=true;
+        std::cout<<"[Editor Workspace] "<<realm_save_status<<'\n';
+    }
+
     void EditorState::Pimpl::persist_realm_session() {
         if (!realm_workspace) return;
         // Best-effort Editor preference; successful Realm saves are not
@@ -1920,7 +1964,7 @@ namespace Salix {
         // Do not authorize loss of unprocessed work, even on Discard.
         if (!ctx->event_manager || !ctx->deferred_commands.empty() || !ctx->sync_queue.empty() ||
             realm_form!=RealmForm::None || project_save_active || project_picker_lifetime || pending_project_open ||
-            pending_export || pending_draft || pending_realm_save || pending_realm_save_all ||
+            pending_export || pending_draft || pending_workspace_save || pending_realm_save || pending_realm_save_all ||
             pending_realm_open || pending_realm_activation || pending_realm_new || pending_realm_close ||
             !ctx->event_manager->is_queue_empty() || ctx->realm_is_dirty ||
             ctx->is_editing_property || ImGui::IsAnyItemActive() || ImGui::GetDragDropPayload() ||
@@ -2138,6 +2182,8 @@ namespace Salix {
                 if (ImGui::MenuItem("Save Project",nullptr,false,
                         realm_ui_ready() && !session_dialog_open() && !project_descriptor_bytes.empty()))
                     request_project_save();
+                if (ImGui::MenuItem("Save Workspace",nullptr,false,realm_ui_ready() && !session_dialog_open()))
+                    request_workspace_save();
                 if (editor_context && !project_descriptor_bytes.empty() &&
                     !project_configuration_matches_snapshot(editor_context->project_config,project_descriptor_bytes))
                     ImGui::TextUnformatted("Project configuration has unsaved changes.");
