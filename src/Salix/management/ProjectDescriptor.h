@@ -2,6 +2,7 @@
 #pragma once
 #include <Salix/core/Core.h>
 #include <Salix/management/ProjectConfig.h>
+#include <vector>
 
 namespace Salix {
     // Read a single project descriptor into the shared typed model.
@@ -48,4 +49,14 @@ namespace Salix {
                                                  ProjectConfig& output,
                                                  std::filesystem::path& realm_file,
                                                  std::string& error);
+    // Resolve an explicit authored Realm under one canonical project
+    // Assets/Realms tree. Require exactly one root .salixproj and a valid
+    // declared startup. Shape preflight only; no selection or writes.
+    SALIX_API bool resolve_editor_realm_target(const std::filesystem::path& requested,
+        std::filesystem::path& descriptor,std::filesystem::path& realm,std::string& error);
+    // Host argument adapter: --open-realm PATH or one positional Realm path.
+    // Other historical arguments remain ignored. An explicit malformed
+    // request fails without mutating the output.
+    SALIX_API bool parse_external_realm_arguments(const std::vector<std::string>& args,
+        std::string& target,std::string& error);
 }

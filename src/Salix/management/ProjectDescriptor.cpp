@@ -563,4 +563,96 @@ Entities:
         std::string bytes;
         return read_editor_project_selection_snapshot(file,output,realm_file,bytes,error);
     }
+    bool resolve_editor_realm_target(const fs::path& requested,fs::path& descriptor,
+        fs::path& realm,std::string& error) {
+        try {
+            require(requested.is_absolute() && requested.has_filename(),
+                "External Realm requires an absolute file path");
+            for(const auto& part:requested)
+                require(part!="." && part!="..","External Realm path cannot contain dot segments");
+            const auto actual=fs::canonical(requested);
+            require(actual==requested && fs::is_regular_file(actual),
+                "External Realm must be a regular file at its canonical path");
+            const auto kind=realm_file_kind(actual);
+            require(kind!=RealmFileKind::Unknown,"External Realm suffix is unsupported");
+            fs::path root;
+            for(auto parent=actual.parent_path();!parent.empty();) {
+                const auto assets=parent.parent_path();
+                if(parent.filename()=="Realms" && assets.filename()=="Assets") {
+                    require(root.empty(),"Ambiguous nested project Realm roots");
+                    root=assets.parent_path();
+                }
+                if(assets==parent) break;
+                parent=assets;
+            }
+            require(!root.empty(),"External Realm must be under project Assets/Realms");
+            fs::path found;
+            for(const auto& entry:fs::directory_iterator(root)) {
+                auto extension=entry.path().extension().u8string();
+                for(auto& ch:extension) if(ch>='A' && ch<='Z') ch=static_cast<char>(ch-'A'+'a');
+                if(extension!=".salixproj") continue;
+                require(found.empty(),"Multiple project descriptors own this Realm directory");
+                found=entry.path();
+            }
+            require(!found.empty() && fs::is_regular_file(found) && fs::canonical(found)==found,
+                "A unique regular project descriptor is required in the owning root");
+            ProjectConfig config;fs::path startup;
+            std::string diagnostic;
+            if(!read_editor_project_selection(found,config,startup,diagnostic))
+                throw std::runtime_error("Owning project startup rejected: "+diagnostic);
+            const auto bytes=read_native_realm_bytes(actual,diagnostic);
+            if(!bytes) throw std::runtime_error(diagnostic);
+            YAML::Node authored;
+            if(has_native_realm_binary_magic(*bytes)) {
+                require(kind==RealmFileKind::NativeBinary,"Native binary Realm has an incorrect suffix");
+                auto decoded=decode_native_realm_binary(*bytes,diagnostic);
+                if(!decoded) throw std::runtime_error(diagnostic);
+                authored=decoded->authored;
+            } else if(kind==RealmFileKind::NativeYaml) {
+                auto decoded=decode_native_realm_yaml(*bytes,diagnostic);
+                if(!decoded) throw std::runtime_error(diagnostic);
+                authored=decoded->authored;
+            } else {
+                const auto documents=YAML::LoadAll(*bytes);
+                require(documents.size()==1,"Expected one authored Realm document");
+                authored=documents.front();
+            }
+            check_map(authored);
+            require(authored["Entities"].IsDefined() && authored["Entities"].IsSequence(),
+                "External target is not an authored Realm; runtime archives are separate");
+            auto selected=actual;
+            descriptor.swap(found);
+            realm.swap(selected);
+            error.clear();
+            return true;
+        } catch(const std::exception& e) {
+            error=e.what();
+            return false;
+        }
+    }
+
+    bool parse_external_realm_arguments(const std::vector<std::string>& args,
+        std::string& target,std::string& error) {
+        try {
+            std::string next;
+            if(!args.empty() && args.front()=="--open-realm") {
+                require(args.size()==2 && !args[1].empty(),"Usage: --open-realm <absolute Realm path>");
+                require(realm_file_kind(args[1])!=RealmFileKind::Unknown,"Unsupported external Realm suffix");
+                next=args[1];
+            } else if(args.size()==1 && realm_file_kind(args.front())!=RealmFileKind::Unknown) {
+                next=args.front();
+            } else {
+                for(const auto& arg:args)
+                    require(arg!="--open-realm","Usage: --open-realm <absolute Realm path>");
+            }
+            if(!next.empty()) require(fs::path(next).is_absolute(),"External Realm requires an absolute path");
+            target.swap(next);
+            error.clear();
+            return true;
+        } catch(const std::exception& e) {
+            error=e.what();
+            return false;
+        }
+    }
+
 }

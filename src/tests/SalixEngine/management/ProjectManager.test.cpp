@@ -1847,3 +1847,33 @@ TEST_SUITE("CRI078c3_ProjectManager") {
         CHECK(manager.get_active_project()==nullptr);
     }
 }
+
+TEST_SUITE("CRI078c4_ProjectManager") {
+    using namespace Salix;
+    TEST_CASE("External selection is one shot and ordinary or runtime selection clears it") {
+        namespace fs=std::filesystem;
+        Batch1947ProjectRoot temp;
+        const auto descriptor=temp.path/"Owner.salixproj";
+        std::string error;
+        REQUIRE(create_authored_project(descriptor,error));
+        const auto target=temp.path/"Assets/Realms/Other.yaml";
+        {std::ofstream out(target);out<<"Entities: []";out.close();REQUIRE(out.good());}
+        const auto actual=fs::canonical(target);
+        ProjectManager manager;
+        REQUIRE(manager.select_editor_realm_target(actual.string(),error));
+        CHECK(fs::equivalent(manager.get_project_to_load(),descriptor));
+        CHECK(manager.get_active_project()==nullptr);
+        CHECK_FALSE(manager.select_editor_realm_target((temp.path/"missing.realm").string(),error));
+        CHECK(manager.consume_editor_realm_target()==actual.string());
+        CHECK(manager.consume_editor_realm_target().empty());
+        REQUIRE(manager.select_editor_realm_target(actual.string(),error));
+        manager.set_project_to_load(descriptor.string());
+        CHECK(manager.consume_editor_realm_target().empty());
+        REQUIRE(manager.select_editor_realm_target(actual.string(),error));
+        const auto runtime=temp.path/"Assets/Realms/Runtime.json";
+        {std::ofstream out(runtime);out<<R"({"value0":{"name":"Run","path":"","entities":[],"main_camera_entity_id":0}})";out.close();REQUIRE(out.good());}
+        REQUIRE(manager.select_runtime_export(descriptor.string(),"Runtime.json",error));
+        CHECK(manager.consume_editor_realm_target().empty());
+        CHECK(manager.consume_runtime_export_filename()=="Runtime.json");
+    }
+}

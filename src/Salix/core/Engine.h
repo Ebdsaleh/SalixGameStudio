@@ -36,6 +36,7 @@ namespace Salix {
             // The main phases of the engine's lifecycle.
             // This new signature solves the circular dependency and is very clear.
             bool initialize(const ApplicationConfig& config);
+            bool initialize(const ApplicationConfig& config,const std::string& initial_editor_target);
             void run();
             void shutdown();
 

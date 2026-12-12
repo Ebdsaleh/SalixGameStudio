@@ -68,6 +68,9 @@ namespace Salix {
             bool select_runtime_target(const std::string& absolute_target,
                 const std::string& export_filename, std::string& error);
             std::string consume_runtime_export_filename();
+            // One-shot authored selection, independent of runtime export.
+            bool select_editor_realm_target(const std::string& absolute_target,std::string& error);
+            std::string consume_editor_realm_target();
             Project* load_runtime_project_from_file(const std::string& project_path,
                 const std::string& export_filename);
             Project* get_active_project();

@@ -10,6 +10,7 @@
 #include <Salix/management/UserStoragePaths.h>
 #include <Salix/gui/StoragePreferencesWindow.h>
 #include <Salix/management/ProjectDescriptor.h>
+#include <Salix/management/RealmFormat.h>
 #include <filesystem>
 #include <array>
 #include <algorithm>
@@ -207,7 +208,7 @@ namespace Salix {
         }
         if(ImGui::IsItemHovered())
             ImGui::SetTooltip("Create or choose a dedicated empty project folder, then an unused .salixproj filename. Creates a Planar2D starter.");
-        ImGui::TextUnformatted("Project or runtime Realm (full path)");
+        ImGui::TextUnformatted("Project or Realm (full path)");
         ImGui::SetNextItemWidth(-1);
         const bool enter_target=ImGui::InputText("##LaunchTargetPath",launch_target.data(),
             launch_target.size(),ImGuiInputTextFlags_EnterReturnsTrue);
@@ -217,7 +218,7 @@ namespace Salix {
         ImGui::SetNextItemWidth(-1);
         const bool enter_export=ImGui::InputText("##RuntimeExportFilename",runtime_export_filename.data(),
             runtime_export_filename.size(),ImGuiInputTextFlags_EnterReturnsTrue);
-        ImGui::TextWrapped("Enter runs a typed path. Open Project opens an authored project descriptor.");
+        ImGui::TextWrapped("Enter runs a typed path. Open Project opens an authored descriptor or Realm.");
         if (ImGui::Button("Open Project", ImVec2(-1, 0))) {
             if (launch_target[0]) select_open_project(launch_target.data());
             else {
@@ -296,8 +297,17 @@ namespace Salix {
                 std::cout<<"Action: Open Project selected."<<std::endl;
                 return;
             }
+            if (realm_file_kind(path)!=RealmFileKind::Unknown &&
+                context.project_manager->select_editor_realm_target(path,runtime_export_error)) {
+                const auto directory=context.project_manager->get_loaded_project_directory();
+                context.project_manager->remember_editor_project_directory(directory);
+                g_project_root_path=std::filesystem::path(directory);
+                should_switch_to_editor=true;
+                std::cout<<"Action: Open authored Realm selected."<<std::endl;
+                return;
+            }
             runtime_export_error="Open Project rejected: "+runtime_export_error+
-                " Use an authored project descriptor; exported Realms are for Run Project.";
+                " Use an authored project descriptor or Realm; exported Realms are for Run Project.";
         }
         std::cerr<<"[LaunchState] "<<runtime_export_error<<'\n';
     }
@@ -374,7 +384,7 @@ namespace Salix {
             runtime_export_error="Could not register Open Project dialog.";
             return;
         }
-        open_project_dialog->set_filters(std::string("Project descriptors{.salixproj,.json},All files (*.*){.*}"));
+        open_project_dialog->set_filters(std::string("Project descriptors{.salixproj,.json},Authored Realms{.realm,.rlm,.realmy,.rlmy,.yaml,.yml},All files (*.*){.*}"));
         open_project_dialog->set_default_path(context.project_manager
             ?context.project_manager->editor_project_browse_directory():".");
 

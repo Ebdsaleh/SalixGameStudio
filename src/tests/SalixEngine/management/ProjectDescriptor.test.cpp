@@ -512,3 +512,65 @@ TEST_SUITE("CRI078c3_ProjectDescriptor") {
         CHECK(source.filename()=="start.yaml");
     }
 }
+
+TEST_SUITE("CRI078c4_ProjectDescriptor") {
+    using namespace Salix;
+    TEST_CASE("External Realm resolves unique canonical owner including nested files, without descriptor mutation") {
+        DescriptorRoot temp;
+        const auto descriptor=temp.write("Owner.salixproj",yaml);
+        fs::create_directories(temp.root/"Assets/Realms/Nested");
+        temp.write("Assets/Realms/start.yaml","Entities: []");
+        std::string error;
+        const auto binary=encode_native_realm_binary(YAML::Load("RealmFileVersion: 1.0\nSettings: {name: Other}\nEntities: []"),
+            "12345678-90ab-4cde-8123-456789abcdef",error);
+        REQUIRE(binary.has_value());
+        const auto target=fs::canonical(temp.write("Assets/Realms/Nested/Other.realm",*binary));
+        fs::path owner,realm;
+        REQUIRE(resolve_editor_realm_target(target,owner,realm,error));
+        CHECK(fs::equivalent(owner,descriptor));CHECK(realm==target);
+        std::ifstream in(descriptor,std::ios::binary);
+        std::ostringstream contents;contents<<in.rdbuf();
+        CHECK(contents.str()==yaml);
+        const auto duplicate=temp.write("Second.SALIXPROJ",yaml);
+        CHECK_FALSE(resolve_editor_realm_target(target,owner,realm,error));
+        CHECK(error.find("Multiple")!=std::string::npos);
+        CHECK(fs::equivalent(owner,descriptor));CHECK(realm==target);
+        REQUIRE(fs::remove(duplicate));
+        REQUIRE(resolve_editor_realm_target(target,owner,realm,error));
+    }
+    TEST_CASE("External Realm rejects runtime archives, wrong suffix, missing owner and outside paths") {
+        DescriptorRoot temp;
+        fs::create_directories(temp.root/"Assets/Realms");
+        temp.write("Owner.salixproj",yaml);
+        temp.write("Assets/Realms/start.yaml","Entities: []");
+        std::string error;
+        fs::path owner="prior",realm="prior-realm";
+        const auto runtime=temp.write("Assets/Realms/runtime.realm",R"({"value0":{"entities":[]}})");
+        const auto outside=temp.write("Outside.yaml","Entities: []");
+        for(const auto& bad:{fs::canonical(runtime),fs::canonical(outside),fs::path("relative.realm")}) {
+            CHECK_FALSE(resolve_editor_realm_target(bad,owner,realm,error));
+            CHECK(owner=="prior");CHECK(realm=="prior-realm");
+        }
+        const auto good=fs::canonical(temp.write("Assets/Realms/Other.yaml","Entities: []"));
+        REQUIRE(resolve_editor_realm_target(good,owner,realm,error));
+        REQUIRE(fs::remove(temp.root/"Owner.salixproj"));
+        CHECK_FALSE(resolve_editor_realm_target(good,owner,realm,error));
+        CHECK(realm==good);
+    }
+    TEST_CASE("Host argument parsing accepts one absolute Realm path or explicit switch only") {
+        const auto file=(fs::temp_directory_path()/"Space Folder"/"A.realm").string();
+        std::string target="old",error;
+        REQUIRE(parse_external_realm_arguments({"--open-realm",file},target,error));
+        CHECK(target==file);
+        REQUIRE(parse_external_realm_arguments({file},target,error));
+        CHECK(target==file);
+        CHECK_FALSE(parse_external_realm_arguments({"--open-realm"},target,error));
+        CHECK(target==file);
+        CHECK_FALSE(parse_external_realm_arguments({"--open-realm","relative.realm"},target,error));
+        CHECK(target==file);
+        CHECK_FALSE(parse_external_realm_arguments({"--open-realm",file,"extra"},target,error));
+        CHECK(target==file);
+        REQUIRE(parse_external_realm_arguments({},target,error));
+        CHECK(target.empty());CHECK(error.empty());
+    }
+}

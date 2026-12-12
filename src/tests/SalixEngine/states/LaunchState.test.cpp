@@ -1521,3 +1521,29 @@ TEST_SUITE("CRI078b1c_Preferences") {
         state.on_exit();
     }
 }
+
+TEST_SUITE("CRI078c4_LaunchState") {
+    TEST_CASE("One-shot external Realm selection opens owner and retains explicit target for Editor") {
+        Batch7247ProjectRootGuard guard;
+        Batch7247ImGuiFrame frame;MockEngineInterface engine;Salix::ProjectManager projects;
+        Batch7247LaunchGui gui;
+        Cri077p2OpenProject project;
+        const auto descriptor=project.descriptor("Owner.salixproj");
+        std::filesystem::create_directories(project.root/"Assets/Realms");
+        const auto target=project.root/"Assets/Realms/Other.yaml";
+        {std::ofstream out(target);out<<"Entities: []";out.close();REQUIRE(out.good());}
+        const auto actual=std::filesystem::canonical(target);
+        Salix::LaunchState next(actual.string());
+        next.on_enter(batch7247_launch_context(engine,&gui,&projects));
+        frame.run([&]{next.update(0);});
+        CHECK(engine.switch_state_calls==1);
+        CHECK(engine.current_state==Salix::AppStateType::Editor);
+        CHECK(std::filesystem::equivalent(projects.get_project_to_load(),descriptor));
+        CHECK(projects.consume_editor_realm_target()==actual.string());
+        CHECK(projects.consume_editor_realm_target().empty());
+        CHECK(next.initial_editor_project().empty());
+        frame.run([&]{next.update(0);});
+        CHECK(engine.switch_state_calls==1);
+        next.on_exit();
+    }
+}

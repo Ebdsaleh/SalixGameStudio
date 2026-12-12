@@ -97,6 +97,7 @@ namespace Salix {
         std::weak_ptr<bool> shutdown_request;
         std::weak_ptr<bool> return_authorization;
         std::unique_ptr<LaunchState> pending_launcher;
+        std::string initial_editor_target;
         float time_scale = 1.0f;
         float dpi_scale = 1.0f;
         RendererType renderer_type;
@@ -179,6 +180,24 @@ namespace Salix {
     }
 
     bool Engine::initialize(const ApplicationConfig& config) {
+        return initialize(config,{});
+    }
+
+    bool Engine::initialize(const ApplicationConfig& config,const std::string& initial_editor_target) {
+        // Validate explicit host intent before starting any native services.
+        if(!initial_editor_target.empty()) {
+            if(config.initial_state!=AppStateType::Launch || config.renderer_type!=RendererType::OpenGL ||
+                config.gui_type!=GuiType::ImGui) {
+                std::cerr<<"External Realm opening requires the OpenGL GUI Launcher configuration.\n";
+                return false;
+            }
+            std::filesystem::path descriptor,realm;
+            std::string error;
+            if(!resolve_editor_realm_target(initial_editor_target,descriptor,realm,error)) {
+                std::cerr<<"External Realm rejected: "<<error<<'\n';
+                return false;
+            }
+        }
         // Request 1ms timer resolution
         timeBeginPeriod(1);
         pimpl->app_config = std::make_unique<ApplicationConfig>(config);
@@ -532,7 +551,9 @@ namespace Salix {
         
 
         // --- SWITCH INTO THE INITIAL STATE PASSED INTO THIS METHOD ---
+        pimpl->initial_editor_target=initial_editor_target;
         switch_state(config.initial_state);
+        pimpl->initial_editor_target.clear();
         if (!pimpl->current_state) { // Check if switch_state failed to create the initial state
             std::cerr << "Engine::initialize - Failed to set initial state to " << static_cast<int>(config.initial_state) << ". Engine cannot start." << std::endl;
             return false;
@@ -805,7 +826,10 @@ namespace Salix {
             case AppStateType::Launch:
                 set_mode(EngineMode::Launch);
                 pimpl->context = make_context();
-                new_state = std::make_unique<LaunchState>();
+                {
+                    std::string target;target.swap(pimpl->initial_editor_target);
+                    new_state = std::make_unique<LaunchState>(target);
+                }
                 break;
 
             case AppStateType::Editor:

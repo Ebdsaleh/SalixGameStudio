@@ -319,6 +319,7 @@ namespace Salix {
 
         // Validate the selected file again at the Editor entry boundary.
         // Do not initialize a runtime Project or load its native game DLL.
+        const auto external_target=engine_context.project_manager->consume_editor_realm_target();
         ProjectConfig project_config;
         std::filesystem::path authored_realm;
         std::string project_error;
@@ -570,6 +571,64 @@ namespace Salix {
              }
          } catch (const std::exception& e) {
              pimpl->realm_open_status=std::string("Workspace unavailable: ")+e.what();
+         }
+         // An explicit external document wins over the restored active
+         // selection. Stage before the first interactive frame and keep
+         // the already-open workspace if the target cannot be activated.
+         if(!external_target.empty()) {
+             try {
+                 if(!pimpl->realm_workspace) throw std::runtime_error("no verified bound workspace");
+                 std::filesystem::path descriptor,selected;
+                 std::string error;
+                 if(!resolve_editor_realm_target(external_target,descriptor,selected,error))
+                     throw std::runtime_error(error);
+                 if(!std::filesystem::equivalent(descriptor,pimpl->project_descriptor_file))
+                     throw std::runtime_error("external Realm owner changed during startup");
+                 auto& ctx=*pimpl->editor_context;
+                 std::unique_ptr<Realm> preview;
+                 std::filesystem::path next_source;
+                 Camera* next_camera=nullptr;
+                 auto reserve=[](const EditorRealmManager& manager) {
+                     std::uint64_t high=0;
+                     for(const auto& entity:manager.get_realm()) {
+                         high=(std::max)(high,entity.id.get_value());
+                         for(const auto& element:entity.elements) {
+                             if(element.type_name!="Transform" && element.type_name!="BoxCollider" &&
+                                element.type_name!="Camera" && element.type_name!="Sprite2D")
+                                 throw std::runtime_error("external activation currently requires built-in preview Elements");
+                             high=(std::max)(high,element.id.get_value());
+                         }
+                     }
+                     if(high>(std::numeric_limits<std::uint64_t>::max)()-1000000)
+                         throw std::runtime_error("authored ID exceeds preview allocation range");
+                     return high;
+                 };
+                 if(!pimpl->realm_workspace->open_bound(selected,ctx,[&](const EditorRealmDocument& doc) {
+                     SimpleGuid::update_next_id((std::max)(reserve(*ctx.editor_realm_manager),reserve(doc.manager())));
+                     next_source=doc.source_path();
+                     preview=pimpl->stage_realm_preview(doc,next_camera);
+                     ctx.begin_realm_edit_scope();
+                 },error)) throw std::runtime_error(error);
+                 if(preview) {
+                     spatial_renderer->set_active_camera(pimpl->camera.get());
+                     ctx.clear_realm_selection();
+                     if(pimpl->realm_designer) pimpl->realm_designer->reset_realm_interaction();
+                     if(pimpl->realm_portal) pimpl->realm_portal->reset_realm_interaction();
+                     ctx.active_realm=nullptr;
+                     ctx.preview_realm=std::move(preview);
+                     ctx.active_realm=ctx.preview_realm.get();
+                     ctx.main_camera=next_camera;
+                     ctx.realm_is_dirty=false;
+                     pimpl->export_source.swap(next_source);
+                     pimpl->workspace_switched=true;
+                 }
+                 pimpl->realm_open_status="External Realm opened: "+selected.string();
+                 std::cout<<"[Editor] "<<pimpl->realm_open_status<<'\n';
+             } catch(const std::exception& e) {
+                 pimpl->realm_open_status=std::string("External Realm rejected: ")+e.what();
+                 std::cerr<<"[Editor] "<<pimpl->realm_open_status<<'\n';
+             }
+             pimpl->show_realm_status=true;
          }
          // Engine owns only a weak flag, never an Editor callback. A failed
          // startup before this point retains the normal launcher/exit route.

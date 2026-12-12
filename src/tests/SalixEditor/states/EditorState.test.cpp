@@ -3535,3 +3535,74 @@ TEST_SUITE("CRI078c3_EditorState") {
         CHECK(read_text("Assets/Realms/bad.realm")==*bytes);
     }
 }
+
+TEST_SUITE("CRI078c4_EditorState") {
+    using namespace EditorCri;
+    TEST_CASE("Explicit external binary Realm becomes active without changing declared startup") {
+        namespace fs=std::filesystem;
+        GuiFrame gui;StartupFixture s;
+        const auto descriptor=read_text("fixture.salixproj"),startup=read_text("Assets/Realms/start.yaml");
+        std::string error;
+        const std::string guid="12345678-90ab-4cde-8123-456789abcdef";
+        const auto bytes=encode_native_realm_binary(YAML::Load(
+            "RealmFileVersion: 1.0\nSettings: {name: External}\nEntities: [{name: Chosen, id: 11}]"),guid,error);
+        REQUIRE(bytes.has_value());
+        const auto file=fs::current_path()/"Assets/Realms/Other.realm";
+        {std::ofstream out(file,std::ios::binary);out<<*bytes;out.close();REQUIRE(out.good());}
+        REQUIRE(s.f.projects.select_editor_realm_target(fs::canonical(file).string(),error));
+        s.enter();
+        const auto* w=s.f.state.realm_workspace_for_testing();REQUIRE(w);
+        REQUIRE(w->size()==2);
+        REQUIRE(w->active_document());
+        CHECK(w->active_document()->document_guid()==guid);
+        CHECK(w->active_document()->name()=="External");
+        CHECK(w->active_document()->source_bytes()==*bytes);
+        CHECK_FALSE(w->active_document()->is_dirty());
+        CHECK(s.f.projects.consume_editor_realm_target().empty());
+        CHECK(read_text("fixture.salixproj")==descriptor);
+        CHECK(read_text("Assets/Realms/start.yaml")==startup);
+        CHECK(read_text("Assets/Realms/Other.realm")==*bytes);
+    }
+    TEST_CASE("External malformed graph preserves the usable declared workspace") {
+        namespace fs=std::filesystem;
+        GuiFrame gui;StartupFixture s;
+        const auto descriptor=read_text("fixture.salixproj");
+        const auto file=fs::current_path()/"Assets/Realms/Bad.yaml";
+        {std::ofstream out(file);out<<"Entities: [{name: Orphan, id: 12, parent: 99}]";out.close();REQUIRE(out.good());}
+        std::string error;
+        REQUIRE(s.f.projects.select_editor_realm_target(fs::canonical(file).string(),error));
+        s.enter();
+        const auto* w=s.f.state.realm_workspace_for_testing();REQUIRE(w);
+        REQUIRE(w->size()==1);
+        CHECK(w->active_document()->source_path().filename()=="start.yaml");
+        CHECK(s.f.state.realm_open_status_for_testing().find("External Realm rejected:")==0);
+        CHECK(s.f.projects.consume_editor_realm_target().empty());
+        CHECK(read_text("fixture.salixproj")==descriptor);
+    }
+}
+
+TEST_SUITE("CRI078c4_ExternalWorkspacePrecedence") {
+    using namespace EditorCri;
+    TEST_CASE("Explicit external Realm wins over remembered active document without rewriting session") {
+        namespace fs=std::filesystem;
+        GuiFrame gui;StartupFixture s;
+        const auto root=fs::current_path();
+        const auto remembered=root/"Assets/Realms/Remembered.yaml";
+        const auto chosen=root/"Assets/Realms/Chosen.yaml";
+        {std::ofstream out(remembered);out<<"Settings: {name: Remembered}\nEntities: []";out.close();REQUIRE(out.good());}
+        {std::ofstream out(chosen);out<<"Settings: {name: Chosen}\nEntities: []";out.close();REQUIRE(out.good());}
+        const auto session=root/"fixture.salixproj.editor-workspace";
+        const std::string saved="SALIX_EDITOR_WORKSPACE_V1\n2 1\n\"start.yaml\"\n\"Remembered.yaml\"\n";
+        {std::ofstream out(session,std::ios::binary);out<<saved;out.close();REQUIRE(out.good());}
+        const auto descriptor=read_text("fixture.salixproj");
+        std::string error;
+        REQUIRE(s.f.projects.select_editor_realm_target(fs::canonical(chosen).string(),error));
+        s.enter();
+        const auto* workspace=s.f.state.realm_workspace_for_testing();REQUIRE(workspace);
+        REQUIRE(workspace->size()==3);
+        CHECK(workspace->active_document()->source_path().filename()=="Chosen.yaml");
+        CHECK(workspace->active_document()->name()=="Chosen");
+        CHECK(read_text(session.string())==saved);
+        CHECK(read_text("fixture.salixproj")==descriptor);
+    }
+}

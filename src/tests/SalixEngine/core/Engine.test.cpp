@@ -1855,3 +1855,17 @@ TEST_SUITE("CRI078b1a_StoragePaths") {
         CHECK(std::filesystem::is_empty(root));
     }
 }
+
+TEST_SUITE("CRI078c4_Engine") {
+    TEST_CASE("Explicit external Realm launch refuses non-editor host modes before initialization") {
+        Salix::Engine engine;
+        Salix::ApplicationConfig config;
+        config.initial_state=Salix::AppStateType::Game;
+        CHECK_FALSE(engine.initialize(config,"missing.realm"));
+        CHECK(engine.current_state_for_testing()==nullptr);
+        config.initial_state=Salix::AppStateType::Launch;
+        config.renderer_type=Salix::RendererType::SDL;
+        CHECK_FALSE(engine.initialize(config,"missing.realm"));
+        CHECK(engine.current_state_for_testing()==nullptr);
+    }
+}

@@ -16,6 +16,7 @@
 #include <Salix/core/ApplicationConfig.h>
 #include <Salix/management/SettingsManager.h>
 #include <Salix/management/UserStoragePaths.h>
+#include <Salix/management/ProjectDescriptor.h>
 #include <iostream>
 #include <memory>
 #define _CRTDBG_MAP_ALLOC
@@ -36,7 +37,11 @@ std::string get_arg_value(const std::vector<std::string>& args, const std::strin
 // We add (void) to argc and argv to tell the compiler we are intentionally not using them,
 // which silences the C4100 warning.
 int main(int argc, char* argv[]) {
-    std::vector<std::string> args(argv + 1, argv + argc);  // for parsing command line arguments
+    std::vector<std::string> args(argv + 1, argv + argc);
+    std::string initial_editor_target,error;
+    if(!Salix::parse_external_realm_arguments(args,initial_editor_target,error)) {
+        std::cerr<<error<<'\n';return 1;
+    }
     std::cout << "SalixGameStudio.exe" << std::endl;
  
     // Enable memory leak checks at shutdown
@@ -83,7 +88,8 @@ int main(int argc, char* argv[]) {
             std::cout << "[User Storage] Cache: " << storage_paths.cache_directory.u8string() << '\n';
     }
     auto engine = std::make_unique<Salix::Engine>(storage_paths); 
-    if (engine->initialize(config)) {
+    const bool initialized=engine->initialize(config,initial_editor_target);
+    if (initialized) {
         engine->run();
     } else {
         std::cerr << "Fatal Error: Engine failed to initialize." << std::endl;
@@ -92,5 +98,5 @@ int main(int argc, char* argv[]) {
     std::cout << "Engine is shutting down." << std::endl;
     engine->shutdown();
     _CrtDumpMemoryLeaks();
-    return 0;
+    return initialized?0:1;
 }

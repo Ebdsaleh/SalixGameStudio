@@ -45,6 +45,7 @@ namespace Salix {
         InitContext context;
         std::string project_to_load;
         std::string runtime_export_filename;
+        std::string editor_realm_target;
         std::string loaded_project_directory;
         std::filesystem::path last_editor_project_directory;
         project_navigation::Preferences navigation_preferences;
@@ -80,6 +81,7 @@ namespace Salix {
     void ProjectManager::set_project_to_load(const std::string full_project_file_path) {
         pimpl->project_to_load = full_project_file_path;
         pimpl->runtime_export_filename.clear();
+        pimpl->editor_realm_target.clear();
     }
 
     const std::string ProjectManager::get_loaded_project_directory() const {
@@ -644,6 +646,7 @@ namespace Salix {
         pimpl->project_to_load.swap(descriptor);
         pimpl->loaded_project_directory.swap(directory);
         pimpl->runtime_export_filename.swap(pending);
+        pimpl->editor_realm_target.clear();
         return true;
     }
 
@@ -661,6 +664,7 @@ namespace Salix {
         pimpl->project_to_load.swap(descriptor);
         pimpl->loaded_project_directory.swap(directory);
         pimpl->runtime_export_filename.clear();
+        pimpl->editor_realm_target.clear();
         return true;
     }
 
@@ -719,6 +723,31 @@ namespace Salix {
             error=ex.what();
             return false;
         }
+    }
+
+    bool ProjectManager::select_editor_realm_target(const std::string& absolute_target,
+        std::string& error) {
+        try {
+            std::filesystem::path descriptor,realm;
+            if(!resolve_editor_realm_target(absolute_target,descriptor,realm,error)) return false;
+            auto selected=descriptor.string();
+            auto directory=descriptor.parent_path().string();
+            auto pending=realm.string();
+            pimpl->project_to_load.swap(selected);
+            pimpl->loaded_project_directory.swap(directory);
+            pimpl->editor_realm_target.swap(pending);
+            pimpl->runtime_export_filename.clear();
+            error.clear();
+            return true;
+        } catch(const std::exception& e) {
+            error=e.what();return false;
+        }
+    }
+
+    std::string ProjectManager::consume_editor_realm_target() {
+        std::string target;
+        target.swap(pimpl->editor_realm_target);
+        return target;
     }
 
     std::string ProjectManager::consume_runtime_export_filename() {
