@@ -533,10 +533,10 @@ Entities:
                     realm_file_kind(actual)==realm_file_kind(candidate) && is_native_realm_file(actual),
                     "Native authored Realm must be below project Assets/Realms");
                 std::string diagnostic;
-                const auto bytes=read_native_realm_bytes(actual,diagnostic);
-                if (!bytes) throw std::runtime_error(diagnostic);
+                const auto realm_bytes=read_native_realm_bytes(actual,diagnostic);
+                if (!realm_bytes) throw std::runtime_error(diagnostic);
                 const auto decoded=realm_file_kind(actual)==RealmFileKind::NativeBinary?
-                    decode_native_realm_binary(*bytes,diagnostic):decode_native_realm_yaml(*bytes,diagnostic);
+                    decode_native_realm_binary(*realm_bytes,diagnostic):decode_native_realm_yaml(*realm_bytes,diagnostic);
                 if (!decoded) throw std::runtime_error(diagnostic);
                 authored=decoded->authored;
                 candidate=actual;

@@ -12,6 +12,7 @@ namespace Salix {
 
     class RealmSnapshot;
     class EditorRealmWorkspace;
+    class EditorState;
     struct EditorContext; 
     class EDITOR_API EditorRealmManager {
     public:
@@ -70,7 +71,10 @@ namespace Salix {
         std::unique_ptr<Pimpl> pimpl;
         
         friend class EditorRealmWorkspace;
-        // Only a new detached manager may adopt strict, already indexed input.
+        // EditorState installs the strict, captured startup document before
+        // workspace binding. Keep this operation private to trusted owners.
+        friend class EditorState;
+        // Adopt strict, already indexed input without rebuilding inverse links.
         void initialize_detached_document(std::vector<EntityArchetype> entities);
         void bind_document_context(EditorContext* context) noexcept;
         void accept_saved_snapshot(std::unique_ptr<RealmSnapshot> snapshot) noexcept;
