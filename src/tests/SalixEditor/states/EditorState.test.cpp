@@ -1402,7 +1402,11 @@ TEST_SUITE("CRI077h2_DraftMenu") {
         CHECK(state.authored_draft_status_for_testing().find("nonempty Realm name")!=std::string::npos);
         CHECK_FALSE(std::filesystem::exists("Assets/Realms/Blank.yaml"));
         state.request_authored_draft_for_testing("Wrong.json","Wrong");f.frame();
-        CHECK(state.authored_draft_status_for_testing().find(".yaml or .yml")!=std::string::npos);
+        // Native Realm draft support widened the valid extensions; JSON must
+        // still be rejected, with the complete current contract in the error.
+        CHECK(state.authored_draft_status_for_testing().find("Draft rejected:")==0);
+        CHECK(state.authored_draft_status_for_testing().find(
+            ".yaml/.yml or native .realmy/.rlmy/.realm/.rlm")!=std::string::npos);
         CHECK_FALSE(std::filesystem::exists("Assets/Realms/Wrong.json"));
         state.request_authored_draft_for_testing("Later.yml","Later");
         ctx->add_deferred_command([ctx] {
