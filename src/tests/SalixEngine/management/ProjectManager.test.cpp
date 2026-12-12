@@ -1817,3 +1817,33 @@ TEST_SUITE("CRI078c2_ProjectManager") {
         CHECK(manager.get_active_project()==nullptr);
     }
 }
+
+TEST_SUITE("CRI078c3_ProjectManager") {
+    using namespace Salix;
+    TEST_CASE("Native binary bytes reject runtime launch while legacy JSON with realm suffix works") {
+        namespace fs=std::filesystem;
+        Batch1947ProjectRoot temp;
+        const auto descriptor=temp.path/"Native.salixproj";
+        std::string error;
+        REQUIRE(create_authored_project(descriptor,error));
+        const auto native=temp.path/"Assets/Realms/Run.realm";
+        const auto runtime=temp.path/"Assets/Realms/Run.json";
+        const std::string json=R"({"value0":{"name":"Run","path":"","entities":[],"main_camera_entity_id":0}})";
+        std::string binary="SLXREALM";
+        binary.append(4,'\0');
+        {std::ofstream out(native,std::ios::binary);out<<binary;out.close();REQUIRE(out.good());}
+        {std::ofstream out(runtime,std::ios::binary);out<<json;out.close();REQUIRE(out.good());}
+        ProjectManager manager;
+        manager.set_project_to_load("prior.salixproj");
+        CHECK_FALSE(manager.select_runtime_export(descriptor.string(),"Run.realm",error));
+        CHECK(error.find("not a runtime archive")!=std::string::npos);
+        CHECK(manager.get_project_to_load()=="prior.salixproj");
+        CHECK(manager.get_active_project()==nullptr);
+        {std::ofstream out(native,std::ios::binary|std::ios::trunc);out<<json;out.close();REQUIRE(out.good());}
+        REQUIRE(manager.select_runtime_export(descriptor.string(),"Run.realm",error));
+        REQUIRE(manager.select_runtime_export(descriptor.string(),"Run.json",error));
+        CHECK(error.empty());
+        CHECK(fs::equivalent(manager.get_project_to_load(),descriptor));
+        CHECK(manager.get_active_project()==nullptr);
+    }
+}

@@ -571,8 +571,8 @@ namespace Salix {
             error="Could not load starting realm: missing regular file.";
             return false;
         }
-        if (realm_file_kind(starting_file)==RealmFileKind::NativeYaml) {
-            error="Native authored Realm YAML is not a runtime archive; export to runtime JSON first.";
+        if (is_native_realm_file(starting_file)) {
+            error="Native authored Realm is not a runtime archive; export to runtime JSON first.";
             return false;
         }
         std::ifstream realm(starting_file,std::ios::binary);

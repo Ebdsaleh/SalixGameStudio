@@ -514,7 +514,7 @@ Entities:
             require(!candidate.empty() && fs::is_regular_file(candidate),
                     "Declared starting Realm is missing or is not a regular file");
             YAML::Node authored;
-            if (realm_file_kind(candidate)==RealmFileKind::NativeYaml) {
+            if (is_native_realm_file(candidate)) {
                 // Native authoring files must be usable by the project workspace.
                 const auto root=fs::canonical(fs::path(data.project_path));
                 const auto realms=fs::canonical(root/"Assets"/"Realms");
@@ -530,12 +530,13 @@ Entities:
                     return false;
                 };
                 require(fs::is_directory(realms) && below(realms,root) && below(actual,realms) &&
-                    realm_file_kind(actual)==RealmFileKind::NativeYaml,
+                    realm_file_kind(actual)==realm_file_kind(candidate) && is_native_realm_file(actual),
                     "Native authored Realm must be below project Assets/Realms");
                 std::string diagnostic;
                 const auto bytes=read_native_realm_bytes(actual,diagnostic);
                 if (!bytes) throw std::runtime_error(diagnostic);
-                const auto decoded=decode_native_realm_yaml(*bytes,diagnostic);
+                const auto decoded=realm_file_kind(actual)==RealmFileKind::NativeBinary?
+                    decode_native_realm_binary(*bytes,diagnostic):decode_native_realm_yaml(*bytes,diagnostic);
                 if (!decoded) throw std::runtime_error(diagnostic);
                 authored=decoded->authored;
                 candidate=actual;

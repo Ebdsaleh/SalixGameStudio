@@ -42,7 +42,7 @@ namespace Salix {
         }
 
         std::string read_bytes(const fs::path& file) {
-            if (realm_file_kind(file)==RealmFileKind::NativeYaml) {
+            if (is_native_realm_file(file)) {
                 std::string error;
                 auto bytes=read_native_realm_bytes(file,error);
                 if (!bytes) throw std::runtime_error(error);
@@ -473,7 +473,8 @@ namespace Salix {
             std::optional<std::string> expected;
             if (replace) expected=document.bytes;
             std::string guid;
-            if (realm_file_kind(destination)==RealmFileKind::NativeYaml) {
+            if ((!replace && is_native_realm_suffix(destination)) ||
+                (replace && !document.guid.empty())) {
                 if (replace) {
                     guid=document.guid;
                     if (guid.empty()) throw std::runtime_error("native Realm source has no captured identity");

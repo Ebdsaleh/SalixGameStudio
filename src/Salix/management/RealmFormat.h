@@ -7,13 +7,18 @@
 
 namespace Salix {
     // Extension intent only, not detection of the actual contents of a file.
-    // Legacy .realm YAML/JSON remains the responsibility of the future
+    // Legacy .realm YAML/JSON is distinguished by the content-aware
     // integration dispatcher. This API does not open or modify files.
     enum class RealmFileKind { Unknown, NativeBinary, NativeYaml, InterchangeYaml };
 
     SALIX_API RealmFileKind realm_file_kind(const std::filesystem::path& file);
+    // Native binary intent is not proof of content: legacy .realm files may
+    // contain authored YAML or runtime JSON. Exact magic identifies binary.
+    SALIX_API bool has_native_realm_binary_magic(const std::string& bytes);
+    SALIX_API bool is_native_realm_file(const std::filesystem::path& file);
+    SALIX_API bool is_native_realm_suffix(const std::filesystem::path& file);
 
-    // Read exact bytes of a regular native YAML file with the codec byte limit.
+    // Read exact bytes of a regular native Realm file with the codec byte limit.
     // No parsing, writes or file-format inference. Empty/oversized files reject.
     SALIX_API std::optional<std::string> read_native_realm_bytes(
         const std::filesystem::path& file, std::string& error);
@@ -34,6 +39,13 @@ namespace Salix {
     SALIX_API std::optional<NativeRealmYamlDocument> decode_native_realm_yaml(
         const std::string& bytes, std::string& error);
     SALIX_API std::optional<std::string> encode_native_realm_yaml(
+        const YAML::Node& authored, const std::string& document_guid,
+        std::string& error);
+    // Binary V1 uses the same authored payload and persistent GUID as YAML.
+    // Magic SLXREALM, LE uint32 version, 36-byte GUID, then ordered nodes.
+    SALIX_API std::optional<NativeRealmYamlDocument> decode_native_realm_binary(
+        const std::string& bytes, std::string& error);
+    SALIX_API std::optional<std::string> encode_native_realm_binary(
         const YAML::Node& authored, const std::string& document_guid,
         std::string& error);
 }

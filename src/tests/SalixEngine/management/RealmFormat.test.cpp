@@ -222,3 +222,69 @@ TEST_SUITE("CRI078c2_RealmFormat") {
         CHECK(error.find("byte limit")!=std::string::npos);
     }
 }
+
+TEST_SUITE("CRI078c3_RealmFormat") {
+    TEST_CASE("Binary V1 preserves ordered raw data, tags, nulls and GUID without YAML text storage") {
+        const auto payload=YAML::Load(R"(RealmFileVersion: 1.0
+Settings: {name: Test}
+Entities:
+  - id: 12
+    parent: 11
+    values: [null, "001", !example true, {a: -0.5, b: yes}]
+  - id: 11
+)");
+        std::string error;
+        auto bytes=encode_native_realm_binary(payload,guid,error);
+        INFO(error);REQUIRE(bytes.has_value());
+        CHECK(has_native_realm_binary_magic(*bytes));
+        CHECK(bytes->substr(0,12)==std::string("SLXREALM\x01\x00\x00\x00",12));
+        CHECK(bytes->substr(12,36)==guid);
+        CHECK(bytes->find('\0')!=std::string::npos);
+        auto decoded=decode_native_realm_binary(*bytes,error);
+        REQUIRE(decoded.has_value());CHECK(decoded->document_guid==guid);
+        const auto entries=decoded->authored["Entities"];
+        REQUIRE(entries.size()==2);CHECK(entries[0]["parent"].Scalar()=="11");
+        const auto v=entries[0]["values"];
+        REQUIRE(v.size()==4);CHECK(v[0].IsNull());CHECK(v[1].Scalar()=="001");
+        CHECK(v[2].Tag()=="!example");CHECK(v[2].Scalar()=="true");
+        CHECK(v[3].begin()->first.Scalar()=="a");
+        CHECK(encode_native_realm_binary(decoded->authored,guid,error)==bytes);
+        const auto yaml=encode_native_realm_yaml(decoded->authored,guid,error);
+        INFO(error);REQUIRE(yaml.has_value());
+        const auto from_yaml=decode_native_realm_yaml(*yaml,error);
+        REQUIRE(from_yaml.has_value());
+        CHECK(encode_native_realm_binary(from_yaml->authored,guid,error)==bytes);
+    }
+    TEST_CASE("Binary reader rejects every truncated prefix and malformed header or trailing byte") {
+        std::string error;
+        const auto good=encode_native_realm_binary(YAML::Load(empty_realm),guid,error);
+        REQUIRE(good.has_value());
+        for(std::size_t i=0;i<good->size();++i) {
+            CHECK_FALSE(decode_native_realm_binary(good->substr(0,i),error).has_value());
+            CHECK_FALSE(error.empty());
+        }
+        auto bad=*good;bad[8]=2;
+        CHECK_FALSE(decode_native_realm_binary(bad,error).has_value());
+        bad=*good;bad[12]='G';
+        CHECK_FALSE(decode_native_realm_binary(bad,error).has_value());
+        bad=*good;bad[48]=4;
+        CHECK_FALSE(decode_native_realm_binary(bad,error).has_value());
+        CHECK_FALSE(decode_native_realm_binary(*good+"x",error).has_value());
+        CHECK_FALSE(decode_native_realm_binary(empty_realm,error).has_value());
+        CHECK(decode_native_realm_binary(*good,error).has_value());CHECK(error.empty());
+    }
+    TEST_CASE("Binary encoding enforces GUID tree and byte budgets") {
+        std::string error;
+        const auto payload=YAML::Load(empty_realm);
+        CHECK_FALSE(encode_native_realm_binary(payload,"bad",error).has_value());
+        const auto duplicate=YAML::Load("RealmFileVersion: 1\nSettings: {name: Test}\nEntities: [{a: 1, a: 2}]\n");
+        CHECK_FALSE(encode_native_realm_binary(duplicate,guid,error).has_value());
+        auto large=YAML::Clone(payload);
+        large["Settings"]["name"]=std::string(16u*1024u*1024u,'x');
+        CHECK_FALSE(encode_native_realm_binary(large,guid,error).has_value());
+        CHECK_FALSE(decode_native_realm_binary(std::string(16u*1024u*1024u+1,'x'),error).has_value());
+        auto cyclic=YAML::Load("RealmFileVersion: 1\nSettings: {name: Test}\nEntities: [&loop [*loop]]\n");
+        CHECK_FALSE(encode_native_realm_binary(cyclic,guid,error).has_value());
+        CHECK(encode_native_realm_binary(payload,guid,error).has_value());
+    }
+}

@@ -330,7 +330,7 @@ namespace Salix {
         }
         std::optional<AuthoredRealmDocument> native_startup;
         std::optional<std::string> native_startup_bytes;
-        if (realm_file_kind(authored_realm)==RealmFileKind::NativeYaml) {
+        if (is_native_realm_file(authored_realm)) {
             native_startup_bytes=read_native_realm_bytes(authored_realm,project_error);
             if (!native_startup_bytes) {
                 log_file<<"[FATAL] Native Realm startup rejected: "<<project_error<<'\n';
@@ -1368,7 +1368,7 @@ namespace Salix {
                 editor_context->editor_realm_manager->is_dirty() ||
                 (workspace_switched && realm_workspace && realm_workspace->active_document()->is_dirty()))
                 throw std::runtime_error("unsaved or pending edits; export requires a clean saved Realm");
-            if (realm_file_kind(export_source)==RealmFileKind::NativeYaml &&
+            if (is_native_realm_file(export_source) &&
                 (!realm_workspace || !realm_workspace->active_document()))
                 throw std::runtime_error("native Realm export requires a verified workspace source");
             if (workspace_switched && realm_workspace && !realm_workspace->active_document()->source_matches_disk())
@@ -1457,7 +1457,7 @@ namespace Salix {
         if (ImGui::Begin("Save Realm as Draft", &show_draft_window, ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::TextUnformatted("Save the current authored Realm, including unsaved edits.");
             ImGui::TextWrapped("Output directory: %s",(export_project_root/"Assets"/"Realms").string().c_str());
-            ImGui::TextUnformatted("Create-only YAML (.yaml/.yml or native .realmy/.rlmy). Existing files are never replaced.");
+            ImGui::TextUnformatted("Create-only Realm (.yaml/.yml, .realmy/.rlmy or .realm/.rlm). Existing files are never replaced.");
             ImGui::TextUnformatted("Does not replace the source, reset dirty state or change the startup Realm.");
             ImGui::TextUnformatted("This is an authored draft, not a playable runtime export.");
             ImGui::InputText("New filename",draft_filename.data(),draft_filename.size());
@@ -1523,7 +1523,7 @@ namespace Salix {
                     for (auto& ch:extension) if (ch>='A' && ch<='Z') ch+= 'a'-'A';
                     const auto kind=realm_file_kind(entry.path());
                     if (extension==".realm" || kind==RealmFileKind::InterchangeYaml ||
-                        kind==RealmFileKind::NativeYaml)
+                        kind==RealmFileKind::NativeYaml || kind==RealmFileKind::NativeBinary)
                         realm_open_files.push_back(entry.path().filename().string());
                 }
                 std::sort(realm_open_files.begin(),realm_open_files.end());
@@ -1568,8 +1568,9 @@ namespace Salix {
                 if (realm_form==RealmForm::Open) request_realm_open(target);
                 else {
                     const auto kind=realm_file_kind(relative);
-                    if (kind!=RealmFileKind::InterchangeYaml && kind!=RealmFileKind::NativeYaml)
-                        throw std::runtime_error("new authored files require .yaml or .yml or native .realmy/.rlmy");
+                    if (kind!=RealmFileKind::InterchangeYaml && kind!=RealmFileKind::NativeYaml &&
+                         kind!=RealmFileKind::NativeBinary)
+                        throw std::runtime_error("new authored files require .yaml/.yml or native .realmy/.rlmy/.realm/.rlm");
                     if (project_save_active) {
                         // Backend is authoritative for case aliases, containment,
                         // occupied files and all create-only restrictions.
@@ -1676,7 +1677,7 @@ namespace Salix {
                 if (form!=RealmForm::New) {
                     ImGui::TextWrapped("Path relative to this project's Assets/Realms directory.");
                     if (form==RealmForm::SaveAs)
-                        ImGui::TextWrapped("Create a new .realmy/.rlmy or .yaml/.yml file. Existing files are never overwritten.");
+                        ImGui::TextWrapped("Create a new .realm/.rlm, .realmy/.rlmy or .yaml/.yml file. Existing files are never overwritten.");
                     if (form==RealmForm::Open && !realm_open_files.empty()) {
                         ImGui::BeginChild("##RealmFiles",ImVec2(0,120),true);
                         for (std::size_t i=0;i<realm_open_files.size();++i) {

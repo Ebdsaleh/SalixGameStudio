@@ -130,7 +130,7 @@ namespace Salix {
     void EditorRealmManager::load_realm_from_file(const std::string& filepath) {
         bool native=false;
         try {
-            native=realm_file_kind(filepath)==RealmFileKind::NativeYaml;
+            native=is_native_realm_file(filepath);
         } catch (const std::exception& e) {
             std::cerr<<"[EditorRealmManager] Invalid Realm path: "<<e.what()<<'\n';
             return;

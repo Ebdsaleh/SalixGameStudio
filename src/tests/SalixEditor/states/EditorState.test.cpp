@@ -3432,3 +3432,106 @@ TEST_SUITE("CRI078c2_EditorState") {
         CHECK(read_text("Assets/Realms/bad.realmy")==*bytes);
     }
 }
+
+TEST_SUITE("CRI078c3_EditorState") {
+    using namespace EditorCri;
+    TEST_CASE("Actual menu creates a native binary Realm and restores its saved identity") {
+        namespace fs=std::filesystem;
+        StateMenuActionFixture f;
+        auto& state=f.startup.f.state;
+        auto frame=[&]{f.gui.frame([&]{state.update(.016f);});};
+        frame();frame();
+        const auto* w=state.realm_workspace_for_testing();REQUIRE(w);
+        const auto* initial=w->active_document();REQUIRE(initial);
+        const auto descriptor=read_text("fixture.salixproj"),legacy=read_text("Assets/Realms/start.yaml");
+        f.open("File");f.activate("New Realm...");
+        REQUIRE(state.realm_form_for_testing()=="New");
+        REQUIRE(state.submit_realm_form_for_testing("Native Realm"));frame();frame();
+        REQUIRE(w->size()==2);
+        const auto* doc=w->active_document();REQUIRE(doc!=initial);
+        f.open("File");f.activate("Save Realm");
+        REQUIRE(state.realm_form_for_testing()=="SaveAs");
+        REQUIRE(state.submit_realm_form_for_testing("Native.realm"));frame();frame();
+        INFO(state.realm_save_status_for_testing());
+        REQUIRE(doc->has_saved_source());
+        CHECK_FALSE(doc->is_dirty());
+        REQUIRE_FALSE(doc->document_guid().empty());
+        const auto guid=doc->document_guid(),saved=read_text("Assets/Realms/Native.realm");
+        CHECK(w->active_document()==doc);
+        f.open("File");f.activate("Open Realm...");
+        REQUIRE(state.submit_realm_form_for_testing("start.yaml"));frame();frame();
+        REQUIRE(w->active_document()==initial);
+        f.open("File");f.activate("Open Realm...");
+        REQUIRE(state.submit_realm_form_for_testing("Native.realm"));frame();frame();
+        REQUIRE(w->active_document()==doc);CHECK(w->size()==2);
+        f.open("File");f.activate("Save Workspace");frame();
+        REQUIRE(state.realm_save_status_for_testing().find("Workspace saved:")==0);
+        state.on_exit();
+        EditorState reopened;
+        reopened.set_default_layout_file_for_testing((fs::current_path()/"test-default.layout").string());
+        reopened.on_enter(f.startup.f.init);
+        const auto* restored=reopened.realm_workspace_for_testing();REQUIRE(restored);
+        REQUIRE(restored->size()==2);
+        CHECK(restored->active_document()->source_path().filename()=="Native.realm");
+        CHECK(restored->active_document()->document_guid()==guid);
+        CHECK_FALSE(restored->active_document()->is_dirty());
+        CHECK(read_text("Assets/Realms/Native.realm")==saved);
+        CHECK(read_text("Assets/Realms/start.yaml")==legacy);
+        CHECK(read_text("fixture.salixproj")==descriptor);
+        reopened.on_exit();
+    }
+
+    TEST_CASE("Declared binary starting Realm binds strict authored model and captured GUID") {
+        namespace fs=std::filesystem;
+        GuiFrame gui;StartupFixture s;
+        auto descriptor=read_text("fixture.salixproj");
+        const auto pos=descriptor.find("Assets/Realms/start.yaml");
+        REQUIRE(pos!=std::string::npos);
+        descriptor.replace(pos,std::string("Assets/Realms/start.yaml").size(),"Assets/Realms/start.rlm");
+        const std::string guid="12345678-90ab-4cde-8123-456789abcdef";
+        std::string error;
+        const auto bytes=encode_native_realm_binary(YAML::Load(
+            "RealmFileVersion: 1.0\nSettings: {name: Native Startup}\nEntities: [{name: Startup, id: 11}]\n"),
+            guid,error);
+        REQUIRE(bytes.has_value());
+        {std::ofstream out("fixture.salixproj",std::ios::binary|std::ios::trunc);out<<descriptor;out.close();REQUIRE(out.good());}
+        {std::ofstream out("Assets/Realms/start.rlm",std::ios::binary);out<<*bytes;out.close();REQUIRE(out.good());}
+        s.f.state.set_default_layout_file_for_testing((fs::current_path()/"test-default.layout").string());
+        s.enter();
+        const auto* w=s.f.state.realm_workspace_for_testing();REQUIRE(w);
+        REQUIRE(w->size()==1);
+        REQUIRE(w->active_document());
+        CHECK(w->active_document()->document_guid()==guid);
+        CHECK(w->active_document()->source_bytes()==*bytes);
+        CHECK(w->active_document()->name()=="Native Startup");
+        CHECK_FALSE(w->active_document()->is_dirty());
+        auto* ctx=s.f.state.get_context_for_testing();REQUIRE(ctx);
+        CHECK(&w->active_document()->manager()==ctx->editor_realm_manager.get());
+        CHECK(read_text("fixture.salixproj")==descriptor);
+        CHECK(read_text("Assets/Realms/start.rlm")==*bytes);
+    }
+
+    TEST_CASE("Malformed binary starting graph rejects before Editor context construction") {
+        GuiFrame gui;StartupFixture s;
+        const auto root_before=Salix::g_project_root_path;
+        auto descriptor=read_text("fixture.salixproj");
+        const auto pos=descriptor.find("Assets/Realms/start.yaml");
+        REQUIRE(pos!=std::string::npos);
+        descriptor.replace(pos,std::string("Assets/Realms/start.yaml").size(),"Assets/Realms/bad.realm");
+        std::string error;
+        const auto bytes=encode_native_realm_binary(YAML::Load(
+            "RealmFileVersion: 1.0\nSettings: {name: Bad}\nEntities: [{name: Orphan, id: 11, parent: 99}]\n"),
+            "12345678-90ab-4cde-8123-456789abcdef",error);
+        REQUIRE(bytes.has_value());
+        {std::ofstream out("fixture.salixproj",std::ios::binary|std::ios::trunc);out<<descriptor;out.close();REQUIRE(out.good());}
+        {std::ofstream out("Assets/Realms/bad.realm",std::ios::binary);out<<*bytes;out.close();REQUIRE(out.good());}
+        s.enter();
+        CHECK(s.f.state.get_context_for_testing()==nullptr);
+        CHECK(s.f.state.realm_workspace_for_testing()==nullptr);
+        CHECK(s.log().find("Native Realm startup rejected")!=std::string::npos);
+        CHECK(s.renderer.creates==0);
+        CHECK(Salix::g_project_root_path==root_before);
+        CHECK(read_text("fixture.salixproj")==descriptor);
+        CHECK(read_text("Assets/Realms/bad.realm")==*bytes);
+    }
+}

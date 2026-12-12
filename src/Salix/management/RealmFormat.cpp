@@ -1,5 +1,6 @@
 #include <Salix/management/RealmFormat.h>
 #include <cstddef>
+#include <cstdint>
 #include <initializer_list>
 #include <stdexcept>
 #include <unordered_set>
@@ -23,6 +24,25 @@ namespace Salix {
         if (extension == ".realmy" || extension == ".rlmy") return RealmFileKind::NativeYaml;
         if (extension == ".yaml" || extension == ".yml") return RealmFileKind::InterchangeYaml;
         return RealmFileKind::Unknown;
+    }
+
+    bool has_native_realm_binary_magic(const std::string& bytes) {
+        return bytes.compare(0,8,"SLXREALM")==0;
+    }
+
+    bool is_native_realm_suffix(const std::filesystem::path& file) {
+        const auto kind=realm_file_kind(file);
+        return kind==RealmFileKind::NativeYaml || kind==RealmFileKind::NativeBinary;
+    }
+
+    bool is_native_realm_file(const std::filesystem::path& file) {
+        const auto kind=realm_file_kind(file);
+        if (kind==RealmFileKind::NativeYaml) return true;
+        if (kind!=RealmFileKind::NativeBinary) return false;
+        std::ifstream in(file,std::ios::binary);
+        char prefix[8]{};
+        return in.read(prefix,sizeof prefix) &&
+            has_native_realm_binary_magic(std::string(prefix,sizeof prefix));
     }
 
     namespace {
@@ -137,6 +157,138 @@ namespace Salix {
                         !same_tree(it->second, other->second)) return false;
             } else return false;
             return true;
+        }
+    }
+
+    namespace {
+        // Binary node kinds are explicit wire values, not YAML's enum ABI.
+        // Every node: kind byte, tag length+bytes, then scalar length+bytes
+        // or sequence/map count followed by ordered child nodes.
+        struct BinaryWriter {
+            std::string bytes;
+            void append(const char* data,std::size_t size) {
+                require(size<=max_bytes-bytes.size(),"binary Realm byte limit exceeded");
+                bytes.append(data,size);
+            }
+            void byte(unsigned value) {
+                const char ch=static_cast<char>(value);
+                append(&ch,1);
+            }
+            void u32(std::uint32_t value) {
+                for(unsigned i=0;i<4;++i) byte((value>>(8*i))&255u);
+            }
+            void text(const std::string& value) {
+                require(value.size()<=max_bytes,"binary Realm text too large");
+                u32(static_cast<std::uint32_t>(value.size()));
+                append(value.data(),value.size());
+            }
+            void node(const YAML::Node& n) {
+                const unsigned kind=n.IsNull()?0u:n.IsScalar()?1u:n.IsSequence()?2u:3u;
+                byte(kind);
+                text(explicit_tag(n));
+                if(kind==1) text(n.Scalar());
+                else if(kind==2 || kind==3) {
+                    u32(static_cast<std::uint32_t>(n.size()));
+                    if(kind==2) {
+                        for(const auto& item:n) node(item);
+                    } else {
+                        for(const auto& entry:n) {node(entry.first);node(entry.second);}
+                    }
+                }
+            }
+        };
+
+        struct BinaryReader {
+            const std::string& bytes;
+            std::size_t pos=0,remaining=max_nodes;
+            std::size_t available() const {return bytes.size()-pos;}
+            std::string take(std::size_t count) {
+                require(count<=available(),"truncated binary Realm");
+                auto value=bytes.substr(pos,count);pos+=count;return value;
+            }
+            unsigned byte() {
+                require(available()!=0,"truncated binary Realm");
+                return static_cast<unsigned char>(bytes[pos++]);
+            }
+            std::uint32_t u32() {
+                std::uint32_t value=0;
+                for(unsigned i=0;i<4;++i) value|=static_cast<std::uint32_t>(byte())<<(8*i);
+                return value;
+            }
+            std::string text() {return take(u32());}
+            YAML::Node node(unsigned depth) {
+                require(depth<=max_depth && remaining!=0,"binary Realm tree too deep or large");
+                --remaining;
+                const auto kind=byte();
+                require(kind<=3,"unknown binary Realm node kind");
+                const auto tag=text();
+                require(tag!="?" && tag!="!","noncanonical binary Realm tag");
+                YAML::Node result(kind==0?YAML::NodeType::Null:
+                    kind==1?YAML::NodeType::Scalar:
+                    kind==2?YAML::NodeType::Sequence:YAML::NodeType::Map);
+                if(kind==1) result=text();
+                else if(kind==2 || kind==3) {
+                    const auto count=u32();
+                    const auto factor=kind==3?2u:1u;
+                    require(count<=remaining/factor && count<=available()/(5u*factor),
+                        "binary Realm child count exceeds available data or budget");
+                    std::unordered_set<std::string> keys;
+                    for(std::uint32_t i=0;i<count;++i) {
+                        auto first=node(depth+1);
+                        if(kind==2) result.push_back(first);
+                        else {
+                            require(first.IsScalar() && !first.Scalar().empty() &&
+                                keys.insert(first.Scalar()).second,"invalid binary Realm mapping key");
+                            auto value=node(depth+1);
+                            result.force_insert(first,value);
+                        }
+                    }
+                }
+                if(!tag.empty()) result.SetTag(tag);
+                return result;
+            }
+        };
+    }
+
+    std::optional<NativeRealmYamlDocument> decode_native_realm_binary(
+        const std::string& bytes,std::string& error) {
+        try {
+            require(bytes.size()<=max_bytes && has_native_realm_binary_magic(bytes),
+                "invalid native binary Realm magic or size");
+            BinaryReader reader{bytes,8};
+            require(reader.u32()==1,"unsupported binary Realm version");
+            auto guid=reader.take(36);
+            check_guid(guid);
+            auto authored=reader.node(0);
+            require(reader.available()==0,"trailing bytes in binary Realm");
+            check_payload(authored);
+            error.clear();
+            return NativeRealmYamlDocument{std::move(guid),std::move(authored)};
+        } catch(const std::exception& e) {
+            error=std::string("Native Realm binary: ")+e.what();
+            return std::nullopt;
+        }
+    }
+
+    std::optional<std::string> encode_native_realm_binary(
+        const YAML::Node& authored,const std::string& document_guid,std::string& error) {
+        try {
+            check_guid(document_guid);
+            check_payload(authored);
+            BinaryWriter writer;
+            writer.append("SLXREALM",8);
+            writer.u32(1);
+            writer.append(document_guid.data(),document_guid.size());
+            writer.node(authored);
+            const auto checked=decode_native_realm_binary(writer.bytes,error);
+            if(!checked) return std::nullopt;
+            require(checked->document_guid==document_guid &&
+                same_tree(authored,checked->authored),"native binary Realm roundtrip mismatch");
+            error.clear();
+            return std::move(writer.bytes);
+        } catch(const std::exception& e) {
+            error=std::string("Native Realm binary: ")+e.what();
+            return std::nullopt;
         }
     }
 

@@ -24,7 +24,7 @@ namespace Salix {
         std::vector<EntityArchetype> archetypes;
         
         try {
-            if (realm_file_kind(filepath)==RealmFileKind::NativeYaml) {
+            if (is_native_realm_file(filepath)) {
                 auto strict=read_authored_realm_for_conversion(filepath);
                 if (!strict.document) throw std::runtime_error(strict.error);
                 // Match the legacy vector API: inverse child links are
@@ -307,7 +307,7 @@ namespace Salix {
     }
     AuthoredRealmReadResult read_authored_realm_for_conversion(const std::string& filepath) {
         try {
-            if (realm_file_kind(filepath)==RealmFileKind::NativeYaml) {
+            if (is_native_realm_file(filepath)) {
                 std::string error;
                 const auto bytes=read_native_realm_bytes(filepath,error);
                 if (!bytes) return {std::nullopt,std::move(error)};
@@ -356,13 +356,17 @@ namespace Salix {
         const std::string& bytes,const std::filesystem::path& source,
         std::string* document_guid) {
         try {
-            if (realm_file_kind(source)!=RealmFileKind::NativeYaml) {
+            const auto kind=realm_file_kind(source);
+            const bool binary=has_native_realm_binary_magic(bytes);
+            if (binary && kind!=RealmFileKind::NativeBinary)
+                return {std::nullopt,"Native binary Realm has an incorrect suffix"};
+            if (!binary && kind!=RealmFileKind::NativeYaml) {
                 auto result=read_authored_realm_text(bytes);
                 if (result.document && document_guid) document_guid->clear();
                 return result;
             }
             std::string error;
-            auto decoded=decode_native_realm_yaml(bytes,error);
+            auto decoded=binary?decode_native_realm_binary(bytes,error):decode_native_realm_yaml(bytes,error);
             if (!decoded) return {std::nullopt,std::move(error)};
             auto result=parse_authored_realm({decoded->authored});
             if (!result.document) return result;

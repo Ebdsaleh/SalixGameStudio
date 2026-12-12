@@ -477,3 +477,38 @@ TEST_SUITE("CRI078c2_ProjectDescriptor") {
         CHECK(source.filename()=="start.yaml");
     }
 }
+
+TEST_SUITE("CRI078c3_ProjectDescriptor") {
+    using namespace Salix;
+    TEST_CASE("Binary starting Realm preflight distinguishes envelope and suffix without changing the descriptor") {
+        DescriptorRoot temp;
+        fs::create_directories(temp.root/"Assets/Realms");
+        const auto native=temp.root/"Assets/Realms/start.realm";
+        const auto descriptor_bytes=replace(yaml,"Assets/Realms/start.yaml","Assets/Realms/start.realm");
+        const auto descriptor=temp.write("Native.salixproj",descriptor_bytes);
+        const std::string plain="RealmFileVersion: 1.0\nSettings: {name: Main}\nEntities: []\n";
+        std::string error,saved="old";
+        const auto encoded=encode_native_realm_binary(YAML::Load(plain),
+            "12345678-90ab-4cde-8123-456789abcdef",error);
+        REQUIRE(encoded.has_value());
+        temp.write("Assets/Realms/start.realm",*encoded);
+        ProjectConfig config;fs::path source;
+        REQUIRE(read_editor_project_selection_snapshot(descriptor,config,source,saved,error));
+        CHECK(fs::equivalent(source,native));
+        CHECK(saved==descriptor_bytes);
+        CHECK(config.project_data.starting_realm=="Start");
+        temp.write("Assets/Realms/start.realm",*encoded+"x");
+        CHECK_FALSE(read_editor_project_selection_snapshot(descriptor,config,source,saved,error));
+        CHECK(saved==descriptor_bytes);
+        CHECK(fs::equivalent(source,native));
+        temp.write("Assets/Realms/start.realm",*encoded);
+        temp.write("Assets/Realms/start.yaml",*encoded);
+        const auto wrong=temp.write("Wrong.salixproj",yaml);
+        CHECK_FALSE(read_editor_project_selection_snapshot(wrong,config,source,saved,error));
+        CHECK(saved==descriptor_bytes);
+        CHECK(fs::equivalent(source,native));
+        temp.write("Assets/Realms/start.yaml",plain);
+        REQUIRE(read_editor_project_selection_snapshot(wrong,config,source,saved,error));
+        CHECK(source.filename()=="start.yaml");
+    }
+}
