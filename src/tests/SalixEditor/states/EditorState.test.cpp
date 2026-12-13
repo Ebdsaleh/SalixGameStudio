@@ -3567,6 +3567,34 @@ TEST_SUITE("CRI078c4_EditorState") {
         CHECK(read_text("Assets/Realms/start.yaml")==startup);
         CHECK(read_text("Assets/Realms/Other.realm")==*bytes);
     }
+    TEST_CASE("Explicit external native YAML Realm activates with its GUID and leaves authored sources unchanged") {
+        namespace fs=std::filesystem;
+        GuiFrame gui;StartupFixture s;
+        const auto descriptor=read_text("fixture.salixproj"),startup=read_text("Assets/Realms/start.yaml");
+        const std::string guid="12345678-90ab-4cde-8123-456789abcdef";
+        std::string error;
+        const auto bytes=encode_native_realm_yaml(YAML::Load(
+            "RealmFileVersion: 1.0\\nSettings: {name: External Native YAML}\\nEntities: [{name: Chosen, id: 11}]"),
+            guid,error);
+        REQUIRE(bytes.has_value());
+        const auto file=fs::current_path()/"Assets/Realms/Other.realmy";
+        {std::ofstream out(file,std::ios::binary);out<<*bytes;out.close();REQUIRE(out.good());}
+        REQUIRE(s.f.projects.select_editor_realm_target(fs::canonical(file).string(),error));
+        s.enter();
+        const auto* w=s.f.state.realm_workspace_for_testing();REQUIRE(w);
+        REQUIRE(w->size()==2);
+        REQUIRE(w->active_document());
+        CHECK(w->active_document()->source_path().filename()=="Other.realmy");
+        CHECK(w->active_document()->document_guid()==guid);
+        CHECK(w->active_document()->name()=="External Native YAML");
+        CHECK(w->active_document()->source_bytes()==*bytes);
+        CHECK_FALSE(w->active_document()->is_dirty());
+        CHECK(s.f.state.realm_open_status_for_testing().find("External Realm opened:")==0);
+        CHECK(s.f.projects.consume_editor_realm_target().empty());
+        CHECK(read_text("fixture.salixproj")==descriptor);
+        CHECK(read_text("Assets/Realms/start.yaml")==startup);
+        CHECK(read_text("Assets/Realms/Other.realmy")==*bytes);
+    }
     TEST_CASE("External malformed graph preserves the usable declared workspace") {
         namespace fs=std::filesystem;
         GuiFrame gui;StartupFixture s;
