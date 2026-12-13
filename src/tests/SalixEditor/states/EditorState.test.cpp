@@ -3574,7 +3574,7 @@ TEST_SUITE("CRI078c4_EditorState") {
         const std::string guid="12345678-90ab-4cde-8123-456789abcdef";
         std::string error;
         const auto bytes=encode_native_realm_yaml(YAML::Load(
-            "RealmFileVersion: 1.0\\nSettings: {name: External Native YAML}\\nEntities: [{name: Chosen, id: 11}]"),
+            "RealmFileVersion: 1.0\nSettings: {name: External Native YAML}\nEntities: [{name: Chosen, id: 11}]"),
             guid,error);
         REQUIRE(bytes.has_value());
         const auto file=fs::current_path()/"Assets/Realms/Other.realmy";

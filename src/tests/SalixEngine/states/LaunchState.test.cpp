@@ -1558,7 +1558,7 @@ TEST_SUITE("CRI078c4_LaunchState") {
         const std::string guid="12345678-90ab-4cde-8123-456789abcdef";
         std::string error;
         const auto native=Salix::encode_native_realm_yaml(YAML::Load(
-            "RealmFileVersion: 1.0\\nSettings: {name: Typed}\\nEntities: []\\n"),guid,error);
+            "RealmFileVersion: 1.0\nSettings: {name: Typed}\nEntities: []\n"),guid,error);
         REQUIRE(native.has_value());
         const auto file=project.root/"Assets/Realms/Typed.realmy";
         {std::ofstream out(file,std::ios::binary);out<<*native;out.close();REQUIRE(out.good());}
@@ -1593,7 +1593,7 @@ TEST_SUITE("CRI078c4_LaunchState") {
         const std::string guid="12345678-90ab-4cde-8123-456789abcdef";
         std::string error;
         const auto native=Salix::encode_native_realm_yaml(YAML::Load(
-            "RealmFileVersion: 1.0\\nSettings: {name: Browsed}\\nEntities: []\\n"),guid,error);
+            "RealmFileVersion: 1.0\nSettings: {name: Browsed}\nEntities: []\n"),guid,error);
         REQUIRE(native.has_value());
         const auto file=project.root/"Assets/Realms/Browsed.rlmy";
         {std::ofstream out(file,std::ios::binary);out<<*native;out.close();REQUIRE(out.good());}
