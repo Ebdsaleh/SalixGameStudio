@@ -1,4 +1,8 @@
 @echo off
+rem Legacy full-clean Release build/installation workflow, not a unit-test runner or evidence
+rem archiver.
+rem Safety: release packaging and generated build deletion require a separately approved scope.
+
 SETLOCAL EnableDelayedExpansion
 cls
 REM =================================================================================

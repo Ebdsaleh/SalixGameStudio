@@ -1,4 +1,8 @@
 @echo off
+rem Convenience launcher starts the Debug executable in a separate process; it does not wait for or
+rem capture a doctest result.
+rem No regression result or application exit status can be inferred from the start command's return.
+
 SETLOCAL EnableDelayedExpansion
 cls
 REM =================================================================================

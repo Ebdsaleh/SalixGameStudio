@@ -1,3 +1,8 @@
+# Evidence packager stages a completed regression report outside source and creates a ZIP while
+# preserving the original log.
+# Preserve failed and successful reports with unique run names; package verification is independent of
+# test PASS.
+
 # Package a completed regression without changing its original evidence.
 # Keep the final ZIP out of the source directory to avoid self-inclusion.
 function(salix_package_regression log archive_root result_out zip_out)

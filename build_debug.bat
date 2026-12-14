@@ -1,4 +1,9 @@
 @echo off
+rem Developer CMD Debug builder for app and test targets. In regression mode only test executables are
+rem invalidated before reconfiguring, preventing stale pass results; it does not clean user projects
+rem or write imgui.ini.
+rem Warning: use after an approved substantive source milestone, not merely to verify comment edits.
+
 setlocal EnableExtensions DisableDelayedExpansion
 
 REM Configure before starting MSBuild, even for incremental builds.

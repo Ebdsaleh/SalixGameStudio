@@ -1,4 +1,9 @@
 @echo off
+rem Legacy full-clean Debug build and installation workflow; unlike build_debug.bat regression this
+rem may discard generated build artifacts.
+rem Safety: never invoke on the maintained user build just to gather QA-006 comments or fresh
+rem coverage.
+
 SETLOCAL EnableDelayedExpansion
 cls
 REM =================================================================================

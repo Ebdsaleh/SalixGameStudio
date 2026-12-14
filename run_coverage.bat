@@ -1,4 +1,9 @@
 @echo off
+rem Legacy Engine-only OpenCppCoverage workflow explicitly calls clean_build_debug.bat before
+rem instrumentation.
+rem WARNING: destructive clean on the maintained build; prohibited for the current QA-006 comment-only
+rem campaign. It also cannot assert fresh Editor/Game coverage.
+
 SETLOCAL EnableDelayedExpansion
 cls
 echo [Code Coverage] Starting code coverage analysis...

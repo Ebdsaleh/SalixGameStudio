@@ -1,4 +1,8 @@
 @echo off
+rem Standalone DIA symbol inspector compiles its own diagnostic and reads an existing Editor DLL/PDB;
+rem it does not execute the Editor or calculate coverage.
+rem The image/PDB match and emitted line mapping are symbol evidence, not proof those lines executed.
+
 setlocal EnableExtensions DisableDelayedExpansion
 rem Read existing Editor DLL/PDB only. Compile a standalone diagnostic, not the engine or editor.
 rem Run from a VS2022 x64 Developer Command Prompt.

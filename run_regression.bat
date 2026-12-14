@@ -1,4 +1,9 @@
 @echo off
+rem Nondestructive wrapper runs the CMake full regression driver with explicit Debug/Release and
+rem optional log root; it does not compile.
+rem Inspect the archived ZIP and per-suite exit codes; CMD percent expansion in a continued echo line
+rem can display stale FINAL_EXIT.
+
 setlocal EnableExtensions DisableDelayedExpansion
 rem Full regression only; no build, cleanup, retry or PowerShell.
 if not "%~3"=="" goto :usage

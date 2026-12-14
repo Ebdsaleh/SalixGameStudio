@@ -1,3 +1,8 @@
+# Top-level CMake -P regression entry validates configuration, invokes the shared suite driver and
+# packages the resulting evidence.
+# A failed suite must propagate a fatal CMake result while retaining the ZIP; the driver does not
+# rebuild binaries.
+
 cmake_minimum_required(VERSION 3.15)
 include("${CMAKE_CURRENT_LIST_DIR}/SalixRegression.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/RegressionArchive.cmake")

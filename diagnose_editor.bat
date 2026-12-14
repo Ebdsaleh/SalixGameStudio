@@ -1,4 +1,9 @@
 @echo off
+rem Read-only Editor test diagnostic runner uses an isolated CTest registration/scope to avoid
+rem overwriting the full regression log.
+rem Boundary: this is an Editor-only diagnosis, not a substitute for Engine+Editor+Game native
+rem acceptance.
+
 setlocal EnableExtensions DisableDelayedExpansion
 REM Diagnose the already-built Editor test executable without overwriting Desktop logs.
 REM No build, coverage, cleanup or Git mutation. Each invocation has its own CTest scope.

@@ -1,4 +1,9 @@
 @echo off
+rem Convenience launcher starts the Release executable and does not constitute test execution or
+rem release acceptance.
+rem A successful start command is not an observed application outcome, regression or packaging
+rem approval.
+
 SETLOCAL EnableDelayedExpansion
 cls
 REM =================================================================================

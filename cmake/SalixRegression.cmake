@@ -1,3 +1,8 @@
+# Shared serial Engine -> Editor -> Game runner reserves a unique timestamp/nonce evidence directory
+# and records per-suite output.
+# Combined checkout SHA, executable signatures and per-suite exit codes are evidence; a source commit
+# alone does not prove DLL/PDB provenance.
+
 # Shared full-regression driver. Each command is a CMake list, not a shell string.
 function(salix_reserve_log_directory log_root output)
     file(MAKE_DIRECTORY "${log_root}")
