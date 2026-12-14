@@ -1612,8 +1612,10 @@ TEST_SUITE("CRI078c4_LaunchState") {
         CHECK(fs::equivalent(projects.get_project_to_load(),descriptor));
         CHECK(projects.consume_editor_realm_target()==target.string());
         CHECK(projects.consume_editor_realm_target().empty());
-        CHECK(projects.get_loaded_project_directory()==project.root.string());
-        CHECK(Salix::g_project_root_path==project.root);
+        // Windows may spell the same directory using long or 8.3 path components.
+        // Test directory identity, not a particular textual spelling.
+        CHECK(fs::equivalent(fs::path(projects.get_loaded_project_directory()),project.root));
+        CHECK(fs::equivalent(Salix::g_project_root_path,project.root));
         std::ifstream source(file,std::ios::binary);
         std::string saved_source(std::istreambuf_iterator<char>{source},std::istreambuf_iterator<char>{});
         CHECK(saved_source==*native);
