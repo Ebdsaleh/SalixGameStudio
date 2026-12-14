@@ -1,9 +1,16 @@
+// Test infrastructure: Selected-camera planar view scenario shared by actual native renderer tests. The
+// fixture intentionally chooses an authored hidden camera and verifies selected view policy, submission
+// counts and rolled-camera pixel orientation.
+
 #pragma once
 #include <Tests/SalixEngine/rendering/PlanarPresentationPassFixtures.h>
 
 namespace Cri076d {
     using namespace Salix;
     template<class Pixel,class Sentinel>
+    // Creates an authored Camera entity, records its stable main-camera ID, presents the Realm and checks
+    // scene pixels. Subsequent 180-degree roll demonstrates selected camera orientation without changing
+    // sprite UVs.
     void camera_pixels(IRenderer& renderer,const std::filesystem::path& path,
                        int w,int h,Pixel pixel,Sentinel sentinel) {
         Cri076c::AuthoredPass authored(renderer,path);

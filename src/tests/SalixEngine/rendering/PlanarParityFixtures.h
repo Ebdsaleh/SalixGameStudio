@@ -1,3 +1,7 @@
+// Test infrastructure: Identical native raster expectations reused by SDL and OpenGL renderer suites.
+// Callback-based pixel checks isolate shared geometry rules from backend-specific readback, rather than
+// replacing real renderer execution.
+
 // Shared native pixel scenarios: identical geometry and expected interior RGB.
 #pragma once
 #include <doctest.h>
@@ -9,17 +13,23 @@
 namespace Cri074c {
     using namespace Salix;
 
+    // Establishes a logical view centered in the drawable with a Y-down raster transform; native pixel
+    // expectations are expressed relative to this frame.
     inline PlanarRenderView centered(int w,int h) {
         return {glm::dmat2(glm::dvec2(10,0),glm::dvec2(0,-10)),
                 {w/2,h/2},{w,h}};
     }
 
+    // Creates one baseline sprite transform and no UV flip, reused to compare alpha and composition policy
+    // between renderers.
     inline PlanarSprite square() {
         return {glm::dmat2(2.4),{0,0},Color{},SpriteFlip::None};
     }
 
     // Uncompressed 32-bit TGA, top-left origin, eight alpha bits.
     // Identical authored image bytes go through the normal loaders.
+    // Writes an uncompressed 8x8 BGRA TGA with explicit top-left origin and alpha values. A real loader
+    // consumes these bytes; the temporary file is owned by the calling fixture.
     inline void write_alpha_image(const std::filesystem::path& path) {
         std::ofstream out(path,std::ios::binary|std::ios::trunc);
         REQUIRE(out.is_open());
@@ -35,6 +45,8 @@ namespace Cri074c {
     }
 
     template<class Pixel,class Clear>
+    // Submits overlapping translucent sprites, then verifies draw order and straight-alpha color
+    // accumulation through caller-supplied pixel readback.
     void overlap(IRenderer& renderer,ITexture* texture,int w,int h,Pixel pixel,Clear clear) {
         const auto view=centered(w,h);
         auto red=square(),blue=square();
@@ -51,6 +63,8 @@ namespace Cri074c {
     }
 
     template<class Pixel>
+    // Exercises source-texture alpha including fully transparent texels; verifies background pixels survive
+    // blend operations.
     void texture_alpha(IRenderer& renderer,ITexture* texture,int w,int h,Pixel pixel) {
         renderer.draw_planar_sprite(texture,square(),centered(w,h));
         pixel(w/2-6,h/2-6,255,0,0,1);
@@ -61,6 +75,8 @@ namespace Cri074c {
     }
 
     template<class Pixel,class Clear>
+    // Compares facing-camera orientation with UV image flips so a reflected world transform does not
+    // accidentally mirror texture coordinates twice.
     void reflection(IRenderer& renderer,ITexture* texture,int w,int h,Pixel pixel,Clear clear) {
         Entity owner;
         Camera camera;
@@ -87,6 +103,8 @@ namespace Cri074c {
     }
 
     template<class Pixel,class Clear>
+    // Renders sprites partly outside the logical viewport and checks clipped pixels at canvas edges without
+    // relying on backend default clipping.
     void canvas_edge(IRenderer& renderer,ITexture* texture,int w,int h,Pixel pixel,Clear clear) {
         auto view=centered(w,h);
         auto sprite=square();

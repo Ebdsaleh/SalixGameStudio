@@ -1,3 +1,7 @@
+// Test infrastructure: Headless Editor harness: fake renderer, GUI, assets and authoring services exercise
+// real panel code without SDL initialization or GPU allocations. Each borrowed service must outlive its
+// PanelContext and tests must avoid relying on a real operating-system event loop.
+
 #pragma once
 // ImGuizmo enables ImGui math operators; define them before any transitive imgui.h include.
 #ifndef IMGUI_DEFINE_MATH_OPERATORS
@@ -26,6 +30,9 @@
 
 namespace EditorCri {
     // No SDL initialization, native windows or GPU resources.
+    // Creates a fresh ImGui context with deterministic display size and delta time; disables imgui.ini/log
+    // output. Destruction restores both prior ImGui and ImGuiInputManager contexts before releasing its
+    // context.
     struct GuiFrame {
         ImGuiContext* previous = ImGui::GetCurrentContext();
         ImGuiContext* previous_engine = ImGuiInputManager::get_context_for_testing();
@@ -69,6 +76,8 @@ namespace EditorCri {
             ImGui::Render();
         }
     };
+    // Supplies deterministic fake icon IDs and names so panel layout tests never read image assets from
+    // disk.
     struct IconProbe : ImGuiIconManager {
         IconInfo unlocked, locked, missing;
         std::map<std::string,IconInfo> registry;
@@ -78,6 +87,8 @@ namespace EditorCri {
             return n=="Panel Unlocked"?unlocked:n=="Panel Locked"?locked:missing;
         }
     };
+    // Records calls to platform-window/render/dialog/theme methods instead of running the SDL backend; its
+    // icon manager is a borrowed pointer supplied by PanelContext.
     struct GuiProbe : SDLImGui {
         int renders=0, platforms=0, dialog_frames=0, theme_reloads=0;
         std::string shown_dialog;
@@ -89,6 +100,8 @@ namespace EditorCri {
         Salix::IIconManager* icons=nullptr;
         Salix::IIconManager* get_icon_manager() override { return icons; }
     };
+    // Fixed 80x40 test texture and stable synthetic ImGui texture ID allow sprite geometry checks without a
+    // native graphics resource.
     struct FixtureTexture : ITexture {
         int get_width() const override {return 80;}
         int get_height() const override {return 40;}
@@ -96,6 +109,8 @@ namespace EditorCri {
     };
     struct SpriteDraw { ITexture* texture; glm::mat4 matrix; Color color; };
     // Explicit spatial test double; never creates a window or GPU context.
+    // Implements both spatial and offscreen interfaces as counters and value snapshots. No real window,
+    // framebuffer or camera is allocated; callers own textures returned by load_texture.
     struct RenderProbe : IRenderer3D, IRenderTargetProvider {
         bool initialize(const WindowConfig&) override { return false; }
         void shutdown() override {}
@@ -153,6 +168,8 @@ namespace EditorCri {
     static_assert(!std::is_base_of<SDLRenderer, RenderProbe>::value, "Viewport probe must not depend on SDL backend");
     static_assert(!std::is_abstract<RenderProbe>::value, "Viewport probe must implement renderer contract");
 
+    // Uses real Realm and AssetManager APIs to attach a sprite and demand successful texture loading; tests
+    // must provide the fixture texture loader and respect returned component ownership by Realm.
     inline Sprite2D* add_textured_sprite(Realm& realm, AssetManager& assets, uint64_t value, const char* path) {
         auto* e=realm.create_entity(id(value),"Sprite fixture");
         auto* s=e->add_element<Sprite2D>();
@@ -162,6 +179,8 @@ namespace EditorCri {
         s->pivot=Vector2(.5f,.5f);
         return s;
     }
+    // Owns icon/gui/render/event services before the EditorContext and EditorRealmManager that borrow them.
+    // Its constructor wires exact pointers, avoiding external singleton dependencies.
     struct PanelContext {
         IconProbe icons; GuiProbe gui; RenderProbe renderer; EventManager events;
         InitContext init{}; EditorContext ctx;
@@ -173,11 +192,15 @@ namespace EditorCri {
             ctx.editor_realm_manager=std::make_unique<EditorRealmManager>(&ctx);
         }
     };
+    // Temporarily changes the process-wide CWD to the disposable Realm's parent and restores the prior CWD
+    // on scope exit; do not use concurrently with tests assuming another CWD.
     struct ScopedWorkingDir {
         std::filesystem::path previous=std::filesystem::current_path();
         explicit ScopedWorkingDir(const TempRealm& t) { std::filesystem::current_path(std::filesystem::path(t.path()).parent_path()); }
         ~ScopedWorkingDir() { std::error_code ec; std::filesystem::current_path(previous,ec); }
     };
+    // Reads exact file bytes in binary mode, useful for asserting no authored-source mutation; the helper
+    // never writes or normalizes file contents.
     inline std::string read_text(const std::string& path) {
         std::ifstream in(path,std::ios::binary);
         return std::string(std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>());

@@ -1,3 +1,7 @@
+// Test infrastructure: Legacy native Windows fixtures for timers and ImGui/SDL backend integration. Unlike
+// headless fixtures these request process-global SDL subsystems and Windows timer resolution; they must be
+// used only in a controlled native test environment.
+
 // Tests/TestFixtures.h
 #pragma once
 #include <SDL.h>
@@ -14,6 +18,9 @@
 #include <backends/imgui_impl_sdlrenderer2.h>
 
 
+// Requests 1 ms Windows timer granularity and initializes SDL timer subsystem. Destruction calls
+// timeEndPeriod(1); actual success and cleanup need observing independently in tests, not assumed from
+// construction.
 struct HighResolutionTimerFixture {
     HighResolutionTimerFixture() {
         std::cout << "\n--- [FIXTURE SETUP] ---\n";
@@ -41,6 +48,9 @@ struct HighResolutionTimerFixture {
 };
 
 
+// Creates a hidden SDL OpenGL-capable window and SDL renderer, installs ImGui backends and builds the font
+// atlas. Destructor shuts backends down before freeing ImGui, renderer and window; this is a real native
+// resource fixture.
 struct ImGuiTestFixture {
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
@@ -82,6 +92,8 @@ struct ImGuiTestFixture {
     }
 
     // Helper to start a new frame for testing
+    // Starts one backend-driven ImGui frame after native contexts were initialized; tests remain
+    // responsible for their corresponding Render/end-of-frame calls.
     void new_test_frame() {
         ImGui_ImplSDLRenderer2_NewFrame();
         ImGui_ImplSDL2_NewFrame();

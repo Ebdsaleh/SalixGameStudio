@@ -1,3 +1,7 @@
+// Test infrastructure: Shared authored Fit-presentation scene for testing real SDL/OpenGL renderers.
+// AssetManager borrows the renderer; the temporary Realm owns the sprite and uses the supplied image, not
+// files from a user's project.
+
 #pragma once
 #include <doctest.h>
 #include <Salix/rendering/PlanarPresentationPass.h>
@@ -6,6 +10,8 @@
 
 namespace Cri076c {
     using namespace Salix;
+    // Constructs an explicit 32x64 logical planar view and a four-color textured Sprite2D; demands
+    // successful texture loading before any pixel comparison.
     struct AuthoredPass {
         AssetManager assets;
         Realm realm{"Fit presentation"};
@@ -27,6 +33,8 @@ namespace Cri076c {
     };
 
     template<class Pixel>
+    // Checks four distinct colored quadrants and pixels outside the Fit rectangle, catching both
+    // orientation errors and un-cleared letterbox bars.
     void expect_pixels(const DrawableFitViewport& fit,Pixel pixel) {
         const int x=fit.origin.x,y=fit.origin.y,w=fit.extent.x,h=fit.extent.y;
         REQUIRE(x>0);

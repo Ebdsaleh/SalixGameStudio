@@ -1,3 +1,7 @@
+// Test infrastructure: Cross-backend Fit viewport parity fixture. Caller supplies backend-specific
+// viewport/pixel callbacks, while this routine fixes aspect-ratio geometry and checks both interior colors
+// and clipping at every Fit bar.
+
 // CRI076b: same Fit geometry and interior pixel checks in both backends.
 #pragma once
 #include <doctest.h>
@@ -7,6 +11,9 @@
 namespace Cri076b {
     using namespace Salix;
     template<class SetRegion,class VerifyRegion,class Pixel,class Clear>
+    // Two strongly different logical aspect ratios force horizontal versus vertical letterboxing.
+    // Callback-set viewport and boundary pixel assertions ensure the oversized sprite cannot bleed outside
+    // the fitted drawable region.
     void fit_pixels(IRenderer& renderer,ITexture* texture,int dw,int dh,
                     SetRegion set_region,VerifyRegion verify_region,Pixel pixel,Clear clear) {
         // Two deliberately different aspect ratios exercise both kinds

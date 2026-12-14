@@ -1,3 +1,7 @@
+// Test infrastructure: Realm fixture layer combines editor-panel service probes with temporary authored
+// family trees and safe scoped stdout capture. It is intended for hierarchy and printable-view tests, not
+// persistent user scenes.
+
 #pragma once
 #include "HeadlessGuiFixtures.h"
 #include <Salix/reflection/EnumRegistry.h>
@@ -7,6 +11,8 @@
 #include <sstream>
 #include <iostream>
 namespace EditorCri {
+    // RAII swaps std::cout's stream buffer to an owned string stream and restores the previous buffer on
+    // destruction; use in a non-concurrent test to keep output assertions isolated.
     struct CoutCapture {
         std::ostringstream output;
         std::streambuf* previous;
@@ -15,6 +21,9 @@ namespace EditorCri {
         CoutCapture(const CoutCapture&)=delete;
         std::string str()const{return output.str();}
     };
+    // Creates an isolated EditorRealmManager with enum registrations, an owned preview Realm and
+    // deterministic high ID seed. family() builds root/child/grandchild plus unrelated sibling before
+    // snapshot checks.
     struct FamilyFixture {
         PanelContext services;
         EditorRealmManager& manager=*services.ctx.editor_realm_manager;

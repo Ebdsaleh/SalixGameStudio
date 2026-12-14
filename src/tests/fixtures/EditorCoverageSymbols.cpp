@@ -1,3 +1,7 @@
+// Test infrastructure: Standalone Windows DIA diagnostic, invoked by editor_coverage_symbols.bat. It reads
+// line/PDB attribution from an already built Editor image and does not run tests, record dynamic coverage
+// or mutate program binaries.
+
 // Standalone, read-only diagnostic for native coverage line attribution.
 // Not part of the test executable or the Editor build. See editor_coverage_symbols.bat.
 #define WIN32_LEAN_AND_MEAN
@@ -15,6 +19,8 @@
 namespace {
 using Microsoft::WRL::ComPtr;
 
+// Convert failing DIA/COM HRESULTs into readable diagnostics rather than silently treating incomplete
+// symbol queries as coverage.
 void check(HRESULT result, const char* operation) {
     if (FAILED(result)) {
         std::ostringstream message;
@@ -24,11 +30,15 @@ void check(HRESULT result, const char* operation) {
     }
 }
 
+// RAII starts COM's multithreaded apartment for DIA access and calls CoUninitialize on normal or
+// exceptional scope exit.
 struct ComScope {
     ComScope() { check(CoInitializeEx(nullptr, COINIT_MULTITHREADED), "CoInitializeEx"); }
     ~ComScope() { CoUninitialize(); }
 };
 
+// RAII loads the installed DIA DLL directly with LoadLibraryW and frees it afterward; no registration,
+// registry mutation or system DLL replacement occurs.
 struct Library {
     HMODULE module;
     explicit Library(const wchar_t* path) : module(LoadLibraryW(path)) {
@@ -39,6 +49,8 @@ struct Library {
     ~Library() { FreeLibrary(module); }
 };
 
+// Enumerates source-file and compilation-unit line records, reporting addresses/lengths; these are static
+// symbol mappings, not counts of executed instructions.
 void dump_file(IDiaSession* session, const wchar_t* name) {
     ComPtr<IDiaEnumSourceFiles> files;
     check(session->findFile(nullptr, name, nsFNameExt, files.GetAddressOf()), "findFile");
@@ -106,6 +118,8 @@ void dump_file(IDiaSession* session, const wchar_t* name) {
 }
 }
 
+// Requires an installed DIA DLL, an existing image with matching PDB and requested source basenames; emits
+// failures rather than inventing absent line coverage.
 int wmain(int argc, wchar_t** argv) {
     if (argc < 4) {
         std::wcerr << L"Usage: EditorCoverageSymbols.exe <msdia140.dll> <image.dll> <source.cpp> ...\n";

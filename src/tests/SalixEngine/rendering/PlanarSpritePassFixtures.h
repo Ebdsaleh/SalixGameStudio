@@ -1,3 +1,7 @@
+// Test infrastructure: Authored-geometry pixel fixtures shared by native backends. Both helpers construct
+// their own in-memory Realm/Camera/AssetManager and drive real render APIs, while callers provide image
+// files and readback callbacks.
+
 // Identical authored Realm scenario for both real renderers.
 #pragma once
 #include <doctest.h>
@@ -8,6 +12,8 @@
 namespace Cri075b {
     using namespace Salix;
     template<class Pixel,class Clear>
+    // Creates multiple authored sprites with layers, transforms, visibility and tint to verify pass
+    // submission and blending in real renderer output.
     void authored_pass(IRenderer& renderer,const std::filesystem::path& image,
                        int w,int h,Pixel pixel,Clear clear) {
         AssetManager assets;
@@ -75,6 +81,8 @@ namespace Cri075b {
 namespace Cri077b {
     using namespace Salix;
     template<class Pixel,class Clear>
+    // Builds parent-child authored sprites and varies signed scales to distinguish inherited reflection
+    // from rotation and UV flips in the final pixels.
     void signed_scale_pixels(IRenderer& renderer,const std::filesystem::path& image,
                              int w,int h,Pixel pixel,Clear clear) {
         AssetManager assets;
