@@ -1619,4 +1619,93 @@ TEST_SUITE("CRI078c4_LaunchState") {
         CHECK(saved_source==*native);
         state.on_exit();
     }
+
+    TEST_CASE("Typed invalid or unowned native Realm is rejected without losing prior selection, then valid target works") {
+        namespace fs=std::filesystem;
+        Batch7247ProjectRootGuard root_guard;
+        Batch7247ImGuiFrame frame;MockEngineInterface engine;Batch7247LaunchGui gui;
+        Salix::ProjectManager projects;Cri077p2OpenProject project;
+        const auto descriptor=project.descriptor("RecoverOwner.salixproj");
+        REQUIRE(fs::create_directories(project.root/"Assets/Realms"));
+        const auto malformed=project.root/"Assets/Realms/Invalid.realmy";
+        {std::ofstream out(malformed,std::ios::binary);
+         out<<"SalixRealm:\n  format_version: 1\n  document_guid: invalid\nRealm:\n  Entities: []\n";
+         out.close();REQUIRE(out.good());}
+        const auto outside=project.root/"Unowned.realmy";
+        {std::ofstream out(outside,std::ios::binary);out<<"Entities: []\n";out.close();REQUIRE(out.good());}
+        std::string error;
+        const auto native=Salix::encode_native_realm_yaml(YAML::Load(
+            "RealmFileVersion: 1\nSettings: {name: Valid}\nEntities: []\n"),
+            "12345678-90ab-4cde-8123-456789abcdef",error);
+        REQUIRE(native.has_value());
+        const auto valid=project.root/"Assets/Realms/Valid.realmy";
+        {std::ofstream out(valid,std::ios::binary);out<<*native;out.close();REQUIRE(out.good());}
+        projects.set_project_to_load("Retained.salixproj");
+        projects.set_loaded_project_directory("RetainedRoot");
+        const auto original_root=Salix::g_project_root_path;
+        Salix::LaunchState state;state.on_enter(batch7247_launch_context(engine,&gui,&projects));
+        for(const auto& rejected:{fs::canonical(malformed),fs::canonical(outside)}) {
+            state.set_launch_target_for_testing(rejected.string());
+            REQUIRE(frame.activate_button("Welcome to Salix Game Studio!","Open Project",
+                [&]{state.update(0.0f);}));
+            CHECK(engine.switch_state_calls==0);
+            CHECK(projects.get_project_to_load()=="Retained.salixproj");
+            CHECK(projects.get_loaded_project_directory()=="RetainedRoot");
+            CHECK(projects.consume_editor_realm_target().empty());
+            CHECK(Salix::g_project_root_path==original_root);
+        }
+        state.set_launch_target_for_testing(fs::canonical(valid).string());
+        REQUIRE(frame.activate_button("Welcome to Salix Game Studio!","Open Project",
+            [&]{state.update(0.0f);}));
+        CHECK(engine.switch_state_calls==1);
+        CHECK(engine.current_state==Salix::AppStateType::Editor);
+        CHECK(fs::equivalent(projects.get_project_to_load(),descriptor));
+        CHECK(projects.consume_editor_realm_target()==fs::canonical(valid).string());
+        CHECK(projects.consume_editor_realm_target().empty());
+        std::ifstream source(valid,std::ios::binary);
+        std::string source_bytes(std::istreambuf_iterator<char>{source},std::istreambuf_iterator<char>{});
+        CHECK(source_bytes==*native);
+        state.on_exit();
+    }
+
+    TEST_CASE("Open Project picker rejects ambiguous owner and recovers after ambiguity removed") {
+        namespace fs=std::filesystem;
+        Batch7247ProjectRootGuard root_guard;
+        Batch7247ImGuiFrame frame;MockEngineInterface engine;Batch7247LaunchGui gui;
+        Salix::ProjectManager projects;Cri077p2OpenProject project;
+        const auto descriptor=project.descriptor("Owner.salixproj");
+        const auto other=project.descriptor("Second.salixproj");
+        REQUIRE(fs::create_directories(project.root/"Assets/Realms"));
+        std::string error;
+        const auto native=Salix::encode_native_realm_yaml(YAML::Load(
+            "RealmFileVersion: 1\nSettings: {name: Selected}\nEntities: []\n"),
+            "12345678-90ab-4cde-8123-456789abcdef",error);
+        REQUIRE(native.has_value());
+        const auto file=project.root/"Assets/Realms/Selected.rlmy";
+        {std::ofstream out(file,std::ios::binary);out<<*native;out.close();REQUIRE(out.good());}
+        const auto target=fs::canonical(file);
+        const auto original_root=Salix::g_project_root_path;
+        Salix::LaunchState state;state.on_enter(batch7247_launch_context(engine,&gui,&projects));
+        frame.run([&]{state.update(0.0f);});
+        Salix::FileDialogResult selected{};
+        selected.is_ok=true;selected.file_path_name=target.string();selected.folder_path="IgnoredFolder";
+        gui.queue_result("ChooseExistingProject",selected);
+        frame.run([&]{state.update(0.0f);});
+        CHECK(engine.switch_state_calls==0);
+        CHECK(projects.get_project_to_load().empty());
+        CHECK(projects.consume_editor_realm_target().empty());
+        CHECK(Salix::g_project_root_path==original_root);
+        REQUIRE(fs::remove(other));
+        gui.queue_result("ChooseExistingProject",selected);
+        frame.run([&]{state.update(0.0f);});
+        CHECK(engine.switch_state_calls==1);
+        CHECK(engine.current_state==Salix::AppStateType::Editor);
+        CHECK(fs::equivalent(projects.get_project_to_load(),descriptor));
+        CHECK(projects.consume_editor_realm_target()==target.string());
+        CHECK(projects.consume_editor_realm_target().empty());
+        std::ifstream source(file,std::ios::binary);
+        std::string source_bytes(std::istreambuf_iterator<char>{source},std::istreambuf_iterator<char>{});
+        CHECK(source_bytes==*native);
+        state.on_exit();
+    }
 }

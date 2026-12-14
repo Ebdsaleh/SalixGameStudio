@@ -3595,6 +3595,80 @@ TEST_SUITE("CRI078c4_EditorState") {
         CHECK(read_text("Assets/Realms/start.yaml")==startup);
         CHECK(read_text("Assets/Realms/Other.realmy")==*bytes);
     }
+    TEST_CASE("Malformed native YAML graph is rejected after preflight while the declared workspace remains usable") {
+        namespace fs=std::filesystem;
+        GuiFrame gui;StartupFixture s;
+        const auto descriptor=read_text("fixture.salixproj"),startup=read_text("Assets/Realms/start.yaml");
+        std::string error;
+        const auto malformed=encode_native_realm_yaml(YAML::Load(
+            "RealmFileVersion: 1\nSettings: {name: Invalid}\nEntities: [{name: Orphan, id: 12, parent: 99}]"),
+            "12345678-90ab-4cde-8123-456789abcdef",error);
+        REQUIRE(malformed.has_value());
+        const auto file=fs::current_path()/"Assets/Realms/Malformed.realmy";
+        {std::ofstream out(file,std::ios::binary);out<<*malformed;out.close();REQUIRE(out.good());}
+        REQUIRE(s.f.projects.select_editor_realm_target(fs::canonical(file).string(),error));
+        s.enter();
+        const auto* w=s.f.state.realm_workspace_for_testing();REQUIRE(w);
+        REQUIRE(w->size()==1);
+        REQUIRE(w->active_document());
+        CHECK(w->active_document()->source_path().filename()=="start.yaml");
+        CHECK(s.f.state.realm_open_status_for_testing().find("External Realm rejected:")==0);
+        CHECK(s.f.projects.consume_editor_realm_target().empty());
+        CHECK(read_text("fixture.salixproj")==descriptor);
+        CHECK(read_text("Assets/Realms/start.yaml")==startup);
+        CHECK(read_text("Assets/Realms/Malformed.realmy")==*malformed);
+    }
+
+    TEST_CASE("External Realm replaced after preflight is rejected without disturbing the startup Realm") {
+        namespace fs=std::filesystem;
+        GuiFrame gui;StartupFixture s;
+        const auto descriptor=read_text("fixture.salixproj"),startup=read_text("Assets/Realms/start.yaml");
+        std::string error;
+        const auto valid=encode_native_realm_yaml(YAML::Load(
+            "RealmFileVersion: 1\nSettings: {name: Before}\nEntities: []"),
+            "12345678-90ab-4cde-8123-456789abcdef",error);
+        REQUIRE(valid.has_value());
+        const auto file=fs::current_path()/"Assets/Realms/Changed.realmy";
+        {std::ofstream out(file,std::ios::binary);out<<*valid;out.close();REQUIRE(out.good());}
+        REQUIRE(s.f.projects.select_editor_realm_target(fs::canonical(file).string(),error));
+        const std::string corrupted="Invalid authored bytes, not a native envelope\n";
+        {std::ofstream out(file,std::ios::binary|std::ios::trunc);
+         out<<corrupted;out.close();REQUIRE(out.good());}
+        s.enter();
+        const auto* w=s.f.state.realm_workspace_for_testing();REQUIRE(w);
+        REQUIRE(w->size()==1);
+        REQUIRE(w->active_document());
+        CHECK(w->active_document()->source_path().filename()=="start.yaml");
+        CHECK(s.f.state.realm_open_status_for_testing().find("External Realm rejected:")==0);
+        CHECK(s.f.projects.consume_editor_realm_target().empty());
+        CHECK(read_text("fixture.salixproj")==descriptor);
+        CHECK(read_text("Assets/Realms/start.yaml")==startup);
+        CHECK(read_text("Assets/Realms/Changed.realmy")==corrupted);
+    }
+
+    TEST_CASE("External legacy authored YAML with realm suffix opens without conversion or descriptor changes") {
+        namespace fs=std::filesystem;
+        GuiFrame gui;StartupFixture s;
+        const auto descriptor=read_text("fixture.salixproj"),startup=read_text("Assets/Realms/start.yaml");
+        const std::string legacy="RealmFileVersion: 1\nSettings: {name: Legacy External}\nEntities: [{id: 11, name: Legacy}]\n";
+        const auto file=fs::current_path()/"Assets/Realms/Legacy.realm";
+        {std::ofstream out(file,std::ios::binary);out<<legacy;out.close();REQUIRE(out.good());}
+        std::string error;
+        REQUIRE(s.f.projects.select_editor_realm_target(fs::canonical(file).string(),error));
+        s.enter();
+        const auto* w=s.f.state.realm_workspace_for_testing();REQUIRE(w);
+        REQUIRE(w->size()==2);
+        REQUIRE(w->active_document());
+        CHECK(w->active_document()->source_path().filename()=="Legacy.realm");
+        CHECK(w->active_document()->name()=="Legacy External");
+        CHECK(w->active_document()->source_bytes()==legacy);
+        CHECK_FALSE(w->active_document()->is_dirty());
+        CHECK(s.f.state.realm_open_status_for_testing().find("External Realm opened:")==0);
+        CHECK(read_text("fixture.salixproj")==descriptor);
+        CHECK(read_text("Assets/Realms/start.yaml")==startup);
+        CHECK(read_text("Assets/Realms/Legacy.realm")==legacy);
+    }
+
     TEST_CASE("External malformed graph preserves the usable declared workspace") {
         namespace fs=std::filesystem;
         GuiFrame gui;StartupFixture s;
@@ -3636,5 +3710,40 @@ TEST_SUITE("CRI078c4_ExternalWorkspacePrecedence") {
         CHECK(workspace->active_document()->name()=="Chosen");
         CHECK(read_text(session.string())==saved);
         CHECK(read_text("fixture.salixproj")==descriptor);
+    }
+    TEST_CASE("Explicit native YAML takes precedence over restored workspace without rewriting it") {
+        namespace fs=std::filesystem;
+        GuiFrame gui;StartupFixture s;
+        const auto root=fs::current_path();
+        const auto remembered=root/"Assets/Realms/Remembered.yaml";
+        {std::ofstream out(remembered);out<<"Settings: {name: Remembered}\nEntities: []\n";out.close();REQUIRE(out.good());}
+        std::string error;
+        const std::string guid="12345678-90ab-4cde-8123-456789abcdef";
+        const auto encoded=encode_native_realm_yaml(YAML::Load(
+            "RealmFileVersion: 1\nSettings: {name: Selected Native}\nEntities: []"),
+            guid,error);
+        REQUIRE(encoded.has_value());
+        const auto chosen=root/"Assets/Realms/Selected.realmy";
+        {std::ofstream out(chosen,std::ios::binary);out<<*encoded;out.close();REQUIRE(out.good());}
+        const auto session=root/"fixture.salixproj.editor-workspace";
+        const std::string saved="SALIX_EDITOR_WORKSPACE_V1\n2 1\n\"start.yaml\"\n\"Remembered.yaml\"\n";
+        {std::ofstream out(session,std::ios::binary);out<<saved;out.close();REQUIRE(out.good());}
+        const auto descriptor=read_text("fixture.salixproj");
+        const auto startup=read_text("Assets/Realms/start.yaml");
+        REQUIRE(s.f.projects.select_editor_realm_target(fs::canonical(chosen).string(),error));
+        s.enter();
+        const auto* workspace=s.f.state.realm_workspace_for_testing();REQUIRE(workspace);
+        REQUIRE(workspace->size()==3);
+        REQUIRE(workspace->active_document());
+        CHECK(workspace->active_document()->source_path().filename()=="Selected.realmy");
+        CHECK(workspace->active_document()->document_guid()==guid);
+        CHECK(workspace->active_document()->name()=="Selected Native");
+        CHECK(workspace->active_document()->source_bytes()==*encoded);
+        CHECK_FALSE(workspace->active_document()->is_dirty());
+        CHECK(s.f.state.realm_open_status_for_testing().find("External Realm opened:")==0);
+        CHECK(read_text(session.string())==saved);
+        CHECK(read_text("fixture.salixproj")==descriptor);
+        CHECK(read_text("Assets/Realms/start.yaml")==startup);
+        CHECK(read_text("Assets/Realms/Selected.realmy")==*encoded);
     }
 }
