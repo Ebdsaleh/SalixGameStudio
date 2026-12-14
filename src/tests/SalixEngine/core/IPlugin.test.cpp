@@ -6,6 +6,8 @@
 #include <string>
 
 namespace {
+// Fixture: a derived plugin whose destructor reports through a borrowed flag.
+// The owning base pointer must destroy the concrete object exactly once.
 class Batch1247DestructionPlugin : public MockIPlugin {
 public:
     explicit Batch1247DestructionPlugin(bool* destroyed) : destroyed_(destroyed) {}
@@ -20,7 +22,9 @@ private:
 };
 }
 
+// Test contract: IPlugin exposes explicit register/startup/shutdown hooks. Mock call logs distinguish protocol ordering from implicit work, while InitContext references are borrowed and may be intentionally mutated by plugins.
 TEST_SUITE("Salix::core::IPluginBatch1247") {
+    // Why: Constructing a plugin must not register types, start services or shut down implicitly; hosts control every lifecycle transition.
     TEST_CASE("plugin construction performs no lifecycle callbacks implicitly") {
         MockIPlugin plugin;
         CHECK(plugin.register_calls == 0);
@@ -29,6 +33,7 @@ TEST_SUITE("Salix::core::IPluginBatch1247") {
         CHECK(plugin.call_order.empty());
     }
 
+    // Why: Calling on_register_types through IPlugin* reaches the concrete override exactly once and records the first event.
     TEST_CASE("plugin interface dispatches register types callback") {
         MockIPlugin plugin;
         Salix::IPlugin* interface_ptr = &plugin;
@@ -38,6 +43,7 @@ TEST_SUITE("Salix::core::IPluginBatch1247") {
         CHECK(plugin.call_order[0] == "register");
     }
 
+    // Why: Startup receives the original mutable InitContext by address, allowing plugins to configure shared startup state.
     TEST_CASE("plugin interface startup receives the exact mutable InitContext reference") {
         MockIPlugin plugin;
         Salix::InitContext context{};
@@ -47,6 +53,7 @@ TEST_SUITE("Salix::core::IPluginBatch1247") {
         CHECK(plugin.last_context == &context);
     }
 
+    // Why: Shutdown is a separately dispatched hook and can be observed even without a prior startup in the mock.
     TEST_CASE("plugin interface dispatches shutdown callback without requiring startup") {
         MockIPlugin plugin;
         Salix::IPlugin* interface_ptr = &plugin;
@@ -56,6 +63,7 @@ TEST_SUITE("Salix::core::IPluginBatch1247") {
         CHECK(plugin.call_order[0] == "shutdown");
     }
 
+    // Why: Register, startup and shutdown form an explicit ordered sequence; no hook may be silently swapped by the interface.
     TEST_CASE("plugin lifecycle preserves explicit register startup shutdown ordering") {
         MockIPlugin plugin;
         Salix::InitContext context{};
@@ -69,6 +77,7 @@ TEST_SUITE("Salix::core::IPluginBatch1247") {
         CHECK(plugin.call_order[2] == "shutdown");
     }
 
+    // Why: Repeated registration requests are each observable; the interface does not deduplicate host calls.
     TEST_CASE("plugin interface allows repeated type registration requests to remain observable") {
         MockIPlugin plugin;
         Salix::IPlugin* interface_ptr = &plugin;
@@ -78,6 +87,7 @@ TEST_SUITE("Salix::core::IPluginBatch1247") {
         CHECK(plugin.startup_calls == 0);
     }
 
+    // Why: Successive startups store the latest supplied InitContext address, not a stale pointer from the first activation.
     TEST_CASE("plugin repeated startup updates the most recently supplied context reference") {
         MockIPlugin plugin;
         Salix::InitContext first{};
@@ -90,6 +100,7 @@ TEST_SUITE("Salix::core::IPluginBatch1247") {
         CHECK(plugin.startup_calls == 2);
     }
 
+    // Why: The startup hook may deliberately write engine mode and DLL path into the borrowed context; those writes remain visible to the host.
     TEST_CASE("plugin startup callback can intentionally configure shared initialization context") {
         MockIPlugin plugin;
         plugin.startup_handler = [](Salix::InitContext& context) {
@@ -105,6 +116,7 @@ TEST_SUITE("Salix::core::IPluginBatch1247") {
         CHECK(context.project_dll_path == "PluginGame.dll");
     }
 
+    // Why: Two plugin objects keep separate call histories and context pointers, ruling out static shared lifecycle state.
     TEST_CASE("separate plugin instances maintain independent lifecycle accounting") {
         MockIPlugin first;
         MockIPlugin second;
@@ -120,6 +132,7 @@ TEST_SUITE("Salix::core::IPluginBatch1247") {
         CHECK(second.shutdown_calls == 1);
     }
 
+    // Why: Deleting through IPlugin* invokes the derived destructor; the destruction flag catches a missing virtual destructor.
     TEST_CASE("plugin interface virtual destructor destroys concrete implementation through base ownership") {
         bool destroyed = false;
         {
@@ -132,6 +145,7 @@ TEST_SUITE("Salix::core::IPluginBatch1247") {
 }
 
 TEST_SUITE("Salix::core::IPluginBatch6447") {
+    // Why: Repeated registration logs two registration events and no hidden startup or shutdown.
     TEST_CASE("batch6447 repeated registration preserves exact call order") {
         MockIPlugin plugin;
         Salix::IPlugin& interface = plugin;
@@ -142,6 +156,7 @@ TEST_SUITE("Salix::core::IPluginBatch6447") {
         CHECK(plugin.call_order[1] == "register");
     }
 
+    // Why: A host can invoke startup without registering first; the mock records only the explicitly requested hook.
     TEST_CASE("batch6447 startup without registration records only startup") {
         MockIPlugin plugin;
         Salix::InitContext context{};
@@ -152,6 +167,7 @@ TEST_SUITE("Salix::core::IPluginBatch6447") {
         CHECK(plugin.register_calls == 0);
     }
 
+    // Why: Repeated shutdown invocations remain visible and must not be silently collapsed by base-class logic.
     TEST_CASE("batch6447 shutdown may be called repeatedly and remains observable") {
         MockIPlugin plugin;
         Salix::IPlugin& interface = plugin;
@@ -163,6 +179,7 @@ TEST_SUITE("Salix::core::IPluginBatch6447") {
         CHECK(plugin.call_order[1] == "shutdown");
     }
 
+    // Why: A startup override may change DPI while preserving engine mode, demonstrating independent context fields.
     TEST_CASE("batch6447 startup handler can mutate DPI without touching engine mode") {
         MockIPlugin plugin;
         plugin.startup_handler = [](Salix::InitContext& context) {
@@ -175,6 +192,7 @@ TEST_SUITE("Salix::core::IPluginBatch6447") {
         CHECK(context.engine_mode == Salix::EngineMode::Editor);
     }
 
+    // Why: A startup override can write a DLL path without changing renderer selection.
     TEST_CASE("batch6447 startup handler can mutate project path without touching renderer type") {
         MockIPlugin plugin;
         plugin.startup_handler = [](Salix::InitContext& context) {
@@ -187,6 +205,7 @@ TEST_SUITE("Salix::core::IPluginBatch6447") {
         CHECK(context.renderer_type == Salix::RendererType::OpenGL);
     }
 
+    // Why: Supplying the same context twice retains the exact borrowed address through both startup callbacks.
     TEST_CASE("batch6447 startup receives same context across repeated calls") {
         MockIPlugin plugin;
         Salix::InitContext context{};
@@ -197,6 +216,7 @@ TEST_SUITE("Salix::core::IPluginBatch6447") {
         CHECK(plugin.startup_calls == 2);
     }
 
+    // Why: Register-startup-register order remains as requested rather than being rearranged into a fixed template.
     TEST_CASE("batch6447 register startup register ordering remains exact") {
         MockIPlugin plugin;
         Salix::InitContext context{};
@@ -209,6 +229,7 @@ TEST_SUITE("Salix::core::IPluginBatch6447") {
         CHECK(plugin.call_order[2] == "register");
     }
 
+    // Why: Shutdown then startup is observable as given; the interface itself does not enforce application policy.
     TEST_CASE("batch6447 shutdown startup ordering remains observable") {
         MockIPlugin plugin;
         Salix::InitContext context{};
@@ -219,6 +240,7 @@ TEST_SUITE("Salix::core::IPluginBatch6447") {
         CHECK(plugin.call_order[1] == "startup");
     }
 
+    // Why: Different plugin instances hold their own last-context pointers even when invoked through a shared base type.
     TEST_CASE("batch6447 independent plugins never share last context pointer") {
         MockIPlugin first;
         MockIPlugin second;
@@ -231,6 +253,7 @@ TEST_SUITE("Salix::core::IPluginBatch6447") {
         CHECK(first.last_context != second.last_context);
     }
 
+    // Why: Owning a plugin polymorphically permits the full explicit lifecycle and safely destroys the concrete implementation.
     TEST_CASE("batch6447 polymorphic ownership dispatches complete lifecycle") {
         std::unique_ptr<Salix::IPlugin> plugin = std::make_unique<MockIPlugin>();
         Salix::InitContext context{};
