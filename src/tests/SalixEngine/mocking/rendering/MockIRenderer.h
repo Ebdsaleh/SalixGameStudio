@@ -1,3 +1,7 @@
+// Test infrastructure: Common, SDL-access, offscreen and spatial renderer probes model deliberately
+// separate capabilities. Calls record input, not rasterized pixels; load_texture allocates a
+// MockITexture that callers must release.
+
 // Tests/SalixEngine/mocking/rendering/MockIRenderer.h
 #pragma once
 #include <Salix/rendering/IRenderer3D.h>
@@ -9,6 +13,8 @@
 #include <string>
 
 template<class Interface>
+// The template captures common viewport, sprite, texture and lifecycle calls while derived probes
+// advertise only selected optional interfaces.
 class MockRendererBase : public Interface {
 public:
     int draw_sprite_call_count = 0;

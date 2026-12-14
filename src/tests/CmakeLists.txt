@@ -1,3 +1,8 @@
+# Test infrastructure: Test build/discovery policy: Engine and Editor compile test sources found by
+# GLOB_RECURSE, and Game_tests links three DLLs for cross-module cases. ENABLE_COVERAGE selects
+# OpenCppCoverage-specific CTest entries; this is not a measured coverage report or SGS-TEST-001
+# structural guard.
+
 # src/Tests/CMakeLists.txt
 
 include("${CMAKE_SOURCE_DIR}/vendor/doctest/scripts/cmake/doctest.cmake")
@@ -5,6 +10,8 @@ include("${CMAKE_SOURCE_DIR}/vendor/doctest/scripts/cmake/doctest.cmake")
 # Add an option to enable/disable coverage, defaulting to OFF
 option(ENABLE_COVERAGE "Enable code coverage generation with OpenCppCoverage" OFF)
 
+# Future approved case migration must preserve doctest registration, SALIX_TESTS_ENABLED hooks and
+# dependency links; this function does not enforce canonical names.
 function(create_salix_test_suite MODULE_NAME)
     file(GLOB_RECURSE TEST_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${MODULE_NAME}/*.test.cpp")
 

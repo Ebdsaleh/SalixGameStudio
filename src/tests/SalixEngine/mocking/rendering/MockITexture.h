@@ -1,7 +1,11 @@
+// Test infrastructure: Texture fake stores dimensions and a synthetic ImGui texture ID without
+// allocating GPU storage or reading image bytes.
+
 // Tests/SalixEngine/mocking/rendering/MockITexture.h
 #pragma once
 #include <Salix/rendering/ITexture.h>
 
+// Use setters to inject size and texture-handle boundaries; they do not load resources.
 class MockITexture : public Salix::ITexture {
 public:
     MockITexture(int width = 16, int height = 16, ImTextureID texture_id = ImTextureID(18))

@@ -1,3 +1,6 @@
+// Test infrastructure: Theme manager owns its registry via unique_ptr while borrowing GUI and
+// active-theme pointers; calls are counted without reading actual theme directories.
+
 #pragma once
 
 #include <Salix/gui/IThemeManager.h>
@@ -10,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+// Removing an active entry clears its non-owning selection before the owned theme is erased.
 class MockIThemeManager : public Salix::IThemeManager {
 public:
     bool initialize(Salix::IGui* gui_system) override {

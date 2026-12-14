@@ -1,3 +1,6 @@
+// Test infrastructure: ICamera fake holds configurable view/projection matrices, active flag and owned
+// Transform without opening a spatial backend.
+
 // Tests/SalixEngine/mocking/rendering/MockICamera.h
 #pragma once
 #include <doctest.h>
@@ -6,6 +9,7 @@
 #include <glm/glm.hpp>
 #include <memory>
 
+// get_transform exposes a borrowed pointer into this mock's owned Transform storage.
 class MockICamera : public Salix::ICamera {
 public:
     MockICamera() : transform(std::make_unique<Salix::Transform>()) {}

@@ -1,3 +1,6 @@
+// Test infrastructure: InputManager fake stores per-key and per-button state, held duration, update
+// delta and last borrowed event pointer; its queries are not OS polling.
+
 #pragma once
 
 #include <Salix/input/IInputManager.h>
@@ -6,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+// process_event records the caller's event address; tests must not use it after the event's lifetime.
 class MockIInputManager : public Salix::IInputManager {
 public:
     void update(float delta_time) override {

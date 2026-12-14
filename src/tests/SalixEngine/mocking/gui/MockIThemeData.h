@@ -1,9 +1,13 @@
+// Test infrastructure: IThemeData fake stores theme identity and GUI backend metadata as independent
+// editable values.
+
 #pragma once
 
 #include <Salix/gui/IThemeData.h>
 #include <string>
 #include <utility>
 
+// It has no style-engine side effects, so setters test value transport only.
 class MockIThemeData : public Salix::IThemeData {
 public:
     MockIThemeData(std::string name = "MockThemeData", std::string gui_type = "MockGui")

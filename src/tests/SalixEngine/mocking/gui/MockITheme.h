@@ -1,3 +1,6 @@
+// Test infrastructure: Theme fake stores name/path and controlled load/save results without actually
+// editing YAML; tests should not confuse these returns with filesystem verification.
+
 #pragma once
 
 #include <Salix/gui/ITheme.h>
@@ -5,6 +8,7 @@
 #include <string>
 #include <utility>
 
+// The supplied GUI pointer is borrowed for apply; no theme resource is installed by construction.
 class MockITheme : public Salix::ITheme {
 public:
     MockITheme(std::string name = "MockTheme", std::string file_path = "mock.theme")

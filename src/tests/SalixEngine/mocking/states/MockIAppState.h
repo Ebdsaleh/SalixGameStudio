@@ -1,8 +1,12 @@
+// Test infrastructure: IAppState fake counts lifecycle callbacks and records borrowed context/renderer
+// arguments, with no real Editor or Game DLL.
+
 #pragma once
 
 #include <Salix/states/IAppState.h>
 #include <Salix/core/InitContext.h>
 
+// Call accounting demonstrates that the Engine dispatches explicit enter/update/render/exit hooks.
 class MockIAppState : public Salix::IAppState {
 public:
     void on_enter(const Salix::InitContext& context) override {

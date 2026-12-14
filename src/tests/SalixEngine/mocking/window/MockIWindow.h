@@ -1,7 +1,11 @@
+// Test infrastructure: Window fake stores requested geometry, DPI and an injected opaque native pointer
+// without SDL_CreateWindow or resource ownership.
+
 #pragma once
 
 #include <Salix/window/IWindow.h>
 
+// The handle is borrowed test data; initialization and resizing affect stored values only.
 class MockIWindow : public Salix::IWindow {
 public:
     bool initialize(const Salix::WindowConfig& window_config) override {

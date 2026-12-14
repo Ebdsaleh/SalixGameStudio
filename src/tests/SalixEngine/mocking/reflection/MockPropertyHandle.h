@@ -1,8 +1,12 @@
+// Test infrastructure: PropertyHandle fake owns a typed PropertyValue snapshot for inspector tests
+// without a live Entity, component or reflection registry.
+
 #pragma once
 
 #include <Salix/reflection/PropertyHandle.h>
 #include <utility>
 
+// set_value copies the variant; the original caller may mutate its value independently.
 class MockPropertyHandle : public Salix::PropertyHandle {
 public:
     explicit MockPropertyHandle(

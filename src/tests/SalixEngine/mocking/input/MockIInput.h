@@ -1,9 +1,13 @@
+// Test infrastructure: IInput test fake returns synthetic key states and records input queries, with no
+// physical keyboard or mouse access.
+
 #pragma once
 
 #include <Salix/input/IInput.h>
 #include <vector>
 #include <utility>
 
+// Controlled answers let clients test edge states and repeated queries deterministically.
 class MockIInput : public Salix::IInput {
 public:
     bool is_down(Salix::InputType input_type) override {
