@@ -557,6 +557,83 @@ TEST_SUITE("CRI078c4_ProjectDescriptor") {
         CHECK_FALSE(resolve_editor_realm_target(good,owner,realm,error));
         CHECK(realm==good);
     }
+    TEST_CASE("External owner preflight rejects malformed native and suffix mismatches while retaining outputs") {
+        DescriptorRoot temp;
+        fs::create_directories(temp.root/"Assets/Realms");
+        const auto descriptor=temp.write("Owner.salixproj",yaml);
+        temp.write("Assets/Realms/start.yaml","Entities: []");
+        const auto malformed=temp.write("Assets/Realms/Bad.realmy",
+            "SalixRealm:\n  format_version: 1\n  document_guid: bad\nRealm:\n  Entities: []\n");
+        std::string error;
+        const auto binary=encode_native_realm_binary(YAML::Load(
+            "RealmFileVersion: 1\nSettings: {name: Binary}\nEntities: []"),
+            "12345678-90ab-4cde-8123-456789abcdef",error);
+        REQUIRE(binary.has_value());
+        const auto mislabeled=temp.write("Assets/Realms/Wrong.realmy",*binary);
+        const auto runtime=temp.write("Assets/Realms/Runtime.rlm",
+            R"({"value0":{"name":"Runtime","entities":[]}})");
+        const auto legacy=temp.write("Assets/Realms/Legacy.realm",
+            "RealmFileVersion: 1\nSettings: {name: Legacy}\nEntities: []\n");
+        fs::path owner="prior-owner",realm="prior-realm";
+        for(const auto& bad:{fs::canonical(malformed),fs::canonical(mislabeled),fs::canonical(runtime)}) {
+            CHECK_FALSE(resolve_editor_realm_target(bad,owner,realm,error));
+            CHECK_FALSE(error.empty());
+            CHECK(owner=="prior-owner");
+            CHECK(realm=="prior-realm");
+        }
+        REQUIRE(resolve_editor_realm_target(fs::canonical(legacy),owner,realm,error));
+        CHECK(fs::equivalent(owner,descriptor));
+        CHECK(realm==fs::canonical(legacy));
+        std::ifstream in(legacy,std::ios::binary);
+        std::string bytes(std::istreambuf_iterator<char>{in},std::istreambuf_iterator<char>{});
+        CHECK(bytes=="RealmFileVersion: 1\nSettings: {name: Legacy}\nEntities: []\n");
+        std::ifstream desc(descriptor,std::ios::binary);
+        std::string descriptor_bytes(std::istreambuf_iterator<char>{desc},std::istreambuf_iterator<char>{});
+        CHECK(descriptor_bytes==yaml);
+    }
+
+    TEST_CASE("External owner rejects ambiguous nested roots and noncanonical dot segments") {
+        DescriptorRoot temp;
+        fs::create_directories(temp.root/"Assets/Realms/Assets/Realms");
+        temp.write("Owner.salixproj",yaml);
+        temp.write("Assets/Realms/start.yaml","Entities: []");
+        const auto normal=fs::canonical(temp.write("Assets/Realms/Other.yaml","Entities: []\n"));
+        const auto nested=fs::canonical(temp.write("Assets/Realms/Assets/Realms/Other.yaml","Entities: []\n"));
+        fs::path owner="retained-owner",realm="retained-realm";
+        std::string error;
+        CHECK_FALSE(resolve_editor_realm_target(nested,owner,realm,error));
+        CHECK(error.find("Ambiguous nested project Realm roots")!=std::string::npos);
+        CHECK(owner=="retained-owner");CHECK(realm=="retained-realm");
+        for(const auto& alias:{normal.parent_path()/"."/"Other.yaml",
+                              normal.parent_path()/".."/"Realms"/"Other.yaml"}) {
+            CHECK_FALSE(resolve_editor_realm_target(alias,owner,realm,error));
+            CHECK_FALSE(error.empty());
+            CHECK(owner=="retained-owner");CHECK(realm=="retained-realm");
+        }
+        REQUIRE(resolve_editor_realm_target(normal,owner,realm,error));
+        CHECK(realm==normal);
+    }
+
+    TEST_CASE("External owner with invalid declared startup rejects without changing selected bytes") {
+        DescriptorRoot temp;
+        fs::create_directories(temp.root/"Assets/Realms");
+        const auto bad_descriptor=replace(yaml,"starting_realm: Start","starting_realm: Missing");
+        const auto descriptor=temp.write("Owner.salixproj",bad_descriptor);
+        temp.write("Assets/Realms/start.yaml","Entities: []");
+        const auto target=fs::canonical(temp.write("Assets/Realms/Other.yaml","Entities: []\n"));
+        fs::path owner="previous",realm="previous";
+        std::string error;
+        CHECK_FALSE(resolve_editor_realm_target(target,owner,realm,error));
+        CHECK(error.find("Owning project startup rejected")!=std::string::npos);
+        CHECK(owner=="previous");CHECK(realm=="previous");
+        std::ifstream desc(descriptor,std::ios::binary);
+        std::string content(std::istreambuf_iterator<char>{desc},std::istreambuf_iterator<char>{});
+        CHECK(content==bad_descriptor);
+        std::ifstream source(target,std::ios::binary);
+        std::string source_bytes(std::istreambuf_iterator<char>{source},std::istreambuf_iterator<char>{});
+        CHECK(source_bytes=="Entities: []\n");
+    }
+
     TEST_CASE("Host argument parsing accepts one absolute Realm path or explicit switch only") {
         const auto file=(fs::temp_directory_path()/"Space Folder"/"A.realm").string();
         std::string target="old",error;
@@ -569,6 +646,12 @@ TEST_SUITE("CRI078c4_ProjectDescriptor") {
         CHECK_FALSE(parse_external_realm_arguments({"--open-realm","relative.realm"},target,error));
         CHECK(target==file);
         CHECK_FALSE(parse_external_realm_arguments({"--open-realm",file,"extra"},target,error));
+        CHECK(target==file);
+        const auto runtime=(fs::temp_directory_path()/"Space Folder"/"Runtime.json").string();
+        CHECK_FALSE(parse_external_realm_arguments({runtime},target,error));
+        CHECK(error.find("Unsupported external Realm suffix")!=std::string::npos);
+        CHECK(target==file);
+        CHECK_FALSE(parse_external_realm_arguments({"--open-realm",runtime},target,error));
         CHECK(target==file);
         REQUIRE(parse_external_realm_arguments({},target,error));
         CHECK(target.empty());CHECK(error.empty());

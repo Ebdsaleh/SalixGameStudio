@@ -641,6 +641,8 @@ Entities:
                 next=args[1];
             } else if(args.size()==1 && realm_file_kind(args.front())!=RealmFileKind::Unknown) {
                 next=args.front();
+            } else if(args.size()==1 && fs::path(args.front()).is_absolute()) {
+                require(false,"Unsupported external Realm suffix");
             } else {
                 for(const auto& arg:args)
                     require(arg!="--open-realm","Usage: --open-realm <absolute Realm path>");
