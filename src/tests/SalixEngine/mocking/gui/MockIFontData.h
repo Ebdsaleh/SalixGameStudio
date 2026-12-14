@@ -1,9 +1,13 @@
+// Test double: Mutable font-data value fake carries name, path, size and GUI type, without parsing a
+// font file.
+
 #pragma once
 
 #include <Salix/gui/IFontData.h>
 #include <string>
 #include <utility>
 
+// Field-level setters permit diagnostic values and preserve independent metadata.
 class MockIFontData : public Salix::IFontData {
 public:
     MockIFontData(

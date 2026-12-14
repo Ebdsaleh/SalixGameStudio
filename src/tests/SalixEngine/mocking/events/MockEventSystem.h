@@ -1,3 +1,6 @@
+// Test double: Synthetic events and listener support queued, blocking and reentrant EventManager tests;
+// no SDL event pump is required.
+
 // 
 // =================================================================================
 // Filename:    src/Tests/SalixEngine/mocking/events/MockEventSystem.h
@@ -40,6 +43,7 @@ public:
     bool should_block() const override { return true; }
 };
 
+// An optional injected callback can alter subscriptions while an event is being delivered.
 class MockListener : public IEventListener {
 public:
     bool event_received = false;

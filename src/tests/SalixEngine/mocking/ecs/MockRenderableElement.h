@@ -1,3 +1,6 @@
+// Test double: Concrete RenderableElement probes are independent of GPU resources; they expose 2D/3D
+// inheritance, visibility and render accounting.
+
 #pragma once
 
 #include <Salix/ecs/RenderableElement.h>
@@ -5,6 +8,7 @@
 #include <Salix/ecs/RenderableElement3D.h>
 #include <Salix/core/InitContext.h>
 
+// A concrete base-layer probe records render calls without submitting pixels.
 class MockRenderableElementContract : public Salix::RenderableElement {
 public:
     const char* get_class_name() const override { return "MockRenderableElementContract"; }

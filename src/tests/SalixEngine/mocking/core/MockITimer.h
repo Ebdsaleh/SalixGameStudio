@@ -1,8 +1,13 @@
+// Test double: Frame-timing fake returns configured delta and sleep values and counts ticks without
+// using real wall time.
+
 #pragma once
 
 #include <Salix/core/ITimer.h>
 #include <chrono>
 
+// This timer records virtual calls without sleeping; out-of-range values test transport, not production
+// validation.
 class MockITimer : public Salix::ITimer {
 public:
     void set_target_fps(int fps) override {

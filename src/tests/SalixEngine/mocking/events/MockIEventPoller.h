@@ -1,3 +1,6 @@
+// Test double: In-memory event poller calls the supplied dispatcher with controlled events; never polls
+// operating-system input.
+
 #pragma once
 
 #include <Salix/events/IEventPoller.h>
@@ -8,6 +11,8 @@
 #include <utility>
 #include <vector>
 
+// The fake separates event production from callback delivery so empty and repeated polls are
+// deterministic.
 class MockIEventPoller : public Salix::IEventPoller {
 public:
     void poll_events(const event_callback_fn& callback) override {

@@ -1,3 +1,6 @@
+// Test double: Icon manager fake supplies named IconInfo objects and a fallback; any provided
+// AssetManager is borrowed, not owned.
+
 #pragma once
 
 #include <Salix/gui/IIconManager.h>
@@ -5,6 +8,7 @@
 #include <string>
 #include <map>
 
+// Lookups return in-memory icon records and do not load textures from a user's asset directory.
 class MockIIconManager : public Salix::IIconManager {
 public:
     void initialize(Salix::AssetManager* asset_manager) override {

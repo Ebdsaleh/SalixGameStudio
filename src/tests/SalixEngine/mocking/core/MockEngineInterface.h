@@ -1,7 +1,11 @@
+// Test double: EngineInterface fake isolates state transitions, running flag and time scaling from an
+// actual Engine; requests are counted, not executed.
+
 #pragma once
 
 #include <Salix/core/EngineInterface.h>
 
+// The recorded mode, state and counts let callers prove virtual dispatch and repeated setter behaviour.
 class MockEngineInterface : public Salix::EngineInterface {
 public:
     void switch_state(Salix::AppStateType state) override {

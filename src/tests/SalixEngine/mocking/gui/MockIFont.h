@@ -1,3 +1,6 @@
+// Test double: IFont stores a local font-data copy and borrowed ImGui font pointer without loading or
+// rendering font assets.
+
 #pragma once
 
 #include <Salix/gui/IFont.h>
@@ -8,6 +11,7 @@
 
 struct ImFont;
 
+// Font-data metadata is copied into the mock so a caller-owned source object need not outlive it.
 class MockIFont : public Salix::IFont {
 public:
     MockIFont(

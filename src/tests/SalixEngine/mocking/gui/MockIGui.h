@@ -1,3 +1,6 @@
+// Test double: GUI façade fake records render, dialog, theme, cursor and layout calls without
+// constructing a native SDL/ImGui window.
+
 #pragma once
 
 #include <Salix/gui/IGui.h>
@@ -6,6 +9,7 @@
 #include <string>
 #include <utility>
 
+// Service pointers remain borrowed; the fake records calls rather than performing platform rendering.
 class MockIGui : public Salix::IGui {
 public:
     bool initialize(

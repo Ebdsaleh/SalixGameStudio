@@ -1,3 +1,6 @@
+// Test double: IPlugin lifecycle recorder maintains explicit register/startup/shutdown order and
+// borrowed InitContext identity without loading any DLL.
+
 #pragma once
 
 #include <Salix/core/IPlugin.h>
@@ -5,6 +8,7 @@
 #include <string>
 #include <vector>
 
+// The mock logs callback order to expose implicit or duplicated lifecycle hooks.
 class MockIPlugin : public Salix::IPlugin {
 public:
     void on_register_types() override {

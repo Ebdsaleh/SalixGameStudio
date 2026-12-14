@@ -1,8 +1,12 @@
+// Test double: IDialog stores callback and path/filter choices without opening a physical picker;
+// results cannot establish native file dialog operation.
+
 #pragma once
 
 #include <Salix/gui/IDialog.h>
 #include <utility>
 
+// Setter/getter accounting checks configuration transport independently from OS GUI APIs.
 class MockIDialog : public Salix::IDialog {
 public:
     MockIDialog(

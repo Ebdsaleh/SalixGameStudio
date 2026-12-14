@@ -1,3 +1,6 @@
+// Test double: Font manager owns registered IFont objects through unique_ptr; GUI and active-font
+// pointers are borrowed and must not outlive their owners.
+
 #pragma once
 
 #include <Salix/gui/IFontManager.h>
@@ -10,6 +13,8 @@
 #include <utility>
 #include <vector>
 
+// Registry operations and call counters model add, remove, apply and rebuild without constructing a font
+// atlas.
 class MockIFontManager : public Salix::IFontManager {
 public:
     bool initialize(Salix::IGui* gui_system) override {
