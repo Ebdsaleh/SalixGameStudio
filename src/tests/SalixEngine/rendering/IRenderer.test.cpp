@@ -1,3 +1,7 @@
+// QA-006: IRenderer.test.cpp is a deliberately mixed contract/integration suite. Early MockIRenderer/MockSpatialRenderer cases record virtual dispatch only; later SDLRenderer/Engine cases create a REAL Windows SDL video backend.
+// Batch7578 forces dummy-video failure; Batch7678 and CRI072b native fixtures own Engine, SDL_Renderer, generated bitmap files and texture lifetimes. CRI072b calls SDL_RenderReadPixels to assert actual on-target pixel colors, unlike the mock-only cases.
+// 3D interface probes, planar session/viewport fixtures and direct SDLRenderer APIs are cross-owner contract candidates under SGS-TEST-001 D1-D5; fixture proximity is not preapproval. Native tests below were NOT rerun for this documentation-only edit.
+// Borrowed renderer/camera/texture pointers must not outlive their Engine/AssetManager fixture, and any planar session lease must release before native renderer teardown or next state.
 #include <doctest.h>
 #include <cstdlib>
 #include <SDL.h>
@@ -18,6 +22,7 @@
 #include <limits>
 
 TEST_SUITE("Salix::rendering::IRendererBatch1347") {
+    // QA-006 teaching: IRenderer::initialize transports exact requested WindowConfig title and dimensions to the fake; no SDL window is created here.
     TEST_CASE("renderer interface initialization captures requested window configuration") {
         MockIRenderer renderer;
         Salix::WindowConfig config;
@@ -33,6 +38,7 @@ TEST_SUITE("Salix::rendering::IRendererBatch1347") {
         CHECK(renderer.last_window_config.height == 540);
     }
 
+    // QA-006 teaching: Controlled initialization false return is exposed through virtual interface while the fake counts the attempted call.
     TEST_CASE("renderer interface initialization failure remains observable without backend") {
         MockIRenderer renderer;
         renderer.initialize_result = false;
@@ -41,6 +47,7 @@ TEST_SUITE("Salix::rendering::IRendererBatch1347") {
         CHECK(renderer.initialize_calls == 1);
     }
 
+    // QA-006 teaching: Separate frame, depth and spatial lifecycle counters make it possible to detect unintended combined operations in a mock.
     TEST_CASE("renderer frame lifecycle and spatial depth calls remain independently observable") {
         MockSpatialRenderer renderer;
         Salix::IRenderer3D* interface_ptr = &renderer;
@@ -54,6 +61,7 @@ TEST_SUITE("Salix::rendering::IRendererBatch1347") {
         CHECK(renderer.end_frame_calls == 1);
     }
 
+    // QA-006 teaching: Pixels-per-unit setting is interface state; fake transport does not imply native sprite scaling.
     TEST_CASE("renderer pixels per unit roundtrips through interface") {
         MockIRenderer renderer;
         Salix::IRenderer* interface_ptr = &renderer;
@@ -61,6 +69,7 @@ TEST_SUITE("Salix::rendering::IRendererBatch1347") {
         CHECK(interface_ptr->get_pixels_per_unit() == doctest::Approx(64.0f));
     }
 
+    // QA-006 teaching: Optional render target creation/binding is simulated by the fake and must keep its own target identity stable.
     TEST_CASE("optional render target lifecycle preserves mock binding state") {
         MockTargetRenderer renderer;
         Salix::IRenderTargetProvider* interface_ptr = &renderer;
@@ -79,6 +88,7 @@ TEST_SUITE("Salix::rendering::IRendererBatch1347") {
         CHECK(renderer.last_deleted_framebuffer == id);
     }
 
+    // QA-006 teaching: Viewport and resize calls have separate arguments so they cannot silently overwrite each other.
     TEST_CASE("renderer viewport and resize calls preserve independent dimensions") {
         MockIRenderer renderer;
         Salix::IRenderer* interface_ptr = &renderer;
@@ -92,6 +102,7 @@ TEST_SUITE("Salix::rendering::IRendererBatch1347") {
         CHECK(renderer.resized_height == 1080);
     }
 
+    // QA-006 teaching: An active spatial camera is borrowed via the renderer interface, not owned or deleted by it.
     TEST_CASE("spatial renderer active camera is a nonowning interface reference") {
         MockSpatialRenderer renderer;
         MockICamera camera;
@@ -102,6 +113,7 @@ TEST_SUITE("Salix::rendering::IRendererBatch1347") {
         CHECK(interface_ptr->get_active_camera() == nullptr);
     }
 
+    // QA-006 teaching: Texture load path is recorded through the mock and injection can return failure without touching files.
     TEST_CASE("renderer texture loading records path and supports controlled failure") {
         MockIRenderer renderer;
         Salix::IRenderer* interface_ptr = &renderer;
@@ -115,6 +127,7 @@ TEST_SUITE("Salix::rendering::IRendererBatch1347") {
         CHECK(renderer.load_texture_calls == 2);
     }
 
+    // QA-006 teaching: Sprite draw captures borrowed texture/transform and the requested flip state without drawing pixels.
     TEST_CASE("renderer sprite draw records object identity and flip state") {
         MockIRenderer renderer;
         MockITexture texture;
@@ -128,6 +141,7 @@ TEST_SUITE("Salix::rendering::IRendererBatch1347") {
         CHECK(renderer.last_flip_state == Salix::SpriteFlip::Horizontal);
     }
 
+    // QA-006 teaching: Debug line/sphere state is supplied by MockSpatialRenderer, not asserted as a real 3D backend effect.
     TEST_CASE("spatial renderer line and sphere state remains isolated from backend implementation") {
         MockSpatialRenderer renderer;
         Salix::IRenderer3D* interface_ptr = &renderer;
@@ -143,18 +157,21 @@ TEST_SUITE("Salix::rendering::IRendererBatch1347") {
 }
 
 TEST_SUITE("Salix::rendering::IRendererBatch6647") {
+    // QA-006 teaching: New mock starts with deterministic PPU and debug line-width defaults for repeatable API contracts.
     TEST_CASE("batch6647 fresh mock renderer exposes canonical pixels per unit and line width") {
         MockSpatialRenderer renderer;
         CHECK(renderer.get_pixels_per_unit() == doctest::Approx(100.0f));
         CHECK(renderer.get_line_width() == doctest::Approx(1.0f));
     }
 
+    // QA-006 teaching: Negative PPU is representable in the mock but native rendering may validate/reject it separately.
     TEST_CASE("batch6647 negative pixels per unit roundtrips without normalization") {
         MockIRenderer renderer;
         renderer.set_pixels_per_unit(-66.47f);
         CHECK(renderer.get_pixels_per_unit() == doctest::Approx(-66.47f));
     }
 
+    // QA-006 teaching: Zero line width can be set independently from pixel-density state in the fake.
     TEST_CASE("batch6647 zero line width roundtrips without changing pixels per unit") {
         MockSpatialRenderer renderer;
         renderer.set_line_width(0.0f);
@@ -162,6 +179,7 @@ TEST_SUITE("Salix::rendering::IRendererBatch6647") {
         CHECK(renderer.get_pixels_per_unit() == doctest::Approx(100.0f));
     }
 
+    // QA-006 teaching: Mock framebuffer IDs increment for each created target rather than aliasing previous targets.
     TEST_CASE("batch6647 framebuffer identifiers increment monotonically") {
         MockTargetRenderer renderer;
         const auto first = renderer.create_framebuffer(64, 47);
@@ -170,12 +188,14 @@ TEST_SUITE("Salix::rendering::IRendererBatch6647") {
         CHECK(second == 2u);
     }
 
+    // QA-006 teaching: Framebuffer texture ID derives deterministically from the fake target ID; it is not an allocated GPU attachment.
     TEST_CASE("batch6647 framebuffer texture identifier is deterministic from framebuffer id") {
         MockTargetRenderer renderer;
         CHECK(renderer.get_framebuffer_texture_id(0u) == static_cast<ImTextureID>(1000u));
         CHECK(renderer.get_framebuffer_texture_id(47u) == static_cast<ImTextureID>(1047u));
     }
 
+    // QA-006 teaching: Beginning a mock render pass records the requested target binding without a real GPU framebuffer.
     TEST_CASE("batch6647 begin render pass binds requested framebuffer and records call") {
         MockTargetRenderer renderer;
         renderer.begin_render_pass(66u);
@@ -183,6 +203,7 @@ TEST_SUITE("Salix::rendering::IRendererBatch6647") {
         CHECK(renderer.get_current_framebuffer_binding() == 66);
     }
 
+    // QA-006 teaching: End-render-pass call is counted separately and must not fabricate another begin call.
     TEST_CASE("batch6647 end render pass is independently observable") {
         MockTargetRenderer renderer;
         renderer.end_render_pass();
@@ -190,6 +211,7 @@ TEST_SUITE("Salix::rendering::IRendererBatch6647") {
         CHECK(renderer.end_render_pass_calls == 2);
     }
 
+    // QA-006 teaching: Signed viewport offsets and zero extent are transported literally by the fake for boundary testing.
     TEST_CASE("batch6647 viewport accepts signed coordinates and zero extent") {
         MockIRenderer renderer;
         renderer.set_viewport(-66, 47, 0, 0);
@@ -199,6 +221,7 @@ TEST_SUITE("Salix::rendering::IRendererBatch6647") {
         CHECK(renderer.viewport_height == 0);
     }
 
+    // QA-006 teaching: Typed SDL renderer access returns the exact borrowed pointer stored in the fake, not a handle it owns.
     TEST_CASE("batch6647 typed SDL access transports exact borrowed pointer") {
         MockSDLRenderer renderer;
         auto* native = reinterpret_cast<SDL_Renderer*>(static_cast<std::uintptr_t>(6647));
@@ -207,6 +230,7 @@ TEST_SUITE("Salix::rendering::IRendererBatch6647") {
         CHECK(access->get_sdl_renderer() == native);
     }
 
+    // QA-006 teaching: draw_texture forwards the borrowed texture pointer and destination Rect exactly to the fake.
     TEST_CASE("batch6647 draw texture records exact texture pointer and destination rectangle") {
         MockIRenderer renderer;
         MockITexture texture(66, 47, ImTextureID(6647));
@@ -255,44 +279,54 @@ struct Batch7578SDLRendererProbe {
 }
 
 TEST_SUITE("Salix::rendering::IRendererBatch7578") {
+    // QA-006 teaching: With SDL dummy driver forced to fail initialization, returned common renderer cannot advertise depth/camera 3D interface.
     TEST_CASE("batch7578 failed SDL initialization does not expose spatial depth or camera capability") {
         Batch7578SDLRendererProbe run; REQUIRE_FALSE(run.initialized); REQUIRE(run.renderer() != nullptr);
         CHECK(dynamic_cast<Salix::IRenderer3D*>(run.renderer()) == nullptr);
     }
+    // QA-006 teaching: A common SDL renderer wrapper must not expose spatial camera methods through an accidental dynamic cast.
     TEST_CASE("batch7578 SDL common renderer does not expose spatial camera operations") {
         Batch7578SDLRendererProbe run; REQUIRE(run.renderer() != nullptr);
         CHECK(dynamic_cast<Salix::IRenderer3D*>(run.renderer()) == nullptr);
         CHECK(dynamic_cast<Salix::OpenGLRenderer*>(run.renderer()) == nullptr);
     }
+    // QA-006 teaching: Failed SDL initialization cannot pretend an offscreen target capability has been created.
     TEST_CASE("batch7578 failed SDL renderer does not expose render targets") {
         Batch7578SDLRendererProbe run; REQUIRE(run.renderer() != nullptr);
         CHECK(dynamic_cast<Salix::IRenderTargetProvider*>(run.renderer()) == nullptr);
     }
+    // QA-006 teaching: Uninitialized SDL wrapper's viewport operation is safe even without a live backend handle.
     TEST_CASE("batch7578 SDL uninitialized viewport call remains safe") {
         Batch7578SDLRendererProbe run; REQUIRE(run.renderer() != nullptr);
         CHECK_NOTHROW(run.renderer()->set_viewport(-75, 78, 757, 578));
     }
+    // QA-006 teaching: Optional target binding's restoration is observable at interface/failure-state boundary.
     TEST_CASE("batch7578 optional target binding restoration is observable") {
         MockTargetRenderer r; Salix::IRenderTargetProvider* targets = &r;
         targets->restore_framebuffer_binding(7578); CHECK(targets->get_current_framebuffer_binding() == 7578);
     }
+    // QA-006 teaching: Beginning an optional offscreen pass records the selected binding without asserting pixels.
     TEST_CASE("batch7578 optional target pass begins at selected binding") {
         MockTargetRenderer r; Salix::IRenderTargetProvider* targets = &r;
         targets->begin_render_pass(7578u); CHECK(r.begin_render_pass_calls == 1); CHECK(targets->get_current_framebuffer_binding() == 7578);
     }
+    // QA-006 teaching: Ending an optional offscreen pass is an independent lifecycle command.
     TEST_CASE("batch7578 optional target pass completion is observable") {
         MockTargetRenderer r; Salix::IRenderTargetProvider* targets = &r;
         targets->end_render_pass(); CHECK(r.end_render_pass_calls == 1);
     }
+    // QA-006 teaching: PPU configuration can be applied before backend initialization; it is state, not a successful draw.
     TEST_CASE("batch7578 SDL pixels per unit is configurable before backend initialization") {
         Batch7578SDLRendererProbe run; REQUIRE(run.renderer() != nullptr);
         run.renderer()->set_pixels_per_unit(75.78f); CHECK(run.renderer()->get_pixels_per_unit() == doctest::Approx(75.78f));
     }
+    // QA-006 teaching: Offscreen render-target capability and spatial 3D interface are orthogonal features.
     TEST_CASE("batch7578 offscreen capability does not require spatial renderer") {
         MockTargetRenderer r; Salix::IRenderer* common = &r;
         CHECK(dynamic_cast<Salix::IRenderTargetProvider*>(common) != nullptr);
         CHECK(dynamic_cast<Salix::IRenderer3D*>(common) == nullptr);
     }
+    // QA-006 teaching: Common SDL renderer does not claim optional spatial wireframe/debug methods.
     TEST_CASE("batch7578 SDL renderer does not advertise spatial debug drawing") {
         Batch7578SDLRendererProbe run; REQUIRE(run.renderer() != nullptr);
         CHECK(dynamic_cast<Salix::IRenderer3D*>(run.renderer()) == nullptr);
@@ -335,6 +369,7 @@ struct Batch7678NativeSDLRenderer {
 }
 
 TEST_SUITE("Salix::rendering::IRendererBatch7678") {
+    // QA-006 teaching: Successful Windows SDL Engine setup yields real borrowed SDL_Renderer and SDL_Window handles from one owner.
     TEST_CASE("batch7678 native SDL renderer exposes renderer and owned SDL window handles") {
         Batch7678NativeSDLRenderer run; REQUIRE(run.initialized); REQUIRE(run.renderer() != nullptr);
         auto* native = dynamic_cast<Salix::SDLRenderer*>(run.renderer()); REQUIRE(native != nullptr);
@@ -344,41 +379,50 @@ TEST_SUITE("Salix::rendering::IRendererBatch7678") {
         REQUIRE(native_window != nullptr);
         CHECK(native->get_sdl_window() == native_window);
     }
+    // QA-006 teaching: SDLRenderer clear executes on an initialized native backend, unlike the mock clear counter.
     TEST_CASE("batch7678 native SDL renderer clear executes against live backend") {
         Batch7678NativeSDLRenderer run; REQUIRE(run.initialized);
         CHECK_NOTHROW(run.renderer()->clear());
     }
+    // QA-006 teaching: SDLRenderer begin/end-frame calls must remain safe against the real context.
     TEST_CASE("batch7678 native SDL renderer begin and end frame execute") {
         Batch7678NativeSDLRenderer run; REQUIRE(run.initialized);
         CHECK_NOTHROW(run.renderer()->begin_frame());
         CHECK_NOTHROW(run.renderer()->end_frame());
     }
+    // QA-006 teaching: Native SDL load_texture rejects a missing file instead of returning a fake texture.
     TEST_CASE("batch7678 native SDL renderer missing texture returns null") {
         Batch7678NativeSDLRenderer run; REQUIRE(run.initialized);
         CHECK(run.renderer()->load_texture("__batch7678_missing_texture__.png") == nullptr);
     }
+    // QA-006 teaching: Null texture passed through the native draw_texture path must not crash.
     TEST_CASE("batch7678 native SDL renderer null draw texture remains safe") {
         Batch7678NativeSDLRenderer run; REQUIRE(run.initialized);
         CHECK_NOTHROW(run.renderer()->draw_texture(nullptr, Salix::Rect{0,0,32,32}));
     }
+    // QA-006 teaching: Null sprite components are ignored safely in native renderer dispatch.
     TEST_CASE("batch7678 native SDL renderer null sprite remains safe") {
         Batch7678NativeSDLRenderer run; REQUIRE(run.initialized);
         Salix::Transform transform;
         CHECK_NOTHROW(run.renderer()->draw_sprite(nullptr, &transform, Salix::Color{}, Salix::SpriteFlip::Both));
     }
+    // QA-006 teaching: Positive resize updates renderer's live logical size without invalidating ownership.
     TEST_CASE("batch7678 native SDL renderer positive resize updates logical backend") {
         Batch7678NativeSDLRenderer run; REQUIRE(run.initialized);
         CHECK_NOTHROW(run.renderer()->on_window_resize(80, 48));
     }
+    // QA-006 teaching: SDL native backend does not expose unsupported offscreen render target interface.
     TEST_CASE("batch7678 native SDL renderer lacks offscreen capability") {
         Batch7678NativeSDLRenderer run; REQUIRE(run.initialized);
         CHECK(dynamic_cast<Salix::IRenderTargetProvider*>(run.renderer()) == nullptr);
     }
+    // QA-006 teaching: Initialized SDL remains common renderer and must not advertise spatial 3D operations.
     TEST_CASE("batch7678 initialized SDL remains common-only") {
         Batch7678NativeSDLRenderer run; REQUIRE(run.initialized);
         CHECK(dynamic_cast<Salix::IRenderTargetProvider*>(run.renderer()) == nullptr);
         CHECK(dynamic_cast<Salix::IRenderer3D*>(run.renderer()) == nullptr);
     }
+    // QA-006 teaching: Native SDL PPU can be changed and read back without loading textures.
     TEST_CASE("batch7678 native SDL renderer pixel density roundtrips") {
         Batch7678NativeSDLRenderer run; REQUIRE(run.initialized);
         run.renderer()->set_pixels_per_unit(76.78f);
@@ -396,33 +440,54 @@ struct Batch7778TempFile{std::filesystem::path path;~Batch7778TempFile(){std::er
 }
 
 TEST_SUITE("Salix::rendering::IRendererBatch7778") {
+    // QA-006 teaching: Generated temporary BMP loads as a real native SDL texture with its pixel dimensions.
     TEST_CASE("batch7778 native SDL renderer loads real BMP texture") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);Batch7778TempFile f{batch7778_make_sdl_bmp(3,2)};REQUIRE(!f.path.empty());std::unique_ptr<Salix::ITexture> t(run.renderer()->load_texture(f.path.string().c_str()));REQUIRE(t!=nullptr);CHECK(t->get_width()==3);CHECK(t->get_height()==2); }
+    // QA-006 teaching: Native SDL texture's nonzero ImGui ID is an opaque handle, not proof that ImGui owns it.
     TEST_CASE("batch7778 native SDL renderer loaded texture exposes ImGui id") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);Batch7778TempFile f{batch7778_make_sdl_bmp(2,2)};std::unique_ptr<Salix::ITexture> t(run.renderer()->load_texture(f.path.string().c_str()));REQUIRE(t!=nullptr);CHECK(t->get_imgui_texture_id()!=static_cast<ImTextureID>(0)); }
+    // QA-006 teaching: Native renderer accepts loaded temporary BMP through draw_texture without exceptions.
     TEST_CASE("batch7778 native SDL renderer draws loaded texture") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);Batch7778TempFile f{batch7778_make_sdl_bmp(4,3)};std::unique_ptr<Salix::ITexture> t(run.renderer()->load_texture(f.path.string().c_str()));REQUIRE(t!=nullptr);CHECK_NOTHROW(run.renderer()->draw_texture(t.get(),Salix::Rect{0,0,16,12})); }
+    // QA-006 teaching: Repeated draws with one loaded texture do not transfer ownership or invalidate it.
     TEST_CASE("batch7778 native SDL renderer draws same texture twice") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);Batch7778TempFile f{batch7778_make_sdl_bmp(5,4)};std::unique_ptr<Salix::ITexture> t(run.renderer()->load_texture(f.path.string().c_str()));REQUIRE(t!=nullptr);run.renderer()->draw_texture(t.get(),Salix::Rect{1,2,20,16});CHECK_NOTHROW(run.renderer()->draw_texture(t.get(),Salix::Rect{3,4,10,8})); }
+    // QA-006 teaching: Native clear followed by texture draw must be safe within the renderer lifecycle.
     TEST_CASE("batch7778 native SDL renderer clear then texture draw remains safe") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);Batch7778TempFile f{batch7778_make_sdl_bmp(2,3)};std::unique_ptr<Salix::ITexture> t(run.renderer()->load_texture(f.path.string().c_str()));REQUIRE(t!=nullptr);run.renderer()->clear();CHECK_NOTHROW(run.renderer()->draw_texture(t.get(),Salix::Rect{0,0,8,12})); }
+    // QA-006 teaching: Texture draw after begin_frame must not require a second texture allocation.
     TEST_CASE("batch7778 native SDL renderer begin frame then texture draw remains safe") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);Batch7778TempFile f{batch7778_make_sdl_bmp(3,3)};std::unique_ptr<Salix::ITexture> t(run.renderer()->load_texture(f.path.string().c_str()));REQUIRE(t!=nullptr);run.renderer()->begin_frame();run.renderer()->draw_texture(t.get(),Salix::Rect{0,0,9,9});CHECK_NOTHROW(run.renderer()->end_frame()); }
+    // QA-006 teaching: Resizing logical renderer does not change the loaded texture's source pixel width/height.
     TEST_CASE("batch7778 native SDL renderer preserves loaded texture dimensions after resize") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);Batch7778TempFile f{batch7778_make_sdl_bmp(6,2)};std::unique_ptr<Salix::ITexture> t(run.renderer()->load_texture(f.path.string().c_str()));REQUIRE(t!=nullptr);run.renderer()->on_window_resize(80,60);CHECK(t->get_width()==6);CHECK(t->get_height()==2); }
+    // QA-006 teaching: Two real BMP loads produce independently live ITexture objects under one renderer.
     TEST_CASE("batch7778 native SDL renderer loads two independent textures") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);Batch7778TempFile a{batch7778_make_sdl_bmp(2,4)},b{batch7778_make_sdl_bmp(4,2)};std::unique_ptr<Salix::ITexture> ta(run.renderer()->load_texture(a.path.string().c_str())),tb(run.renderer()->load_texture(b.path.string().c_str()));REQUIRE(ta!=nullptr);REQUIRE(tb!=nullptr);CHECK(ta->get_imgui_texture_id()!=tb->get_imgui_texture_id()); }
+    // QA-006 teaching: Direct SDL draw_texture does not imply offscreen-target capability support.
     TEST_CASE("batch7778 native SDL renderer texture draws without offscreen capability") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);Batch7778TempFile f{batch7778_make_sdl_bmp(2,2)};std::unique_ptr<Salix::ITexture> t(run.renderer()->load_texture(f.path.string().c_str()));REQUIRE(t!=nullptr);CHECK(dynamic_cast<Salix::IRenderTargetProvider*>(run.renderer())==nullptr);CHECK_NOTHROW(run.renderer()->draw_texture(t.get(),Salix::Rect{0,0,2,2})); }
+    // QA-006 teaching: Texture must be destroyed before Engine/SDL renderer teardown, not held as a dangling native handle.
     TEST_CASE("batch7778 native SDL renderer texture deletion occurs before engine teardown") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);Batch7778TempFile f{batch7778_make_sdl_bmp(1,1)};auto* t=run.renderer()->load_texture(f.path.string().c_str());REQUIRE(t!=nullptr);CHECK_NOTHROW(delete t); }
 }
 
 TEST_SUITE("Salix::rendering::IRendererBatch7878") {
+    // QA-006 teaching: An SDL renderer must not cast as OpenGLRenderer merely because both implement IRenderer.
     TEST_CASE("batch7878 DLL SDL renderer base OpenGL cast default is null") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);CHECK(dynamic_cast<Salix::OpenGLRenderer*>(run.renderer())==nullptr); }
+    // QA-006 teaching: Initialized SDL backend still does not support spatial matrix rendering through IRenderer3D.
     TEST_CASE("batch7878 initialized SDL renderer does not expose spatial matrix submission") { Batch7678NativeSDLRenderer run;REQUIRE(run.initialized);CHECK(dynamic_cast<Salix::IRenderer3D*>(run.renderer())==nullptr); }
+    // QA-006 teaching: MockSpatialRenderer's matrix-sprite dispatch retains texture and model matrix without using legacy sprite call.
     TEST_CASE("batch7878 spatial matrix submission preserves texture and identity matrix") { MockSpatialRenderer r; MockITexture t; Salix::IRenderer3D* spatial=&r; const glm::mat4 model(1.0f); spatial->draw_sprite(&t,model,Salix::Color{}); CHECK(r.matrix_sprite_calls==1); CHECK(r.last_texture==&t); CHECK(r.last_model_matrix==model); CHECK(r.draw_sprite_call_count==0); }
+    // QA-006 teaching: Spatial line-width default belongs to 3D debug interface and is not native pixel-density state.
     TEST_CASE("batch7878 spatial line width default is one") { MockSpatialRenderer r; Salix::IRenderer3D* spatial=&r; CHECK(spatial->get_line_width()==doctest::Approx(1.0f)); }
+    // QA-006 teaching: Default sphere subdivision count and radius must reach the mock debug drawing hook.
     TEST_CASE("batch7878 spatial sphere submission preserves default segments") { MockSpatialRenderer r; Salix::IRenderer3D* spatial=&r; spatial->draw_sphere(glm::vec3(0.0f),1.0f,Salix::Color{}); CHECK(r.draw_sphere_calls==1); CHECK(r.last_sphere_segments==16); CHECK(r.last_sphere_radius==doctest::Approx(1.0f)); }
+    // QA-006 teaching: Explicit sphere center, radius and segment count are forwarded without normalization.
     TEST_CASE("batch7878 spatial sphere submission preserves center and explicit segments") { MockSpatialRenderer r; Salix::IRenderer3D* spatial=&r; spatial->draw_sphere(glm::vec3(1.0f),2.0f,Salix::Color{},7); CHECK(r.draw_sphere_calls==1); CHECK(r.last_sphere_center==glm::vec3(1.0f)); CHECK(r.last_sphere_radius==doctest::Approx(2.0f)); CHECK(r.last_sphere_segments==7); }
+    // QA-006 teaching: Spatial line width changes cannot rewrite shared PPU scaling state.
     TEST_CASE("batch7878 spatial line style is isolated from common pixel density") { MockSpatialRenderer r; Salix::IRenderer3D* spatial=&r; spatial->set_line_width(7.878f); CHECK(spatial->get_line_width()==doctest::Approx(7.878f)); CHECK(spatial->get_pixels_per_unit()==doctest::Approx(100.0f)); }
+    // QA-006 teaching: Wire-box draw forwards the actual model matrix to spatial fake without GPU allocation.
     TEST_CASE("batch7878 spatial wire box submission preserves matrix") { MockSpatialRenderer r; Salix::IRenderer3D* spatial=&r; const glm::mat4 matrix(2.0f); spatial->draw_wire_box(matrix,Salix::Color{}); CHECK(r.draw_wire_box_calls==1); CHECK(r.last_wire_box_matrix==matrix); CHECK(r.draw_line_calls==0); }
+    // QA-006 teaching: Spatial line draw preserves both endpoints through IRenderer3D virtual dispatch.
     TEST_CASE("batch7878 spatial line submission preserves endpoints") { MockSpatialRenderer r; Salix::IRenderer3D* spatial=&r; const glm::vec3 a(-1.0f),b(2.0f); spatial->draw_line(a,b,Salix::Color{}); CHECK(r.draw_line_calls==1); CHECK(r.last_line_start==a); CHECK(r.last_line_end==b); CHECK(r.draw_wire_box_calls==0); }
+    // QA-006 teaching: Nonidentity spatial matrix is passed through unchanged, not replaced by an identity placeholder.
     TEST_CASE("batch7878 spatial matrix submission preserves transformed matrix") { MockSpatialRenderer r; MockITexture t; Salix::IRenderer3D* spatial=&r; const glm::mat4 model(2.0f); spatial->draw_sprite(&t,model,Salix::Color{}); CHECK(r.matrix_sprite_calls==1); CHECK(r.last_model_matrix==model); CHECK(r.last_texture==&t); }
 }
 
 
 TEST_SUITE("Salix::rendering::IRendererBatch8578") {
+    // QA-006 teaching: Concrete SDLRenderer getter is the same live SDL_Renderer* available through its native typed-access path.
     TEST_CASE("batch8578 concrete SDL renderer getter matches native renderer handle") {
         Batch7678NativeSDLRenderer run;
         REQUIRE(run.initialized);
@@ -437,6 +502,7 @@ TEST_SUITE("Salix::rendering::IRendererBatch8578") {
 }
 
 TEST_SUITE("Salix::rendering::IRendererBatch8678") {
+    // QA-006 teaching: Forced SDL backend creation failure must release partial native window state, avoiding a stale owned window handle.
     TEST_CASE("batch8678 forced SDL renderer creation failure clears owned window state") {
         Batch7678RendererNativeGuard driver;
         REQUIRE(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
@@ -459,6 +525,7 @@ TEST_SUITE("Salix::rendering::IRendererBatch8678") {
 // CRI072a: actual backbuffer output, before SDL_RenderPresent.
 // Reuse the existing Windows-native SDL fixture and isolated BMP helper.
 TEST_SUITE("CRI072a") {
+    // QA-006 teaching: Native draw_texture must reject invalid inputs before dereferencing or submitting to SDL.
     TEST_CASE("SDL texture drawing rejects invalid inputs before backend use") {
         Salix::SDLRenderer renderer;
         MockITexture foreign;
@@ -467,6 +534,7 @@ TEST_SUITE("CRI072a") {
         CHECK_NOTHROW(common->draw_texture(&foreign, Salix::Rect{0,0,16,16}));
     }
 
+    // QA-006 teaching: Actual SDL_RenderReadPixels confirms real texture pixels are produced after rejecting a foreign texture.
     TEST_CASE("SDL draws real texture pixels after rejecting a foreign texture") {
         Batch7678NativeSDLRenderer run;
         REQUIRE(run.initialized);
@@ -574,6 +642,7 @@ namespace {
 }
 
 TEST_SUITE("CRI072b") {
+    // QA-006 teaching: SDL sprite PPU defaults to 100 and rejects zero, negative and nonfinite values rather than adopting them.
     TEST_CASE("SDL sprite pixel density defaults to 100 and rejects invalid values") {
         Salix::SDLRenderer renderer;
         CHECK(renderer.get_pixels_per_unit()==doctest::Approx(100.0f));
@@ -586,6 +655,7 @@ TEST_SUITE("CRI072b") {
         }
     }
 
+    // QA-006 teaching: Generated quadrant BMP and SDL_RenderReadPixels verify world translation, scale, Y direction, flips, rotation and alpha tint in the native output.
     TEST_CASE("SDL planar sprite draws scaled and translated pixels with correct orientation") {
         CRI072bSpriteFixture f;
         Salix::Transform tr;
@@ -621,6 +691,7 @@ TEST_SUITE("CRI072b") {
         f.pixel(x-10,y,0,0,0);
     }
 
+    // QA-006 teaching: Parent Transform affects real SDL sprite coordinates while malformed planar inputs are rejected without corrupting output.
     TEST_CASE("SDL sprite applies a planar parent transform and rejects invalid input") {
         CRI072bSpriteFixture f;
         Salix::Transform parent, child;
@@ -647,6 +718,7 @@ TEST_SUITE("CRI072b") {
 
 TEST_SUITE("CRI074b") {
     using namespace Salix;
+    // QA-006 teaching: Mock common renderer records resolved planar value and texture identity separately from legacy sprite API calls.
     TEST_CASE("common renderer dispatch preserves resolved values separately from legacy calls") {
         MockIRenderer renderer; MockITexture texture;
         PlanarSprite sprite{glm::dmat2(2.0),{3,4},Color{1,.5f,0,1},SpriteFlip::Vertical};
@@ -662,6 +734,7 @@ TEST_SUITE("CRI074b") {
         CHECK(renderer.last_planar_view.logical_offset==view.logical_offset);
     }
 
+    // QA-006 teaching: Actual SDL pixel samples confirm rotated asymmetric sprite view mapping without incorrectly reapplying legacy PPU.
     TEST_CASE("SDL resolved camera view draws asymmetric rotated sprite without legacy PPU") {
         CRI072bSpriteFixture f;
         Entity owner;
@@ -704,6 +777,7 @@ TEST_SUITE("CRI074b") {
         CHECK(f.run.renderer()->get_pixels_per_unit()==doctest::Approx(123));
     }
 
+    // QA-006 teaching: Invalid planar submission must preserve SDL clip/blend state and not send malformed geometry.
     TEST_CASE("SDL planar submission rejects invalid data and preserves texture blend and clip") {
         CRI072bSpriteFixture f;
         SDL_Rect region{};
@@ -738,6 +812,7 @@ TEST_SUITE("CRI074b") {
 
 TEST_SUITE("CRI074b") {
     using namespace Salix;
+    // QA-006 teaching: Shared planar geometry preparation rejects invalid matrices and treats UV flips apart from geometric transformation.
     TEST_CASE("shared preparation rejects malformed geometry and separates image flips") {
         PlanarRenderView view{glm::dmat2(glm::dvec2(10,0),glm::dvec2(0,-10)),
                               {48,32},{96,64}};
@@ -773,6 +848,7 @@ TEST_SUITE("CRI074b") {
 
 TEST_SUITE("CRI074c") {
     using namespace Salix;
+    // QA-006 teaching: Multiple SDL planar sprite draws composite in submission order with ordinary straight-alpha blending.
     TEST_CASE("SDL planar overlap follows submission order with straight alpha") {
         CRI072bSpriteFixture f;
         SDL_Rect region{}; SDL_RenderGetViewport(f.native,&region);
@@ -781,6 +857,7 @@ TEST_SUITE("CRI074c") {
             [&]{f.run.renderer()->clear();});
     }
 
+    // QA-006 teaching: Texture alpha controls real transparent source texels rather than treating each quad as opaque.
     TEST_CASE("SDL planar texture alpha preserves transparent texels") {
         CRI072bSpriteFixture f;
         Batch7778TempFile alpha{f.file.path.string()+".tga"};
@@ -794,6 +871,7 @@ TEST_SUITE("CRI074c") {
             [&](int x,int y,int r,int g,int b,int t){f.pixel(x,y,r,g,b,t);});
     }
 
+    // QA-006 teaching: Opposite-facing planar camera reflects the world geometry independently of texture UV flip flags.
     TEST_CASE("SDL opposite facing camera reflects geometry independently of UV flips") {
         CRI072bSpriteFixture f;
         SDL_Rect region{}; SDL_RenderGetViewport(f.native,&region);
@@ -802,6 +880,7 @@ TEST_SUITE("CRI074c") {
             [&]{f.run.renderer()->clear();});
     }
 
+    // QA-006 teaching: SDL planar sprite clipping keeps native pixels outside the logical canvas unchanged.
     TEST_CASE("SDL planar sprites clip at the logical canvas edge") {
         CRI072bSpriteFixture f;
         SDL_Rect region{}; SDL_RenderGetViewport(f.native,&region);
@@ -810,6 +889,7 @@ TEST_SUITE("CRI074c") {
             [&]{f.run.renderer()->clear();});
     }
 
+    // QA-006 teaching: Invalid native scale/viewport regions must fail before altering SDL scale or texture modulation.
     TEST_CASE("SDL rejects scaled regions without altering native scale or texture modulation") {
         CRI072bSpriteFixture f;
         SDL_Rect region{}; SDL_RenderGetViewport(f.native,&region);
@@ -857,6 +937,7 @@ TEST_SUITE("CRI074c") {
 
 #include <Tests/SalixEngine/rendering/PlanarSpritePassFixtures.h>
 TEST_SUITE("CRI075b") {
+    // QA-006 teaching: Real authored Realm feeds the shared planar sprite pass without manually invoking legacy Element render callbacks.
     TEST_CASE("SDL native authored Realm uses shared planar sprite pass") {
         CRI072bSpriteFixture f;
         SDL_Rect region{}; SDL_RenderGetViewport(f.native,&region);
@@ -869,6 +950,7 @@ TEST_SUITE("CRI075b") {
 #include <Tests/SalixEngine/rendering/DrawableFitFixtures.h>
 TEST_SUITE("CRI076b") {
     using namespace Salix;
+    // QA-006 teaching: SDL common viewport applies fitted offset regions and clips outside letterbox bars.
     TEST_CASE("SDL common viewport supports offset Fit and clips bars") {
         CRI072bSpriteFixture f;
         int dw=0,dh=0;
@@ -890,6 +972,7 @@ TEST_SUITE("CRI076b") {
             [&]{renderer.clear();});
     }
 
+    // QA-006 teaching: SDL viewport rejects invalid rectangles or externally scaled state without modifying existing binding.
     TEST_CASE("SDL viewport rejects invalid and scaled rectangles without state mutation") {
         CRI072bSpriteFixture f;
         IRenderer& renderer=*f.run.renderer();
@@ -937,6 +1020,7 @@ TEST_SUITE("CRI076b") {
 
 TEST_SUITE("CRI076c") {
     using namespace Salix;
+    // QA-006 teaching: Explicit native Fit clears letterbox bars and restores caller viewport/clip/draw-color state afterward.
     TEST_CASE("SDL explicit Fit pass clears bars and restores caller viewport clip and draw color") {
         CRI072bSpriteFixture f;
         IRenderer& renderer=*f.run.renderer();
@@ -973,6 +1057,7 @@ TEST_SUITE("CRI076c") {
         Cri076c::expect_pixels(*fit,[&](int x,int y,int r,int g,int b,int t){f.pixel(x,y,r,g,b,t);});
     }
 
+    // QA-006 teaching: Incompatible SDL scale or logical-size state must reject before destructive color clear.
     TEST_CASE("SDL unsupported scale and logical size reject before color clear") {
         CRI072bSpriteFixture f;
         IRenderer& renderer=*f.run.renderer();
@@ -1001,6 +1086,7 @@ TEST_SUITE("CRI076c") {
         f.pixel(f.cx,f.cy,255,0,255);
     }
 
+    // QA-006 teaching: Unknown backend or malformed Fit input cannot cause planar native submission.
     TEST_CASE("presentation rejects unknown renderer and malformed fit before submission") {
         MockIRenderer renderer;
         Realm realm("Unsupported renderer");
@@ -1017,6 +1103,7 @@ TEST_SUITE("CRI076c") {
 
 #include <Tests/SalixEngine/rendering/RealmPlanarViewFixtures.h>
 TEST_SUITE("CRI076d") {
+    // QA-006 teaching: Chosen Realm camera versus default framing must produce correct native fitted presentation, with invalid selection failing closed.
     TEST_CASE("SDL selected Realm camera and default framing reach native Fit presentation") {
         CRI072bSpriteFixture f;
         int w=0,h=0;
@@ -1032,6 +1119,7 @@ TEST_SUITE("CRI076d") {
 
 TEST_SUITE("CRI076e") {
     using namespace Salix;
+    // QA-006 teaching: Explicitly prepared native planar window stays in raw drawable mode through resize callbacks until lease cleanup.
     TEST_CASE("SDL explicitly prepared planar window stays raw through resize callbacks") {
         CRI072bSpriteFixture f;
         IRenderer& renderer=*f.run.renderer();
@@ -1075,6 +1163,7 @@ TEST_SUITE("CRI076e") {
         CHECK_FALSE(planar_window_to_world(*frame,window_point).has_value());
     }
 
+    // QA-006 teaching: Planar window preparation is opt-in; uninitialized or unsupported renderers cannot silently acquire a native lease.
     TEST_CASE("SDL planar window setup is opt-in and uninitialized renderers reject") {
         SDLRenderer fresh;
         CHECK_FALSE(prepare_planar_window(fresh));
@@ -1091,6 +1180,7 @@ TEST_SUITE("CRI076e") {
 }
 
 TEST_SUITE("CRI077b") {
+    // QA-006 teaching: Authored Sprite2D signed-scale inheritance with rotation disabled must be reflected in real SDL output.
     TEST_CASE("SDL authored Sprite2D inherits signed scale without Entity rotation") {
         CRI072bSpriteFixture f;
         SDL_Rect region{}; SDL_RenderGetViewport(f.native,&region);
@@ -1102,6 +1192,7 @@ TEST_SUITE("CRI077b") {
 
 TEST_SUITE("CRI077c1") {
     using namespace Salix;
+    // QA-006 teaching: PlanarWindowSession temporarily owns native render policy and PPU, restoring old logical policy on exit and after resizing.
     TEST_CASE("SDL planar session restores native logical policy and project density") {
         CRI072bSpriteFixture f;
         auto& renderer=*f.run.renderer();
@@ -1144,6 +1235,7 @@ TEST_SUITE("CRI077c1") {
         CHECK(lw==32); CHECK(lh==24);
     }
 
+    // QA-006 teaching: An exclusive planar session preserves native viewport and rejects scaled/clipped/incompatible entry without mutating caller state.
     TEST_CASE("SDL planar session preserves raw viewport and rejects incompatible entry without mutation") {
         CRI072bSpriteFixture f;
         auto& renderer=*f.run.renderer();
