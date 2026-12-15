@@ -1,3 +1,5 @@
+// QA-006: IRenderTargetProvider is a separate optional offscreen capability from IRenderer3D; compile-time traits intentionally keep framebuffer methods out of the common/spatial interfaces.
+// These uninitialized real renderer and fake dynamic_cast checks test type availability, NOT allocation of any GPU framebuffer, texture attachment or native target.
 #include <doctest.h>
 #include <Salix/rendering/IRenderTargetProvider.h>
 #include <Salix/rendering/opengl/OpenGLRenderer.h>
@@ -19,6 +21,7 @@ static_assert(std::is_convertible<Salix::OpenGLRenderer*, Salix::IRenderer*>::va
 }
 
 TEST_SUITE("CRI071g") {
+    // QA-006 teaching: OpenGLRenderer is one common renderer implementing both optional render-target and spatial capabilities; the upcast must return the same IRenderer base.
     TEST_CASE("OpenGL exposes independent offscreen and spatial capabilities") {
         Salix::OpenGLRenderer gl;
         Salix::IRenderer* common = &gl;
@@ -27,6 +30,7 @@ TEST_SUITE("CRI071g") {
         CHECK(dynamic_cast<Salix::IRenderer3D*>(common) != nullptr);
         CHECK(dynamic_cast<Salix::IRenderer*>(targets) == common);
     }
+    // QA-006 teaching: MockTargetRenderer and MockSpatialRenderer demonstrate independent capabilities: possessing an offscreen provider does not imply camera/depth 3D support, or vice versa.
     TEST_CASE("offscreen capability is independent of spatial rendering") {
         MockTargetRenderer target;
         MockSpatialRenderer spatial;

@@ -1,3 +1,5 @@
+// QA-006: CRI064RealmDirectory owns an isolated temporary Realm tree and deletes only its own files. RealmManager's runtime instantiation loads a saved Realm into separate owned live Entities.
+// The authored Realm and runtime shell are distinct: initialization context, path containment, stable entity GUIDs and byte-preserving failure/cleanup are part of the contract.
 // CRI064: runtime Realm instantiation, with exclusively owned test files.
 #include <doctest.h>
 #include <Salix/assets/AssetManager.h>
@@ -47,6 +49,7 @@ namespace {
 }
 
 TEST_SUITE("CRI064") {
+    // QA-006 teaching: Persist an authored nested Realm, replace an empty active shell with independently owned runtime entities carrying the original GUID/transform, and preserve authored file bytes after update/render/shutdown.
     TEST_CASE("runtime Realm instantiation replaces shell with independent persisted entities") {
         CRI064RealmDirectory dir;
         const auto path = dir.root / "Assets/Realms/Nested/Level.realm";
@@ -93,6 +96,7 @@ TEST_SUITE("CRI064") {
         CHECK(cri064_bytes(path) == before);
     }
 
+    // QA-006 teaching: Missing AssetManager, missing/incorrect selected Realm registration and duplicate names must reject without changing active shell or creating any files.
     TEST_CASE("runtime Realm instantiation rejects unavailable context and invalid selection") {
         CRI064RealmDirectory dir;
         Salix::RealmManager manager;
@@ -115,6 +119,7 @@ TEST_SUITE("CRI064") {
         CHECK(fs::is_empty(dir.root));
     }
 
+    // QA-006 teaching: Reject relative roots, absolute/traversal/bad paths, missing files and malformed runtime JSON before changing active Realm or overwriting its saved bytes.
     TEST_CASE("runtime Realm instantiation rejects invalid paths and failed deserialization") {
         CRI064RealmDirectory dir;
         Salix::AssetManager assets;

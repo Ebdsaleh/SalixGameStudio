@@ -1,3 +1,5 @@
+// QA-006: CRI071 tests interface capability separation, not shader rendering. Compile-time traits reject spatial methods on common IRenderer and SDLRenderer; OpenGLRenderer supplies IRenderer3D through one unambiguous base.
+// Concrete renderers are NOT initialized here. MockICamera is borrowed while in scope; setting or clearing the active-camera pointer must not transfer ownership.
 #include <doctest.h>
 #include <Salix/rendering/IRenderer3D.h>
 #include <Salix/rendering/opengl/OpenGLRenderer.h>
@@ -16,6 +18,7 @@ static_assert(std::is_abstract<Salix::IRenderer3D>::value,
               "Spatial contract is not a concrete backend");
 
 TEST_SUITE("CRI071") {
+    // QA-006 teaching: From a common IRenderer pointer, OpenGL exposes IRenderer3D and roundtrips exactly the borrowed MockICamera*; no native window/context or pixels are required.
     TEST_CASE("OpenGL exposes spatial interface through the common renderer") {
         Salix::OpenGLRenderer renderer;
         Salix::IRenderer* common = &renderer;
@@ -31,6 +34,7 @@ TEST_SUITE("CRI071") {
         CHECK(renderer.get_active_camera() == nullptr);
     }
 
+    // QA-006 teaching: An uninitialized SDL common renderer has neither the spatial IRenderer3D interface nor a live window; caller must not infer 3D features from the common API.
     TEST_CASE("SDL common renderer does not expose spatial interface") {
         Salix::SDLRenderer renderer;
         Salix::IRenderer* common = &renderer;

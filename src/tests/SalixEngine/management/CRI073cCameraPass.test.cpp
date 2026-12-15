@@ -1,3 +1,5 @@
+// QA-006: CameraPassFixture owns a RealmManager, real Camera and RenderableElement2D probe with a MockSpatialRenderer. The renderer's original MockICamera pointer is borrowed and must be restored after the pass.
+// The probe records whichever camera is active *during* rendering, even if a render callback throws. This is an integration contract across RealmManager/Realm/Camera and IRenderer3D, not native pixel verification.
 #include <doctest.h>
 #include <Salix/management/RealmManager.h>
 #include <Salix/ecs/Realm.h>
@@ -56,6 +58,7 @@ namespace {
 }
 
 TEST_SUITE("CRI073c") {
+    // QA-006 teaching: Selected live camera GUID is authoritative for the temporary runtime render pass even with inactive Camera state; after drawing restore caller's previous borrowed camera pointer.
     TEST_CASE("runtime render pass borrows selected live camera and restores previous camera") {
         CameraPassFixture f;
         // The stored selection is authoritative; no cached pointer or
@@ -72,6 +75,7 @@ TEST_SUITE("CRI073c") {
         CHECK_FALSE(f.camera->get_is_active());
     }
 
+    // QA-006 teaching: Entity visibility does not invalidate an explicitly selected Camera, and the pass must still restore previous renderer camera.
     TEST_CASE("camera entity visibility does not disable its selected view") {
         CameraPassFixture f;
         f.realm->set_active_camera_entity(f.camera_entity->get_id());
@@ -83,6 +87,7 @@ TEST_SUITE("CRI073c") {
         CHECK(f.camera->get_is_active());
     }
 
+    // QA-006 teaching: Missing, noncamera and purged explicit selections prevent spatial render dispatch rather than borrowing an unrelated Camera; gameplay update can still continue.
     TEST_CASE("explicit missing noncamera and purged selections do not borrow an unrelated camera") {
         CameraPassFixture f;
         SUBCASE("missing entity") {
@@ -105,6 +110,7 @@ TEST_SUITE("CRI073c") {
         CHECK(f.probe->updates == 1);
     }
 
+    // QA-006 teaching: No selected Camera keeps caller's existing spatial active camera, while a common nonspatial renderer passes through with no spatial camera.
     TEST_CASE("camera-free and nonspatial paths keep existing dispatch behavior") {
         CameraPassFixture f;
         f.manager.render(&f.renderer);
@@ -120,6 +126,7 @@ TEST_SUITE("CRI073c") {
         CHECK(f.renderer.get_active_camera() == &f.original);
     }
 
+    // QA-006 teaching: If the RenderableElement throws, restore the prior camera through cleanup and allow a later pass even when caller's camera is null.
     TEST_CASE("selected pass restores caller camera when rendering throws") {
         CameraPassFixture f;
         f.realm->set_main_camera_entity(f.camera_entity->get_id());
@@ -135,6 +142,7 @@ TEST_SUITE("CRI073c") {
         CHECK(f.renderer.get_active_camera() == nullptr);
     }
 
+    // QA-006 teaching: Switching Realm and then shutting manager down cannot leave renderer borrowing a now-destroyed Realm Camera; the external caller camera remains intact.
     TEST_CASE("switching or destroying realms does not retain their borrowed cameras") {
         CameraPassFixture f;
         f.realm->set_main_camera_entity(f.camera_entity->get_id());
