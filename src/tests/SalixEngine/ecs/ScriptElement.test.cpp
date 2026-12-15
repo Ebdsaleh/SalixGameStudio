@@ -1,3 +1,5 @@
+// QA-006: ScriptElement implements empty Element lifecycle hooks for derived user scripts; these tests do NOT instantiate gameplay code or a script loader.
+// Cereal JSON/binary archives roundtrip persistent Element metadata using in-memory stringstreams; runtime Entity* ownership is deliberately not serialized.
 #include <doctest.h>
 #include <Salix/ecs/ScriptElement.h>
 #include <Salix/ecs/Entity.h>
@@ -7,12 +9,14 @@
 #include <string>
 
 TEST_SUITE("Salix::ecs::ScriptElementBatch1247") {
+    // QA-006 teaching: ScriptElement class identity is fixed while the independent inherited display name begins at Element default.
     TEST_CASE("script element exposes canonical class identity without rewriting base display name") {
         Salix::ScriptElement script;
         CHECK(std::string(script.get_class_name()) == "ScriptElement");
         CHECK(script.get_name() == "Element");
     }
 
+    // QA-006 teaching: Separate script objects receive distinct valid persistent GUID identities on construction.
     TEST_CASE("script element construction generates a valid persistent identifier") {
         Salix::ScriptElement first;
         Salix::ScriptElement second;
@@ -21,6 +25,7 @@ TEST_SUITE("Salix::ecs::ScriptElementBatch1247") {
         CHECK(first.get_id() != second.get_id());
     }
 
+    // QA-006 teaching: Base no-op initialize cannot reset a previously authored display name or regenerate the GUID.
     TEST_CASE("script element initialize is an intentional no-op for persistent metadata") {
         Salix::ScriptElement script;
         script.set_name("Script Probe");
@@ -30,6 +35,7 @@ TEST_SUITE("Salix::ecs::ScriptElementBatch1247") {
         CHECK(script.get_id() == id);
     }
 
+    // QA-006 teaching: Positive and zero delta updates do nothing in this abstract-friendly base rather than running game simulation.
     TEST_CASE("script element update accepts positive and zero delta without mutating metadata") {
         Salix::ScriptElement script;
         script.set_name("Update Probe");
@@ -40,6 +46,7 @@ TEST_SUITE("Salix::ecs::ScriptElementBatch1247") {
         CHECK(script.get_id() == id);
     }
 
+    // QA-006 teaching: Negative delta is also a no-op at this base; this is not a timing policy for concrete scripts.
     TEST_CASE("script element update accepts negative delta as a no-op") {
         Salix::ScriptElement script;
         script.set_visibility(false);
@@ -49,6 +56,7 @@ TEST_SUITE("Salix::ecs::ScriptElementBatch1247") {
         CHECK(script.get_id() == id);
     }
 
+    // QA-006 teaching: Base shutdown leaves persistent name, visibility and GUID intact for serialization.
     TEST_CASE("script element shutdown leaves inherited state unchanged") {
         Salix::ScriptElement script;
         script.set_name("Shutdown Probe");
@@ -60,6 +68,7 @@ TEST_SUITE("Salix::ecs::ScriptElementBatch1247") {
         CHECK(script.get_id() == id);
     }
 
+    // QA-006 teaching: Visibility is inherited mutable metadata, independent of script name and lifecycle methods.
     TEST_CASE("script element inherited visibility remains independently mutable") {
         Salix::ScriptElement script;
         CHECK(script.is_visible());
@@ -69,6 +78,7 @@ TEST_SUITE("Salix::ecs::ScriptElementBatch1247") {
         CHECK(script.is_visible());
     }
 
+    // QA-006 teaching: Runtime owner pointer remains borrowed across base lifecycle calls without deletion.
     TEST_CASE("script element runtime owner survives its no-op lifecycle calls") {
         Salix::Entity owner;
         Salix::ScriptElement script;
@@ -79,6 +89,7 @@ TEST_SUITE("Salix::ecs::ScriptElementBatch1247") {
         CHECK(script.get_owner() == &owner);
     }
 
+    // QA-006 teaching: JSON archive must preserve inherited Element display name and GUID through base serialization.
     TEST_CASE("script element JSON roundtrip preserves base element name and identity") {
         Salix::ScriptElement source;
         source.set_name("Json Script Element");
@@ -99,6 +110,7 @@ TEST_SUITE("Salix::ecs::ScriptElementBatch1247") {
         CHECK(restored.get_id() == source.get_id());
     }
 
+    // QA-006 teaching: Binary archive preserves persistent metadata but must not resurrect a runtime Entity owner.
     TEST_CASE("script element binary roundtrip preserves persistent state but not runtime owner") {
         Salix::Entity owner;
         Salix::ScriptElement source;
@@ -124,6 +136,7 @@ TEST_SUITE("Salix::ecs::ScriptElementBatch1247") {
 }
 
 TEST_SUITE("Salix::ecs::ScriptElementBatch6747") {
+    // QA-006 teaching: An empty authored display name remains independent of the fixed ScriptElement class name.
     TEST_CASE("batch6747 empty display name remains independent from class identity") {
         Salix::ScriptElement script;
         script.set_name("");
@@ -131,6 +144,7 @@ TEST_SUITE("Salix::ecs::ScriptElementBatch6747") {
         CHECK(std::string(script.get_class_name()) == "ScriptElement");
     }
 
+    // QA-006 teaching: Explicit invalid GUID can be represented and must not be automatically replaced by initialize.
     TEST_CASE("batch6747 explicit invalid identifier survives no op initialize") {
         Salix::ScriptElement script;
         script.set_id(Salix::SimpleGuid::invalid());
@@ -138,6 +152,7 @@ TEST_SUITE("Salix::ecs::ScriptElementBatch6747") {
         CHECK_FALSE(script.get_id().is_valid());
     }
 
+    // QA-006 teaching: Explicit GUID survives signed delta update sequence, including negative values.
     TEST_CASE("batch6747 explicit identifier survives signed update sequence") {
         Salix::ScriptElement script;
         script.set_id(Salix::SimpleGuid::from_value(6747005ULL));
@@ -147,6 +162,7 @@ TEST_SUITE("Salix::ecs::ScriptElementBatch6747") {
         CHECK(script.get_id().get_value() == 6747005ULL);
     }
 
+    // QA-006 teaching: Changing runtime owner pointer leaves serializable identity unchanged.
     TEST_CASE("batch6747 owner can be replaced without changing persistent identity") {
         Salix::Entity first;
         Salix::Entity second;
@@ -158,6 +174,7 @@ TEST_SUITE("Salix::ecs::ScriptElementBatch6747") {
         CHECK(script.get_id() == id);
     }
 
+    // QA-006 teaching: Initialize/update/shutdown on a hidden script cannot silently reveal it.
     TEST_CASE("batch6747 lifecycle sequence preserves hidden visibility") {
         Salix::ScriptElement script;
         script.set_visibility(false);
@@ -167,6 +184,7 @@ TEST_SUITE("Salix::ecs::ScriptElementBatch6747") {
         CHECK_FALSE(script.is_visible());
     }
 
+    // QA-006 teaching: Lifecycle calls preserve an independently configured display name.
     TEST_CASE("batch6747 lifecycle sequence preserves display name") {
         Salix::ScriptElement script;
         script.set_name("Lifecycle6747");
@@ -176,6 +194,7 @@ TEST_SUITE("Salix::ecs::ScriptElementBatch6747") {
         CHECK(script.get_name() == "Lifecycle6747");
     }
 
+    // QA-006 teaching: JSON roundtrip preserves an intentionally invalid GUID rather than upgrading it.
     TEST_CASE("batch6747 JSON roundtrip preserves invalid identifier") {
         Salix::ScriptElement source;
         source.set_id(Salix::SimpleGuid::invalid());
@@ -188,6 +207,7 @@ TEST_SUITE("Salix::ecs::ScriptElementBatch6747") {
         CHECK(restored.get_name() == "JsonInvalid6747");
     }
 
+    // QA-006 teaching: Binary roundtrip preserves an empty display name and required persistent fields.
     TEST_CASE("batch6747 binary roundtrip preserves empty display name") {
         Salix::ScriptElement source;
         source.set_name("");
@@ -199,6 +219,7 @@ TEST_SUITE("Salix::ecs::ScriptElementBatch6747") {
         CHECK(restored.get_id() == source.get_id());
     }
 
+    // QA-006 teaching: Serialized ScriptElement cannot restore a stale raw Entity* address into another lifetime.
     TEST_CASE("batch6747 serialization never restores runtime owner") {
         Salix::Entity owner;
         Salix::ScriptElement source;
@@ -212,6 +233,7 @@ TEST_SUITE("Salix::ecs::ScriptElementBatch6747") {
         CHECK(restored.get_name() == "RuntimeOwner6747");
     }
 
+    // QA-006 teaching: Two scripts retain independent names, GUIDs and visibility flags.
     TEST_CASE("batch6747 separate scripts retain independent inherited state") {
         Salix::ScriptElement first;
         Salix::ScriptElement second;
