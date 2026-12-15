@@ -1,3 +1,7 @@
+// QA-006 educational contract: the exported Game.dll factory and GameState consume an explicitly selected project/Realm; they must not fabricate or mutate authored source data.
+// StartupEngineStub is deliberately not a running Engine; isolated temporary project roots, captured errors and injected asset/renderer services characterize rejection and rollback.
+// Later native SDL/OpenGL cases truly initialize renderers and assert saved runtime sprite presentation. These cross-DLL Game/Editor/Renderer fixtures are integration behavior, not a claim of fresh native execution or universal GPU support.
+// File byte and g_project_root_path sentinels protect user authored Realms, persistent selections and root-lease cleanup across failure/exit.
 // CRI060: characterize the public Game.dll boundary without opening a project.
 #include <doctest.h>
 #include <Game/GameAPI.h>
@@ -65,6 +69,7 @@ namespace {
 }
 
 TEST_SUITE("CRI060") {
+    // QA-006 teaching: Game-mode factory calls return distinct owned IAppState allocations; destroying one must not invalidate the other or require startup to call safe lifecycle methods.
     TEST_CASE("Game DLL factory returns separately owned game states") {
         std::unique_ptr<Salix::IAppState> first(create_game_state(Salix::AppStateType::Game));
         std::unique_ptr<Salix::IAppState> second(create_game_state(Salix::AppStateType::Game));
@@ -77,6 +82,7 @@ TEST_SUITE("CRI060") {
         CHECK_NOTHROW(second->on_exit());
     }
 
+    // QA-006 teaching: Factory must reject None, Launch, Editor, Options and unsupported enum values rather than construct a GameState for other DLL owners.
     TEST_CASE("Game DLL factory rejects non-game and unknown state types") {
         const Salix::AppStateType unsupported[] = {
             Salix::AppStateType::None, Salix::AppStateType::Launch,
@@ -89,6 +95,7 @@ TEST_SUITE("CRI060") {
         }
     }
 
+    // QA-006 teaching: Before on_enter, update/render/repeated exit are harmless and cannot change the process-wide project root.
     TEST_CASE("Inactive game state tolerates update render and repeated exit") {
         std::unique_ptr<Salix::IAppState> state(create_game_state(Salix::AppStateType::Game));
         REQUIRE(state != nullptr);
@@ -102,6 +109,7 @@ TEST_SUITE("CRI060") {
         CHECK(Salix::g_project_root_path == root_before);
     }
 
+    // QA-006 teaching: Startup with missing EngineInterface fails early, reports exact dependency and leaves global project root untouched.
     TEST_CASE("Missing engine rejects startup before changing project root") {
         std::unique_ptr<Salix::IAppState> state(create_game_state(Salix::AppStateType::Game));
         REQUIRE(state != nullptr);
@@ -116,6 +124,7 @@ TEST_SUITE("CRI060") {
         CHECK_NOTHROW(state->on_exit());
     }
 
+    // QA-006 teaching: A context with Engine but no AssetManager also fails without committing an active Game session or changing root.
     TEST_CASE("Missing asset manager rejects startup before changing project root") {
         StartupEngineStub engine;
         std::unique_ptr<Salix::IAppState> state(create_game_state(Salix::AppStateType::Game));
@@ -189,6 +198,7 @@ namespace {
 }
 
 TEST_SUITE("CRI061") {
+    // QA-006 teaching: A selected descriptor path that does not exist must not cause the Game DLL to invent project metadata/files.
     TEST_CASE("Game startup missing descriptor does not create project data") {
         IsolatedStartupDirectory directory;
         StartupEngineStub engine;
@@ -214,6 +224,7 @@ TEST_SUITE("CRI061") {
         CHECK(std::filesystem::is_empty(directory.root()));
     }
 
+    // QA-006 teaching: Malformed selected project bytes remain exactly unchanged; failure must not rewrite or auto-repair a user's descriptor.
     TEST_CASE("Game startup malformed descriptor preserves original project bytes") {
         IsolatedStartupDirectory directory;
         const auto path = directory.descriptor();
@@ -256,6 +267,7 @@ TEST_SUITE("CRI061") {
 }
 
 TEST_SUITE("CRI062") {
+    // QA-006 teaching: An absent configured starting Realm must not overwrite an existing authored Default realm as a fallback.
     TEST_CASE("Missing configured starting realm must not overwrite authored Default realm") {
         IsolatedStartupDirectory directory;
         const auto descriptor = directory.descriptor();
@@ -326,6 +338,7 @@ TEST_SUITE("CRI062") {
 
 
 TEST_SUITE("CRI063") {
+    // QA-006 teaching: Missing ProjectManager or a nonabsolute selection is invalid startup input; do not fall back to the process current directory.
     TEST_CASE("Game startup rejects absent selection manager or nonabsolute selection") {
         IsolatedStartupDirectory directory;
         StartupEngineStub engine;
@@ -353,6 +366,7 @@ TEST_SUITE("CRI063") {
         CHECK(std::filesystem::is_empty(directory.root()));
     }
 
+    // QA-006 teaching: Game must read the explicit ProjectManager-selected descriptor, not any historical Sandbox path.
     TEST_CASE("Game startup reads selected descriptor rather than legacy sandbox path") {
         IsolatedStartupDirectory directory;
         const auto root_before = Salix::g_project_root_path;
@@ -425,6 +439,7 @@ namespace {
 }
 
 TEST_SUITE("CRI064") {
+    // QA-006 teaching: Missing or malformed selected Realm is rejected in both negative subcases without writing a substitute file or descriptor.
     TEST_CASE("Game startup rejects missing or malformed selected realm file without writing it") {
         IsolatedStartupDirectory directory;
         write_cri064_descriptor(directory);
@@ -470,6 +485,7 @@ TEST_SUITE("CRI064") {
         }
     }
 
+    // QA-006 teaching: Saved nested Realm path is resolved relative to the selected descriptor and live entities retain persisted authored names/IDs.
     TEST_CASE("Game startup instantiates a saved nested realm relative to selected descriptor") {
         IsolatedStartupDirectory directory;
         write_cri064_descriptor(directory);
@@ -542,6 +558,7 @@ namespace {
 }
 
 TEST_SUITE("CRI065") {
+    // QA-006 teaching: An exception during startup must release any incomplete session, restore prior root and preserve descriptor/Realm source bytes.
     TEST_CASE("Game startup exceptions leave no committed session and restore prior root") {
         IsolatedStartupDirectory directory;
         write_cri065_sprite_realm(directory);
@@ -590,6 +607,7 @@ TEST_SUITE("CRI065") {
         CHECK(cri064_read_bytes(descriptor) == descriptor_before);
     }
 
+    // QA-006 teaching: Global root lease stays active while the Game session runs and is restored on exit, reentry or object destruction.
     TEST_CASE("Game root lease survives rendering and is restored on exit reentry or destruction") {
         IsolatedStartupDirectory directory;
         write_cri065_sprite_realm(directory);
@@ -660,6 +678,7 @@ namespace {
 }
 
 TEST_SUITE("CRI077p2b") {
+    // QA-006 teaching: YAML project rendering metadata is interpreted into typed settings without losing selection or overriding unrelated project state.
     TEST_CASE("Runtime manager consumes YAML metadata and retains typed rendering settings") {
         IsolatedStartupDirectory directory;
         write_cri065_sprite_realm(directory);
@@ -702,6 +721,7 @@ TEST_SUITE("CRI077p2b") {
         manager.shutdown();
     }
 
+    // QA-006 teaching: Legacy and Spatial intent subcases dispatch saved runtime sprites through the appropriate renderer contract, not a fabricated empty Realm.
     TEST_CASE("GameState opens YAML Legacy or Spatial descriptor and submits actual saved runtime sprites") {
         IsolatedStartupDirectory directory;
         write_cri065_sprite_realm(directory);
@@ -746,6 +766,7 @@ TEST_SUITE("CRI077p2b") {
         CHECK(cri064_read_bytes(realm_file)==realm_before);
     }
 
+    // QA-006 teaching: Authored YAML, JSON-shaped authored data and malformed runtime-envelope subcases must fail before native activation and preserve inputs.
     TEST_CASE("GameState rejects authored or malformed Realm before native activation and preserves files") {
         IsolatedStartupDirectory directory;
         const auto descriptor=directory.descriptor();
@@ -926,6 +947,7 @@ namespace {
     }
 }
 TEST_SUITE("CRI077c2") {
+    // QA-006 teaching: Explicit planar rendering requires compatible backend capability; unsupported renderer must fail rather than silently downgrade presentation.
     TEST_CASE("Explicit planar project rejects unsupported renderer instead of falling back to legacy drawing") {
         IsolatedStartupDirectory directory;
         write_cri065_sprite_realm(directory);
@@ -958,6 +980,7 @@ TEST_SUITE("CRI077c2") {
         state->on_exit();
     }
 
+    // QA-006 teaching: Native SDL window integration samples saved planar output and restores logical sizing/presentation state; this uses actual SDL initialization.
     TEST_CASE("Game DLL renders saved planar Realm on native SDL window and restores legacy size") {
         IsolatedStartupDirectory directory;
         Cri077c2SDL sdl; REQUIRE(sdl.ready);
@@ -984,6 +1007,7 @@ TEST_SUITE("CRI077c2") {
         CHECK(lw==64);CHECK(lh==48);
     }
 
+    // QA-006 teaching: Native OpenGL integration prepares real shader resources and submits saved planar Realm through the Game DLL, unlike the mock renderer cases.
     TEST_CASE("Game DLL renders saved planar Realm on native OpenGL window") {
         const auto shaders=cri077c2_shader_source();
         IsolatedStartupDirectory directory;
@@ -1014,6 +1038,7 @@ TEST_SUITE("CRI077c2") {
 
 
 TEST_SUITE("CRI077f2_Game") {
+    // QA-006 teaching: An explicitly selected runtime export takes precedence without mutating the authored starting Realm or descriptor.
     TEST_CASE("Game DLL runs explicitly selected runtime export with authored starting Realm untouched") {
         IsolatedStartupDirectory directory;
         Cri077c2SDL sdl;REQUIRE(sdl.ready);
@@ -1031,6 +1056,7 @@ TEST_SUITE("CRI077f2_Game") {
         CHECK(lw==64);CHECK(lh==48);
     }
 
+    // QA-006 teaching: If explicit export is removed before entry, fail closed with no implicit fallback or persistent override retained.
     TEST_CASE("Selected export removed before Game entry is rejected without fallback or persistent override") {
         IsolatedStartupDirectory directory;
         cri077c2_write_project(directory,1);
@@ -1173,6 +1199,7 @@ Entities:
 }
 
 TEST_SUITE("CRI077f3") {
+    // QA-006 teaching: Editor-published authored hierarchy must be converted to runtime data and display correctly through the Game DLL on an SDL backend.
     TEST_CASE("Editor published authored hierarchy renders through Game DLL on native SDL") {
         IsolatedStartupDirectory directory;
         Cri077c2SDL sdl;REQUIRE(sdl.ready);
@@ -1191,6 +1218,7 @@ TEST_SUITE("CRI077f3") {
         int lw=0,lh=0;SDL_RenderGetLogicalSize(native,&lw,&lh);
         CHECK(lw==64);CHECK(lh==48);
     }
+    // QA-006 teaching: The same Editor-to-Game published hierarchy must reach actual OpenGL presentation with the isolated shader setup.
     TEST_CASE("Editor published authored hierarchy renders through Game DLL on native OpenGL") {
         const auto shaders=cri077c2_shader_source();
         IsolatedStartupDirectory directory;

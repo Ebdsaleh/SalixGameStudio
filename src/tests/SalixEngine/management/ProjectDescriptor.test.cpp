@@ -1,3 +1,6 @@
+// QA-006 educational contract: ProjectDescriptor validates typed YAML/JSON descriptors and canonical Realm ownership without activating a Project.
+// DescriptorRoot creates an isolated temporary directory; successful reads must not touch cwd/g_project_root_path, and writes use observed-original-byte conflict protection.
+// Native Realm preflight is distinct from runtime export or legacy interchange. Invalid envelopes, suffixes, aliases, ambiguous owners and paths must fail without rewriting inputs.
 #include <Salix/management/RealmFormat.h>
 #include <doctest.h>
 #include <Salix/management/ProjectDescriptor.h>
@@ -65,6 +68,7 @@ rendering_settings:
 
 TEST_SUITE("CRI077p1") {
     using namespace Salix;
+    // QA-006 teaching: YAML descriptor must load typed project, build and rendering settings while leaving cwd, global root and original file bytes unchanged.
     TEST_CASE("YAML descriptor loads typed settings without activating project") {
         DescriptorRoot temp;
         const auto cwd=fs::current_path(), global=g_project_root_path;
@@ -92,6 +96,7 @@ TEST_SUITE("CRI077p1") {
         CHECK_FALSE(fs::exists(temp.root/"Assets"));
     }
 
+    // QA-006 teaching: Cereal JSON and YAML encodings can normalize to equivalent typed ProjectConfig after file-relative path derivation.
     TEST_CASE("Cereal JSON and YAML normalize to the same typed configuration") {
         DescriptorRoot temp;
         ProjectConfig from_yaml,from_json;
@@ -116,6 +121,7 @@ TEST_SUITE("CRI077p1") {
         CHECK(from_json.rendering_settings.pixels_per_unit==80);
     }
 
+    // QA-006 teaching: Read the actual historical Sandbox YAML and JSON fixtures without mutating checked-in descriptor or runtime Realm bytes.
     TEST_CASE("actual historical Sandbox YAML and JSON descriptors remain untouched") {
         const auto root=repo_root();
         REQUIRE_FALSE(root.empty());
@@ -136,6 +142,7 @@ TEST_SUITE("CRI077p1") {
         }
     }
 
+    // QA-006 teaching: Unwrapped legacy JSON is accepted with derived current descriptor path/name while preserving absent legacy rendering defaults.
     TEST_CASE("unwrapped JSON is accepted with derived paths and legacy settings") {
         DescriptorRoot temp;
         auto file=temp.write("Direct.salixproj",R"({"project_data":{"project_name":"Direct","realms":[],"starting_realm":""},"build_settings":{"engine_version":"0.1.0","game_dll_name":""}})");
@@ -148,6 +155,7 @@ TEST_SUITE("CRI077p1") {
         CHECK(config.rendering_settings.is_legacy_default());
     }
 
+    // QA-006 teaching: Malformed YAML, invalid version, conflicting aliases and missing declared realm must reject without modifying caller output.
     TEST_CASE("malformed YAML and ambiguous aliases reject without changing output") {
         DescriptorRoot temp;
         ProjectConfig config;
@@ -173,6 +181,7 @@ TEST_SUITE("CRI077p1") {
         }
     }
 
+    // QA-006 teaching: JSON parsing is strict: malformed JSON cannot fall back to YAML, and duplicate or wrong-typed fields must fail.
     TEST_CASE("strict JSON never falls back to YAML and rejects duplicates and invalid types") {
         DescriptorRoot temp;
         ProjectConfig source,output;
@@ -193,6 +202,7 @@ TEST_SUITE("CRI077p1") {
         }
     }
 
+    // QA-006 teaching: Missing input, directory instead of file, oversized file, binary NUL bytes and empty descriptor all reject with no side effects.
     TEST_CASE("missing directory oversized and binary descriptors fail without side effects") {
         DescriptorRoot temp;
         ProjectConfig output;
@@ -212,6 +222,7 @@ TEST_SUITE("CRI077p1") {
 
 TEST_SUITE("CRI077g3_Formats") {
     using namespace Salix;
+    // QA-006 teaching: Historical checked-in JSON descriptor is valid metadata while the original runtime Realm may still be incomplete; report that boundary honestly.
     TEST_CASE("Historical Sandbox descriptor is JSON but its original runtime Realm is incomplete") {
         const auto root=repo_root();
         REQUIRE_FALSE(root.empty());
@@ -254,6 +265,7 @@ TEST_SUITE("CRI077g3_Formats") {
         CHECK(bytes(authored)==old_authored);
     }
 
+    // QA-006 teaching: Runtime preflight distinguishes invalid JSON, binary-like bytes and wrong envelope, then succeeds after a valid file replaces errors.
     TEST_CASE("Runtime preflight distinguishes malformed JSON binary-like data and wrong envelope then recovers") {
         DescriptorRoot temp;
         fs::create_directories(temp.root/"Assets/Realms");
@@ -296,6 +308,7 @@ TEST_SUITE("CRI077g3_Formats") {
 
 TEST_SUITE("CRI077j_Project") {
     using namespace Salix;
+    // QA-006 teaching: Creating a new authored project publishes a valid relocated descriptor and starter asset tree without modifying process globals.
     TEST_CASE("New authored project creates readable relocated descriptor and starter asset tree without changing globals") {
         DescriptorRoot temp;
         const auto parent=temp.root/"New Project";
@@ -326,6 +339,7 @@ TEST_SUITE("CRI077j_Project") {
         CHECK(fs::path(config.project_data.project_path)==moved);
     }
 
+    // QA-006 teaching: Invalid project filenames and nonempty destination folders must be rejected before any overwrite or partial tree creation.
     TEST_CASE("New authored project rejects invalid filenames and nonempty folders without overwriting") {
         DescriptorRoot temp;
         const auto parent=temp.root/"Empty";
@@ -358,6 +372,7 @@ TEST_SUITE("CRI078a1_ProjectDescriptorSave") {
         std::ifstream in(p,std::ios::binary);std::ostringstream out;out<<in.rdbuf();return out.str();
     }
 
+    // QA-006 teaching: Verified descriptor publication must not rewrite existing Realms, workspace preferences or editor layout files.
     TEST_CASE("Verified project configuration publication does not write Realms or workspace preferences") {
         DescriptorRoot temp;
         const auto file=temp.write("Ghost.salixproj",yaml);
@@ -394,6 +409,7 @@ TEST_SUITE("CRI078a1_ProjectDescriptorSave") {
         CHECK(std::distance(fs::directory_iterator(temp.root),fs::directory_iterator{})==4);
     }
 
+    // QA-006 teaching: Stale original bytes, invalid typed settings and identity mismatch block save while retaining descriptor contents exactly.
     TEST_CASE("Conflict invalid configuration and identity mismatch retain exact descriptor baseline") {
         DescriptorRoot temp;const auto file=temp.write("Ghost.salixproj",yaml);
         ProjectConfig config;std::string bytes,error,warning;
@@ -416,6 +432,7 @@ TEST_SUITE("CRI078a1_ProjectDescriptorSave") {
         CHECK_FALSE(fs::exists(file));CHECK(bytes==yaml);
     }
 
+    // QA-006 teaching: Unknown metadata and legacy JSON can be preserved unchanged; edited formats that cannot roundtrip safely must fail closed.
     TEST_CASE("Unknown metadata and legacy JSON are preserved unchanged; edited unsupported formats fail closed") {
         DescriptorRoot temp;
         const auto extended=yaml+"editor: {workspace: [A, B]}\n";
@@ -445,6 +462,7 @@ TEST_SUITE("CRI078a1_ProjectDescriptorSave") {
 
 TEST_SUITE("CRI078c2_ProjectDescriptor") {
     using namespace Salix;
+    // QA-006 teaching: Native YAML starting Realm preflight checks envelope and suffix separately, keeping the project descriptor unmodified.
     TEST_CASE("Native starting Realm preflight distinguishes envelope and suffix without changing the descriptor") {
         DescriptorRoot temp;
         fs::create_directories(temp.root/"Assets/Realms");
@@ -480,6 +498,7 @@ TEST_SUITE("CRI078c2_ProjectDescriptor") {
 
 TEST_SUITE("CRI078c3_ProjectDescriptor") {
     using namespace Salix;
+    // QA-006 teaching: Binary native starting Realm similarly requires strict envelope and expected suffix; no implicit conversion from YAML text.
     TEST_CASE("Binary starting Realm preflight distinguishes envelope and suffix without changing the descriptor") {
         DescriptorRoot temp;
         fs::create_directories(temp.root/"Assets/Realms");
@@ -515,6 +534,7 @@ TEST_SUITE("CRI078c3_ProjectDescriptor") {
 
 TEST_SUITE("CRI078c4_ProjectDescriptor") {
     using namespace Salix;
+    // QA-006 teaching: External Realm resolver must locate a unique canonical owning project even for nested supported files, without editing its descriptor.
     TEST_CASE("External Realm resolves unique canonical owner including nested files, without descriptor mutation") {
         DescriptorRoot temp;
         const auto descriptor=temp.write("Owner.salixproj",yaml);
@@ -538,6 +558,7 @@ TEST_SUITE("CRI078c4_ProjectDescriptor") {
         REQUIRE(fs::remove(duplicate));
         REQUIRE(resolve_editor_realm_target(target,owner,realm,error));
     }
+    // QA-006 teaching: External selection rejects runtime archives, wrong suffixes, missing owners and paths outside the project boundary.
     TEST_CASE("External Realm rejects runtime archives, wrong suffix, missing owner and outside paths") {
         DescriptorRoot temp;
         fs::create_directories(temp.root/"Assets/Realms");
@@ -557,6 +578,7 @@ TEST_SUITE("CRI078c4_ProjectDescriptor") {
         CHECK_FALSE(resolve_editor_realm_target(good,owner,realm,error));
         CHECK(realm==good);
     }
+    // QA-006 teaching: Malformed native contents or mismatched suffix prevent external owner preflight and leave output parameters unchanged.
     TEST_CASE("External owner preflight rejects malformed native and suffix mismatches while retaining outputs") {
         DescriptorRoot temp;
         fs::create_directories(temp.root/"Assets/Realms");
@@ -592,6 +614,7 @@ TEST_SUITE("CRI078c4_ProjectDescriptor") {
         CHECK(descriptor_bytes==yaml);
     }
 
+    // QA-006 teaching: Ambiguous nested project roots and noncanonical dot segments must not choose a potentially wrong owner.
     TEST_CASE("External owner rejects ambiguous nested roots and noncanonical dot segments") {
         DescriptorRoot temp;
         fs::create_directories(temp.root/"Assets/Realms/Assets/Realms");
@@ -614,6 +637,7 @@ TEST_SUITE("CRI078c4_ProjectDescriptor") {
         CHECK(realm==normal);
     }
 
+    // QA-006 teaching: An invalid configured starting Realm in the candidate owner blocks external selection without changing prior selected values.
     TEST_CASE("External owner with invalid declared startup rejects without changing selected bytes") {
         DescriptorRoot temp;
         fs::create_directories(temp.root/"Assets/Realms");
@@ -634,6 +658,7 @@ TEST_SUITE("CRI078c4_ProjectDescriptor") {
         CHECK(source_bytes=="Entities: []\n");
     }
 
+    // QA-006 teaching: Host argument parser accepts a single absolute Realm path or explicit --open-realm switch and preserves prior target on invalid input.
     TEST_CASE("Host argument parsing accepts one absolute Realm path or explicit switch only") {
         const auto file=(fs::temp_directory_path()/"Space Folder"/"A.realm").string();
         std::string target="old",error;
