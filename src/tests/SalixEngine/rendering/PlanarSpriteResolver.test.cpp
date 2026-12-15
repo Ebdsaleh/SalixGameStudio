@@ -1,3 +1,6 @@
+// QA-006 contract: resolve_planar_sprite converts authored Sprite2D plus live Transform into immutable planar world geometry; it does NOT draw, queue, or mutate assets.
+// Cri075aFixture supplies one Entity, owned Transform, Sprite2D and a fake texture loader returning a 200x100 descriptor; AssetManager maintains the texture lifetime.
+// The tests distinguish full signed affine hierarchy inheritance from rotation-disabled signed axis scaling. Geometry pivots are separate from UV flips and color tint.
 #include <doctest.h>
 #include <Salix/rendering/PlanarSpriteResolver.h>
 #include <Salix/ecs/Entity.h>
@@ -46,6 +49,7 @@ namespace {
 
 TEST_SUITE("CRI075a") {
     using namespace Salix;
+    // QA-006 teaching: Convert loaded 200x100 pixels using the caller's PPU exactly once; retain XY world anchor, normalized image corners and default flip/tint without issuing draw calls.
     TEST_CASE("resolved default sprite uses loaded dimensions and PPU once") {
         Cri075aFixture f;
         f.tr().set_position(3,4,7);
@@ -67,6 +71,7 @@ TEST_SUITE("CRI075a") {
         CHECK(f.renderer.load_texture_calls==1);
     }
 
+    // QA-006 teaching: All four normalized top-left pivot extremes must place the selected image corner exactly on the owner's world anchor.
     TEST_CASE("normalized top-left pivot anchors all four image corners") {
         Cri075aFixture f;
         f.tr().set_position(3,4,0);
@@ -79,6 +84,7 @@ TEST_SUITE("CRI075a") {
         }
     }
 
+    // QA-006 teaching: Local offset acts in local XY before sprite-local rotation; rotating the quad must not rotate the offset or move its pivot unexpectedly.
     TEST_CASE("local offset is not rotated by sprite rotation and pivot stays anchored") {
         Cri075aFixture f;
         f.tr().set_position(3,4,0);
@@ -93,6 +99,7 @@ TEST_SUITE("CRI075a") {
         expect_xy075(point075(*s,0,0),5,3);
     }
 
+    // QA-006 teaching: Texture flips and color tint modify presentation metadata only: neither may alter the resolved affine basis or geometric center.
     TEST_CASE("image flips and tint do not move an off-center geometric pivot") {
         Cri075aFixture f;
         f.sprite.set_pivot({.25f,.75f});
@@ -112,6 +119,7 @@ TEST_SUITE("CRI075a") {
         }
     }
 
+    // QA-006 teaching: With entity rotation enabled, compose ancestor rotation, shear and signed scale and the sprite offset without flattening the negative-determinant basis.
     TEST_CASE("full inheritance retains parent shear signed scale and local offset") {
         Entity parent;
         Cri075aFixture f;
@@ -136,6 +144,7 @@ TEST_SUITE("CRI075a") {
         CHECK(s->flip==SpriteFlip::None);
     }
 
+    // QA-006 teaching: With entity rotation disabled, inherit world anchor and signed per-axis scale products, but ignore parent/entity rotation and shear; enabling rotation on a tilted transform must reject.
     TEST_CASE("rotation-disabled mode inherits anchor and signed scale but ignores parent and entity rotation") {
         Entity parent;
         Cri075aFixture f;
@@ -157,6 +166,7 @@ TEST_SUITE("CRI075a") {
         CHECK_FALSE(f.resolve().has_value());
     }
 
+    // QA-006 teaching: Reject missing/zero/negative texture dimensions and nonfinite/nonpositive/subnormal density before producing a drawable sprite.
     TEST_CASE("missing or invalid texture and density reject geometry") {
         Cri075aFixture f;
         const auto nan=std::numeric_limits<double>::quiet_NaN();
@@ -173,6 +183,7 @@ TEST_SUITE("CRI075a") {
         CHECK_FALSE(f.resolve().has_value());
     }
 
+    // QA-006 teaching: Out-of-range/nonfinite pivot, offset, local angle, tint, pose and degenerate full-affine scale each invalidate geometry rather than silently clamping.
     TEST_CASE("invalid pivot offset rotation tint and world pose are rejected") {
         Cri075aFixture f;
         const float nan=std::numeric_limits<float>::quiet_NaN();
@@ -200,6 +211,7 @@ TEST_SUITE("CRI075a") {
         CHECK_FALSE(f.resolve().has_value());
     }
 
+    // QA-006 teaching: An earlier resolved PlanarSprite remains an independent snapshot after Transform edits; renderer receives only the new value and borrowed cached texture pointer.
     TEST_CASE("resolved values are immutable snapshots consumed by common renderer") {
         Cri075aFixture f;
         auto a=f.resolve();
@@ -226,6 +238,7 @@ TEST_SUITE("CRI075a") {
 
 TEST_SUITE("CRI077b") {
     using namespace Salix;
+    // QA-006 teaching: Rotation-disabled mode multiplies independently authored XY scale before sprite-local rotation while retaining the top-left pivot; UV flips do not move geometry.
     TEST_CASE("independent scale applies before sprite-local rotation and preserves top-left pivot") {
         Cri075aFixture f;
         f.tr().set_position(3,4,0);
@@ -251,6 +264,7 @@ TEST_SUITE("CRI077b") {
         CHECK(flipped->flip==SpriteFlip::Both);
     }
 
+    // QA-006 teaching: Signed XY scale is multiplied through all ancestors and freshly resolved on each call, without accidentally inheriting rotational shear.
     TEST_CASE("signed scale multiplies across all ancestors and refreshes without shear") {
         Entity grandparent;
         Entity parent;
@@ -278,6 +292,7 @@ TEST_SUITE("CRI077b") {
         CHECK(glm::determinant(b->unit_to_world)>0);
     }
 
+    // QA-006 teaching: Zero/nonfinite XY ancestor scale invalidates geometry, but Z-only scale zero and negative XY reflection are allowed for a purely planar sprite.
     TEST_CASE("rotation-disabled mode rejects degenerate and nonfinite XY scales") {
         Entity parent;
         Cri075aFixture f;

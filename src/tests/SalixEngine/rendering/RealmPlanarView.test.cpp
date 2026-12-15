@@ -1,3 +1,6 @@
+// QA-006 contract: RealmPlanarView resolves an explicit planar mapping from either default framing (no camera selected) or a valid selected orthographic Camera.
+// RealmViewFixture owns the Realm, Entity/Camera and authored Transform; selected-camera ID is separate from the legacy active-camera flag and visibility.
+// Invalid selection or a nonplanar/malformed camera is a hard rejection, NEVER an implicit default framing or native clear. The final mixed-renderable case probes an inline PlanarSpritePass.h function, requiring a named D1-D5 ownership decision.
 #include <doctest.h>
 #include <Salix/rendering/PlanarPresentationPass.h>
 #include <Tests/SalixEngine/mocking/rendering/MockIRenderer.h>
@@ -25,6 +28,7 @@ namespace {
 }
 TEST_SUITE("CRI076d") {
     using namespace Salix;
+    // QA-006 teaching: A camera-free authored planar Realm frames world origin bottom-left with Y down in logical pixels, without changing selected-camera ID or mutating Realm entities.
     TEST_CASE("camera-free explicitly planar pass frames world origin at bottom left") {
         RealmViewFixture f;
         REQUIRE_FALSE(f.realm.get_main_camera_entity_id().is_valid());
@@ -40,6 +44,7 @@ TEST_SUITE("CRI076d") {
         CHECK(f.realm.get_entities().size()==1);
     }
 
+    // QA-006 teaching: Explicit selected orthographic camera determines mapping even if its Entity is hidden or Camera inactive; renderer PPU does not change selected view scaling.
     TEST_CASE("selected camera view ignores visibility active flag and texture density") {
         RealmViewFixture f; f.select();
         f.owner->set_visible(false);
@@ -58,6 +63,7 @@ TEST_SUITE("CRI076d") {
         CHECK(f.realm.get_main_camera_entity_id()==f.owner->get_id());
     }
 
+    // QA-006 teaching: Missing, noncamera, purged or wrong-owner camera selections are invalid and prevent whole-Realm native presentation, rather than falling back to default camera.
     TEST_CASE("missing noncamera purged and wrong owner selections never default") {
         RealmViewFixture f; f.select();
         SUBCASE("missing") {
@@ -84,6 +90,7 @@ TEST_SUITE("CRI076d") {
         CHECK(renderer.planar_sprite_calls==0);
     }
 
+    // QA-006 teaching: Perspective mode, tilted Transform or invalid orthographic extent must return InvalidView and no usable planar mapping.
     TEST_CASE("selected spatial and malformed cameras reject without fallback") {
         RealmViewFixture f; f.select();
         SUBCASE("perspective") { f.camera->set_projection_mode(ProjectionMode::Perspective); }
@@ -94,6 +101,7 @@ TEST_SUITE("CRI076d") {
         CHECK_FALSE(r.view.has_value());
     }
 
+    // QA-006 teaching: A resolved view is a value snapshot; updating camera pose changes later results, and clearing selection intentionally restores default framing.
     TEST_CASE("view snapshots follow new selection and updated camera pose") {
         RealmViewFixture f; f.select();
         auto a=f.resolve();
@@ -110,6 +118,7 @@ TEST_SUITE("CRI076d") {
         check_point076d(world_to_logical(*c.view,{0,0}),0,480);
     }
 
+    // QA-006 teaching: Zero/negative logical dimensions and nonfinite/nonpositive/extreme PPU values must fail instead of generating ambiguous coordinates.
     TEST_CASE("invalid planar pass dimensions and density reject") {
         RealmViewFixture f;
         for (double ppu : {0.0,-1.0,std::numeric_limits<double>::infinity(),
@@ -131,6 +140,7 @@ namespace {
     };
 }
 TEST_SUITE("CRI077c2") {
+    // QA-006 teaching: Inline realm_has_only_planar_renderables in PlanarSpritePass.h rejects any visible unsupported RenderableElement, but permits nonrenderables and hidden/purged unsupported components.
     TEST_CASE("Whole Realm planar dispatch refuses visible unsupported renderables but allows nonrenderables") {
         using namespace Salix;
         Realm realm{"Mixed"};

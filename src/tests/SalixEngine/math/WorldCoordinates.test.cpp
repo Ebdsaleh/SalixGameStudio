@@ -1,3 +1,6 @@
+// QA-006 contract: WorldCoordinateConvention maps public SalixStandard +Z-forward data to legacy internal -Z-forward without modifying the existing Transform implementation.
+// Basis conversion applies to already-formed affine matrices: position and rotation can reflect differently from naïvely negating input Euler angles.
+// The tests check homogeneous point equivalence, parent-child composition, determinant and roundtrip using GLM; no renderer or ECS scene conversion is performed.
 #include <doctest.h>
 #include <Salix/math/WorldCoordinates.h>
 #include <Salix/ecs/Transform.h>
@@ -24,6 +27,7 @@ namespace {
 }
 
 TEST_SUITE("CRI073a") {
+    // QA-006 teaching: Converting Legacy-to-Legacy or Standard-to-Standard must be identity for vectors and complete signed affine matrices.
     TEST_CASE("same convention preserves vectors and affine transforms") {
         const glm::vec3 p(-3.0f, 8.0f, 5.0f);
         const glm::mat4 model = glm::translate(glm::mat4(1.0f), p)
@@ -35,6 +39,7 @@ TEST_SUITE("CRI073a") {
         check_matrix(Salix::convert_world_transform(model, standard, standard), model);
     }
 
+    // QA-006 teaching: Standard and Legacy retain X/Y but reflect Z; reversing the conversion preserves vector length and original coordinates.
     TEST_CASE("Salix Standard directions map to existing internal directions") {
         check_vector(Salix::convert_world_vector(glm::vec3(1,0,0), standard, legacy), glm::vec3(1,0,0));
         check_vector(Salix::convert_world_vector(glm::vec3(0,1,0), standard, legacy), glm::vec3(0,1,0));
@@ -47,6 +52,7 @@ TEST_SUITE("CRI073a") {
         CHECK(glm::length(internal) == doctest::Approx(glm::length(p)));
     }
 
+    // QA-006 teaching: Converting affine translation flips Z exactly while preserving X/Y and allows the inverse mapping back.
     TEST_CASE("affine translation converts Z without changing X or Y") {
         const auto public_model = glm::translate(glm::mat4(1.0f), glm::vec3(5,7,100));
         const auto expected = glm::translate(glm::mat4(1.0f), glm::vec3(5,7,-100));
@@ -54,6 +60,7 @@ TEST_SUITE("CRI073a") {
         check_matrix(Salix::convert_world_transform(expected, legacy, standard), public_model);
     }
 
+    // QA-006 teaching: Under a basis reflection, X/Y rotation matrices reverse sign whereas Z rotations do not; this does not define future public Euler composition order.
     TEST_CASE("basis reflection preserves supplied rotations rather than negating all angles") {
         const auto x = glm::vec3(1,0,0);
         const auto y = glm::vec3(0,1,0);
@@ -69,6 +76,7 @@ TEST_SUITE("CRI073a") {
                      glm::rotate(glm::mat4(1), angle, z));
     }
 
+    // QA-006 teaching: Converting an affine with translation, arbitrary-axis rotation and signed scale must roundtrip and commute with applying it to a point.
     TEST_CASE("affine conversion round trips and preserves transformed point equivalence") {
         const glm::mat4 model = glm::translate(glm::mat4(1), glm::vec3(-3,2,9))
             * glm::rotate(glm::mat4(1), glm::radians(47.0f), glm::normalize(glm::vec3(1,2,3)))
@@ -82,6 +90,7 @@ TEST_SUITE("CRI073a") {
         CHECK(glm::determinant(converted) == doctest::Approx(glm::determinant(model)));
     }
 
+    // QA-006 teaching: Basis conversion of a composed parent-child transform must equal separately converting both matrices and then multiplying in order.
     TEST_CASE("basis conversion commutes with parent child composition") {
         const auto parent = glm::translate(glm::mat4(1), glm::vec3(2,3,4))
             * glm::rotate(glm::mat4(1), glm::radians(50.0f), glm::vec3(0,1,0))
@@ -95,6 +104,7 @@ TEST_SUITE("CRI073a") {
         check_matrix(world, converted_parent * converted_child);
     }
 
+    // QA-006 teaching: Existing Transform forward/up/right and TRS model matrix stay in their legacy convention; public conversion is an explicit boundary, not a mutation.
     TEST_CASE("existing Transform directions and matrix convention stay unchanged") {
         Salix::Transform transform;
         check_vector(transform.get_forward(), glm::vec3(0,0,-1));

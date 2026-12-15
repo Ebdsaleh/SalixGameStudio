@@ -1,3 +1,6 @@
+// QA-006 contract: PlanarSpritePass submits a synchronous, stable sorting-layer queue without invoking legacy Element rendering or managing native frame state.
+// QueueFixture owns a mock renderer, asset cache and live Realm. QueueProbe records borrowed ITexture* and value-copied PlanarSprite submissions; all resources remain alive during the pass.
+// A submitted-count is a renderer call count, NOT evidence of GPU rasterization or successful target presentation.
 #include <doctest.h>
 #include <Salix/rendering/PlanarSpritePass.h>
 #include <Salix/assets/AssetManager.h>
@@ -41,6 +44,7 @@ namespace {
 
 TEST_SUITE("CRI075b") {
     using namespace Salix;
+    // QA-006 teaching: Sort ascending by layer, but preserve Realm entity insertion order and element insertion order among equal layers; shared texture loading is cached once.
     TEST_CASE("stable layer order preserves both entity and element insertion order") {
         QueueFixture f;
         auto* a=f.realm.create_entity("A");
@@ -65,6 +69,7 @@ TEST_SUITE("CRI075b") {
         CHECK(f.renderer.load_texture_calls==1);
     }
 
+    // QA-006 teaching: Only directly visible nonpurged entities with visible Sprite2D components are queued; a child of an invisible parent is not automatically culled by recursive visibility.
     TEST_CASE("hidden and purged entities and invisible sprites are excluded") {
         QueueFixture f;
         auto* shown=f.realm.create_entity("Shown");
@@ -89,6 +94,7 @@ TEST_SUITE("CRI075b") {
         CHECK(f.renderer.submissions[1].world_center==glm::dvec2(3,0));
     }
 
+    // QA-006 teaching: Reject invalid visible sprites individually (missing texture, bad pivot, wrong owner, tilted transform) while submitting a valid sibling instead of aborting the entire Realm.
     TEST_CASE("malformed visible sprites are counted and valid siblings still submit") {
         QueueFixture f;
         auto* a=f.realm.create_entity("Mixed");
@@ -108,6 +114,7 @@ TEST_SUITE("CRI075b") {
         CHECK(f.renderer.submissions[0].tint==Blue);
     }
 
+    // QA-006 teaching: Each synchronous pass re-resolves current position, local offset, PPU and flip; hidden sprites then submit nothing, and no clear/begin/end/viewport or legacy sprite methods are invoked.
     TEST_CASE("each pass refreshes authored geometry and visibility without legacy drawing") {
         QueueFixture f;
         auto* entity=f.realm.create_entity("Moving");
@@ -134,6 +141,7 @@ TEST_SUITE("CRI075b") {
         CHECK(f.renderer.viewport_width==0);
     }
 
+    // QA-006 teaching: An empty Realm is valid, but invalid logical extent, nonfinite offset, singular view matrix or zero density must fail before any renderer submission.
     TEST_CASE("empty realm succeeds but invalid pass inputs do not submit") {
         QueueFixture f;
         CHECK(f.submit().valid_input);
