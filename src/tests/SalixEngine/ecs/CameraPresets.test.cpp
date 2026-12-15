@@ -1,3 +1,6 @@
+// QA-006: CameraPreset changes a real Camera's projection and its owner's Transform orientation, not a global scene or immutable screenshot.
+// Axis projection tests use square logical viewport and GLM view/projection matrices to verify geometric isometric/dimetric ratios, not actual GPU pixels.
+// The Camera borrows its owning Entity; unknown presets and unowned cameras must not mutate existing state.
 #include <doctest.h>
 #include <Salix/ecs/CameraPresets.h>
 #include <Salix/ecs/Entity.h>
@@ -23,6 +26,7 @@ namespace {
 TEST_SUITE("CRI074p") {
     using namespace Salix;
 
+    // QA-006 teaching: Basic Perspective, Orthographic and SideScrolling presets reuse the existing projection enums and reset expected forward direction.
     TEST_CASE("ordinary and side-scrolling presets use existing projection modes") {
         Entity owner;
         Camera camera;
@@ -37,6 +41,7 @@ TEST_SUITE("CRI074p") {
         }
     }
 
+    // QA-006 teaching: FirstPerson and ThirdPerson are perspective orientations that remain editable after applying a preset.
     TEST_CASE("first and third person provide editable perspective orientations") {
         Entity owner;
         Camera camera;
@@ -50,6 +55,7 @@ TEST_SUITE("CRI074p") {
             {0.0f, -0.258819045f, -0.965925826f});
     }
 
+    // QA-006 teaching: Isometric projection should render the three world axes at equal lengths and expected inter-axis angle on a square logical canvas.
     TEST_CASE("isometric camera projects three principal axes at equal lengths") {
         Entity owner;
         Camera camera;
@@ -70,6 +76,7 @@ TEST_SUITE("CRI074p") {
         CHECK(glm::dot(x, -z) / (glm::length(x) * glm::length(z)) == doctest::Approx(0.5f));
     }
 
+    // QA-006 teaching: Dimetric 2:1 uses orthographic projection with opposing half-slope ground axes rather than a generic isometric pose.
     TEST_CASE("dimetric camera projects ground axes at two to one tile slopes") {
         Entity owner;
         Camera camera;
@@ -86,6 +93,7 @@ TEST_SUITE("CRI074p") {
         CHECK(glm::length(x) == doctest::Approx(glm::length(z)));
     }
 
+    // QA-006 teaching: TopDown orients camera forward along -Y, keeps a finite view matrix and valid orthogonal handedness.
     TEST_CASE("top-down camera looks along negative Y with a finite view") {
         Entity owner;
         Camera camera;
@@ -100,6 +108,7 @@ TEST_SUITE("CRI074p") {
         CHECK(glm::determinant(view) == doctest::Approx(1.0f));
     }
 
+    // QA-006 teaching: Applying preset changes orientation/projection but preserves position, scale, clip planes, FOV, ortho size and active flag so authors can edit afterward.
     TEST_CASE("applying a preset preserves authored non-orientation settings and permits edits") {
         Entity owner;
         Camera camera;
@@ -126,6 +135,7 @@ TEST_SUITE("CRI074p") {
         CHECK(camera.get_orthographic_size() == doctest::Approx(12.0f));
     }
 
+    // QA-006 teaching: Preset application to one camera must not activate or change another Camera, its owner or matrix.
     TEST_CASE("presets change only the explicitly selected camera") {
         Entity first_owner;
         Entity second_owner;
@@ -143,6 +153,7 @@ TEST_SUITE("CRI074p") {
         check_vector(second_owner.get_transform()->get_forward(), {0,0,-1});
     }
 
+    // QA-006 teaching: Custom and unknown presets, and requests without an owner Transform, reject without altering prior view or projection.
     TEST_CASE("custom unknown and ownerless preset requests do not mutate state") {
         Entity owner;
         Camera camera;

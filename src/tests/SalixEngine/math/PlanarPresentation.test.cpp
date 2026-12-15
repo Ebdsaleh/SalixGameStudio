@@ -1,3 +1,5 @@
+// QA-006: Pure logical Fit and initial planar world transforms form an inverse input/render mapping, with world +Y up and logical +Y down.
+// Continuous Fit may produce fractional bar origins; it must not be mistaken for the integer native-drawable variant or a real renderer viewport.
 #include <doctest.h>
 #include <Salix/math/PlanarPresentation.h>
 #include <limits>
@@ -10,6 +12,7 @@ namespace {
 }
 
 TEST_SUITE("CRI073b") {
+    // QA-006 teaching: Fit centres a 4:3 logical canvas in a wide drawable and maps origin/endpoints with one uniform scale.
     TEST_CASE("Fit centers a 640 by 480 canvas in a 1920 by 1080 drawable") {
         const auto fit = Salix::make_fit_viewport(640,480,1920,1080);
         REQUIRE(fit.has_value());
@@ -20,6 +23,7 @@ TEST_SUITE("CRI073b") {
         check_xy(Salix::logical_to_drawable(*fit,glm::dvec2(640,480)),1680,1080);
     }
 
+    // QA-006 teaching: Matching aspect fills the drawable, while portrait output adds top/bottom bars excluded by the inverse mapping.
     TEST_CASE("Fit supports matching aspect and top bottom bars") {
         const auto match = Salix::make_fit_viewport(1280,720,1920,1080);
         REQUIRE(match.has_value());
@@ -38,6 +42,7 @@ TEST_SUITE("CRI073b") {
         check_xy(*center,640,360);
     }
 
+    // QA-006 teaching: Continuous Fit preserves aspect even when drawable sizes are odd, unlike integer rounded native Fit.
     TEST_CASE("Fit preserves continuous aspect at odd sizes and downscaling") {
         const auto fit = Salix::make_fit_viewport(640,480,641,481);
         REQUIRE(fit.has_value());
@@ -50,6 +55,7 @@ TEST_SUITE("CRI073b") {
         check_xy(small->extent,320,180);
     }
 
+    // QA-006 teaching: Nonpositive logical or drawable extents, including minimized windows, cannot produce a valid Fit mapping.
     TEST_CASE("Fit rejects invalid and minimized dimensions") {
         CHECK_FALSE(Salix::make_fit_viewport(0,480,1920,1080).has_value());
         CHECK_FALSE(Salix::make_fit_viewport(640,-1,1920,1080).has_value());
@@ -58,6 +64,7 @@ TEST_SUITE("CRI073b") {
         CHECK_FALSE(Salix::make_fit_viewport(640,480,1920,-1).has_value());
     }
 
+    // QA-006 teaching: Inverse drawable input must roundtrip interior points and reject bars, excluded far edges and nonfinite values.
     TEST_CASE("Fit inverse maps drawable input and rejects bars and excluded edges") {
         const auto fit = Salix::make_fit_viewport(640,480,1920,1080);
         REQUIRE(fit.has_value());
@@ -81,6 +88,7 @@ TEST_SUITE("CRI073b") {
             240,std::numeric_limits<double>::infinity())).has_value());
     }
 
+    // QA-006 teaching: Initial view uses world +Y up and logical Y down, framing lower-left origin with measured PPU and invertible centre.
     TEST_CASE("Initial Y up world view frames origin at bottom left") {
         const auto view = Salix::make_initial_planar_view(glm::dvec2(0,0),1280,720,100);
         REQUIRE(view.has_value());
@@ -93,6 +101,7 @@ TEST_SUITE("CRI073b") {
         check_xy(Salix::logical_to_world(*view,glm::dvec2(640,360)),6.4,3.6);
     }
 
+    // QA-006 teaching: Changing view centre or world extent changes screen coordinates without changing the original world point.
     TEST_CASE("Moving and zooming a planar view does not relocate the world") {
         auto view = Salix::make_initial_planar_view(glm::dvec2(-10,-5),1000,500,100);
         REQUIRE(view.has_value());
@@ -107,6 +116,7 @@ TEST_SUITE("CRI073b") {
         check_xy(point,-5,-2.5);
     }
 
+    // QA-006 teaching: Composable world/logical/Fit mappings must yield the same world location after a drawable resize.
     TEST_CASE("Planar view and Fit compose without changing world positions on resize") {
         const auto view = Salix::make_initial_planar_view(glm::dvec2(0,0),640,480,100);
         REQUIRE(view.has_value());
@@ -124,6 +134,7 @@ TEST_SUITE("CRI073b") {
         check_xy(view->center,3.2,2.4);
     }
 
+    // QA-006 teaching: Invalid logical dimensions, zero/negative/nonfinite/subnormal density and nonfinite world origin reject initial view.
     TEST_CASE("Initial view rejects invalid dimensions density and origin") {
         const glm::dvec2 origin(0,0);
         CHECK_FALSE(Salix::make_initial_planar_view(origin,0,720,100).has_value());

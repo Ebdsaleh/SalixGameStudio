@@ -1,3 +1,5 @@
+// QA-006: Real Camera/Entity/Transform fixtures resolve the authored XY orthographic view into a logical Y-down mapping; no framebuffer is drawn.
+// The owner and its parent own Transform storage. Returned PlanarRenderView values are independent snapshots, and invalid perspective/tilted/nonfinite inputs fail rather than guess a camera.
 #include <doctest.h>
 #include <Salix/math/PlanarCameraView.h>
 #include <Salix/ecs/CameraPresets.h>
@@ -30,6 +32,7 @@ namespace {
 TEST_SUITE("CRI074a") {
     using namespace Salix;
 
+    // QA-006 teaching: Orthographic world origin maps to logical canvas centre with Y down; inverse mapping must recover the upper-left world corner.
     TEST_CASE("real orthographic camera frames XY with logical Y down") {
         PlanarCameraFixture f;
         auto v=f.resolve();
@@ -41,6 +44,7 @@ TEST_SUITE("CRI074a") {
         expect_xy(logical_to_world(*v,{0,0}),-10,5);
     }
 
+    // QA-006 teaching: Pan and orthographic zoom update the new mapping without moving world points or rewriting an earlier resolved view snapshot.
     TEST_CASE("pan and zoom affect resolved view without moving world or old snapshot") {
         PlanarCameraFixture f;
         auto old=f.resolve();
@@ -55,6 +59,7 @@ TEST_SUITE("CRI074a") {
         expect_xy(logical_to_world(*v,{400,350}),1,2);
     }
 
+    // QA-006 teaching: Camera roll rotates the XY mapping and its inverse consistently, not merely the cached screen centre.
     TEST_CASE("ninety degree roll rotates the planar view and inverse") {
         PlanarCameraFixture f;
         f.owner.get_transform()->set_rotation(0,0,90);
@@ -65,6 +70,7 @@ TEST_SUITE("CRI074a") {
         expect_xy(logical_to_world(*v,{600,350}),2,2);
     }
 
+    // QA-006 teaching: Looking at XY from the opposite Z direction changes horizontal handedness while preserving invertible world mapping.
     TEST_CASE("opposite XY viewing direction reflects horizontal mapping") {
         PlanarCameraFixture f;
         f.owner.get_transform()->set_position(0,0,-10);
@@ -75,6 +81,7 @@ TEST_SUITE("CRI074a") {
         expect_xy(logical_to_world(*v,{400,100}),2,3);
     }
 
+    // QA-006 teaching: Logical canvas aspect, not a stale native camera viewport, controls the returned view; resolution must not mutate Camera projection state.
     TEST_CASE("logical canvas aspect is authoritative without mutating camera projection") {
         PlanarCameraFixture f;
         f.camera.set_viewport_size(300,200);
@@ -99,6 +106,7 @@ TEST_SUITE("CRI074a") {
         }
     }
 
+    // QA-006 teaching: A parented Camera inherits world translation and planar rotation but must not apply ancestor scale as extra orthographic zoom.
     TEST_CASE("parented camera inherits scaled offset and rotation but not zoom") {
         Entity parent, child;
         child.set_parent(&parent);
@@ -117,6 +125,7 @@ TEST_SUITE("CRI074a") {
         expect_xy(logical_to_world(*v,{600,250}),5,11);
     }
 
+    // QA-006 teaching: Composing a rotated camera view with Fit and inverse drawable input returns the same world point across different output sizes.
     TEST_CASE("Fit input composition preserves world coordinates across drawable sizes") {
         PlanarCameraFixture f;
         f.owner.get_transform()->set_rotation(0,0,180);
@@ -134,6 +143,7 @@ TEST_SUITE("CRI074a") {
         }
     }
 
+    // QA-006 teaching: Perspective, isometric, dimetric and top-down tilted presets do not meet the planar XY constraint; side scrolling does.
     TEST_CASE("perspective and tilted orthographic presets are not planar") {
         PlanarCameraFixture f;
         for (auto preset : {CameraPreset::Perspective,CameraPreset::Isometric,
@@ -147,6 +157,7 @@ TEST_SUITE("CRI074a") {
         CHECK_FALSE(f.resolve().has_value());
     }
 
+    // QA-006 teaching: Zero/negative logical sizes, missing owner, invalid orthographic range and nonfinite near/far clips reject resolution.
     TEST_CASE("invalid dimensions owner and authored projection ranges are rejected") {
         PlanarCameraFixture f;
         CHECK_FALSE(f.resolve(0,500).has_value());
@@ -169,6 +180,7 @@ TEST_SUITE("CRI074a") {
         CHECK_FALSE(f.resolve().has_value());
     }
 
+    // QA-006 teaching: Nonfinite Transform or tilted ancestor must fail closed, without falling back to a 2D approximation.
     TEST_CASE("nonfinite pose and parent tilt are rejected instead of falling back") {
         PlanarCameraFixture f;
         f.owner.get_transform()->set_position(std::numeric_limits<float>::infinity(),0,10);

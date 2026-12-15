@@ -1,3 +1,5 @@
+// QA-006: Native drawable Fit uses integer pixel viewport extents while logical Fit is continuous; SDL and GL have different Y origins.
+// These pure coordinate transforms use measured drawable/window sizes and half-open inclusion, not guessed DPI or actual GPU rendering.
 #include <doctest.h>
 #include <Salix/math/PlanarDrawablePresentation.h>
 #include <Salix/ecs/Entity.h>
@@ -12,6 +14,7 @@ namespace {
 
 TEST_SUITE("CRI076a") {
     using namespace Salix;
+    // QA-006 teaching: Aspect-preserving Fit of 640x480 into 1920x1080 yields integer left/right bars and a 1440x1080 viewport with equal effective axes.
     TEST_CASE("native Fit rectangle preserves exact common aspect ratios") {
         auto f=make_drawable_fit_viewport(640,480,1920,1080);
         REQUIRE(f.has_value());
@@ -22,6 +25,7 @@ TEST_SUITE("CRI076a") {
         expect075_fit(logical_to_drawable(*f,{640,480}),1680,1080);
     }
 
+    // QA-006 teaching: Odd-height bars have deterministic top-left origin, and GL's bottom-left origin differs by one native pixel when bars are asymmetric.
     TEST_CASE("odd letterbox bars have deterministic native origin") {
         auto f=make_drawable_fit_viewport(1280,720,720,1280);
         REQUIRE(f.has_value());
@@ -36,6 +40,7 @@ TEST_SUITE("CRI076a") {
         CHECK(wide->drawable_extent.x-wide->origin.x-wide->extent.x==241);
     }
 
+    // QA-006 teaching: Integer rounding can give slightly different effective X and Y scales at fractional sizes; preserve the measured pixel geometry.
     TEST_CASE("fractional Fit rounds nearest with independent effective scales") {
         auto f=make_drawable_fit_viewport(640,480,641,481);
         REQUIRE(f.has_value());
@@ -50,6 +55,7 @@ TEST_SUITE("CRI076a") {
         expect075_fit(drawable_fit_scale(*small),.25,.25);
     }
 
+    // QA-006 teaching: Inverse native mapping excludes bars, nonfinite coordinates and right/bottom boundaries, while roundtripping interior logical points.
     TEST_CASE("native inverse rejects bars and half-open boundaries") {
         auto f=make_drawable_fit_viewport(1280,720,720,1280);
         REQUIRE(f.has_value());
@@ -68,6 +74,7 @@ TEST_SUITE("CRI076a") {
         }
     }
 
+    // QA-006 teaching: Window input must be scaled using measured drawable/window ratio on each axis, not a platform DPI assumption.
     TEST_CASE("window input uses measured drawable ratios instead of guessed DPI") {
         auto f=make_drawable_fit_viewport(640,480,1920,1080);
         REQUIRE(f.has_value());
@@ -81,6 +88,7 @@ TEST_SUITE("CRI076a") {
         CHECK_FALSE(window_to_logical(*f,960,720,{0,std::numeric_limits<double>::infinity()}).has_value());
     }
 
+    // QA-006 teaching: Adapting a rotated Camera to the native fitted rectangle applies viewport origin exactly once and does not mutate the logical view.
     TEST_CASE("drawable view adapts rolled camera without double-applying viewport origin") {
         Entity rig;
         Camera camera;
@@ -109,6 +117,7 @@ TEST_SUITE("CRI076a") {
         CHECK(logical->logical_extent==glm::dvec2(640,480));
     }
 
+    // QA-006 teaching: Invalid/minimized dimensions, incompatible logical extents, singular matrices and nonfinite offsets are rejected before pixel use.
     TEST_CASE("invalid dimensions and mismatched view are rejected") {
         CHECK_FALSE(make_drawable_fit_viewport(0,480,1920,1080).has_value());
         CHECK_FALSE(make_drawable_fit_viewport(640,-1,1920,1080).has_value());
@@ -129,6 +138,7 @@ TEST_SUITE("CRI076a") {
         CHECK_FALSE(make_drawable_planar_view(*f,view).has_value());
     }
 
+    // QA-006 teaching: Large integer dimensions require overflow-safe aspect products and deterministic integer bar rounding.
     TEST_CASE("integer aspect calculations avoid overflow at large dimensions") {
         const int m=(std::numeric_limits<int>::max)();
         auto f=make_drawable_fit_viewport(m,m,m,m-1);
