@@ -1,3 +1,5 @@
+// QA-006: RealmData and ReferencedAsset are plain persistent manifest/value structures, not live Realm activation or actual asset loading.
+// Cereal JSON/binary tests serialize into memory streams; file paths are raw bytes and do not prove sandboxing, canonicalization or filesystem existence.
 #include <doctest.h>
 #include <Salix/management/RealmData.h>
 #include <cereal/archives/json.hpp>
@@ -15,11 +17,13 @@ Salix::ReferencedAsset batch1047_asset(const std::string& path) {
 }
 
 TEST_SUITE("Salix::management::RealmDataBatch1047") {
+    // QA-006 teaching: A newly constructed ReferencedAsset has no assumed path; callers must supply an actual asset identity.
     TEST_CASE("referenced asset defaults to an empty portable path") {
         Salix::ReferencedAsset asset;
         CHECK(asset.path.empty());
     }
 
+    // QA-006 teaching: JSON archive retains relative asset path text and spaces exactly, without path resolution.
     TEST_CASE("referenced asset JSON roundtrip preserves spaces and relative separators") {
         Salix::ReferencedAsset source;
         source.path = "Assets/My Textures/Hero Idle.png";
@@ -30,6 +34,7 @@ TEST_SUITE("Salix::management::RealmDataBatch1047") {
         CHECK(restored.path == source.path);
     }
 
+    // QA-006 teaching: Binary archive preserves UTF-8-compatible byte strings literally rather than recoding a disk filename.
     TEST_CASE("referenced asset binary roundtrip preserves UTF-8 path bytes") {
         Salix::ReferencedAsset source;
         source.path = "Assets/special-%23/hero.png";
@@ -40,6 +45,7 @@ TEST_SUITE("Salix::management::RealmDataBatch1047") {
         CHECK(restored.path == source.path);
     }
 
+    // QA-006 teaching: Fresh RealmData has empty names/relative path/version, zero entities and no asset references.
     TEST_CASE("realm metadata defaults are empty with zero entities") {
         Salix::RealmData data;
         CHECK(data.realm_name.empty());
@@ -49,6 +55,7 @@ TEST_SUITE("Salix::management::RealmDataBatch1047") {
         CHECK(data.unique_referenced_assets.empty());
     }
 
+    // QA-006 teaching: JSON roundtrip must retain all manifest metadata, entity count, engine version and ordered referenced paths.
     TEST_CASE("JSON roundtrip preserves complete realm manifest metadata") {
         Salix::RealmData source;
         source.realm_name = "Dungeon";
@@ -69,6 +76,7 @@ TEST_SUITE("Salix::management::RealmDataBatch1047") {
         CHECK(restored.unique_referenced_assets[1].path == "Assets/Audio/theme.ogg");
     }
 
+    // QA-006 teaching: Asset manifest retains deliberate duplicates and insertion order; this value class does not deduplicate.
     TEST_CASE("asset manifest preserves ordering and deliberate duplicate references") {
         Salix::RealmData source;
         source.unique_referenced_assets = {batch1047_asset("A.png"), batch1047_asset("B.png"), batch1047_asset("A.png")};
@@ -82,6 +90,7 @@ TEST_SUITE("Salix::management::RealmDataBatch1047") {
         CHECK(restored.unique_referenced_assets[2].path == "A.png");
     }
 
+    // QA-006 teaching: Binary persistence supports a large valid size_t entity count without narrowing to a smaller counter.
     TEST_CASE("binary persistence supports a large representable entity count") {
         Salix::RealmData source;
         source.entity_count = (std::numeric_limits<std::size_t>::max)() / 2;
@@ -92,6 +101,7 @@ TEST_SUITE("Salix::management::RealmDataBatch1047") {
         CHECK(restored.entity_count == source.entity_count);
     }
 
+    // QA-006 teaching: Decoding an empty asset list must replace stale destination references rather than merge them.
     TEST_CASE("empty asset list remains empty after JSON roundtrip") {
         Salix::RealmData source;
         source.realm_name = "Empty";
@@ -104,6 +114,7 @@ TEST_SUITE("Salix::management::RealmDataBatch1047") {
         CHECK(restored.unique_referenced_assets.empty());
     }
 
+    // QA-006 teaching: Copying RealmData owns a separate vector of referenced asset values; later edits must be isolated.
     TEST_CASE("copying realm metadata keeps asset vectors independent") {
         Salix::RealmData original;
         original.realm_name = "Original";
@@ -118,6 +129,7 @@ TEST_SUITE("Salix::management::RealmDataBatch1047") {
         CHECK(copy.unique_referenced_assets.size() == 2);
     }
 
+    // QA-006 teaching: Binary deserialization replaces all pre-populated destination manifest fields with the archived state.
     TEST_CASE("binary deserialization replaces stale destination manifest values") {
         Salix::RealmData source;
         source.realm_name = "Fresh";
@@ -145,6 +157,7 @@ TEST_SUITE("Salix::management::RealmDataBatch1047") {
 
 
 TEST_SUITE("Salix::management::RealmDataBatch2047") {
+    // QA-006 teaching: Copied ReferencedAsset path storage must be independent from subsequent source mutation.
     TEST_CASE("referenced asset copy owns independent path storage") {
         Salix::ReferencedAsset source = batch1047_asset("Assets/Textures/original.png");
         Salix::ReferencedAsset copy = source;
@@ -153,6 +166,7 @@ TEST_SUITE("Salix::management::RealmDataBatch2047") {
         CHECK(copy.path == "Assets/Textures/copy.png");
     }
 
+    // QA-006 teaching: Two new RealmData values do not share mutable strings or asset vectors.
     TEST_CASE("fresh realm data instances do not share manifest strings or asset vectors") {
         Salix::RealmData first;
         Salix::RealmData second;
@@ -162,6 +176,7 @@ TEST_SUITE("Salix::management::RealmDataBatch2047") {
         CHECK(second.unique_referenced_assets.empty());
     }
 
+    // QA-006 teaching: An explicitly empty asset path remains empty through JSON, even if a loader would later reject it.
     TEST_CASE("empty referenced asset path survives JSON persistence exactly") {
         Salix::ReferencedAsset source;
         std::stringstream stream;
@@ -171,6 +186,7 @@ TEST_SUITE("Salix::management::RealmDataBatch2047") {
         CHECK(restored.path.empty());
     }
 
+    // QA-006 teaching: Maximum representable entity count roundtrips through binary archive without wrapping.
     TEST_CASE("binary persistence preserves maximum representable entity count") {
         Salix::RealmData source;
         source.entity_count = (std::numeric_limits<std::size_t>::max)();
@@ -181,6 +197,7 @@ TEST_SUITE("Salix::management::RealmDataBatch2047") {
         CHECK(restored.entity_count == source.entity_count);
     }
 
+    // QA-006 teaching: JSON manifest can carry both duplicate and empty asset-path entries in their original order.
     TEST_CASE("JSON manifest preserves duplicate and empty asset paths in original order") {
         Salix::RealmData source;
         source.unique_referenced_assets = {
@@ -196,6 +213,7 @@ TEST_SUITE("Salix::management::RealmDataBatch2047") {
         CHECK(restored.unique_referenced_assets[2].path == "same.asset");
     }
 
+    // QA-006 teaching: Binary path values with punctuation and traversal-looking text remain literal data, not authorized file access.
     TEST_CASE("binary manifest preserves spaces punctuation and relative traversal text verbatim") {
         Salix::RealmData source;
         source.realm_file_path_relative = "../Scenes/My Realm #1.realm";
@@ -209,6 +227,7 @@ TEST_SUITE("Salix::management::RealmDataBatch2047") {
         CHECK(restored.unique_referenced_assets[0].path == "../Textures/My Hero #1.png");
     }
 
+    // QA-006 teaching: Copy assignment deeply copies the complete asset vector rather than aliasing source entries.
     TEST_CASE("realm data copy assignment deep copies referenced asset vector") {
         Salix::RealmData source;
         source.realm_name = "Source";
@@ -223,6 +242,7 @@ TEST_SUITE("Salix::management::RealmDataBatch2047") {
         CHECK(destination.unique_referenced_assets[1].path == "two.asset");
     }
 
+    // QA-006 teaching: Binary zero entity count replaces an older nonzero value in an existing destination.
     TEST_CASE("zero entity count from binary input replaces stale nonzero destination count") {
         Salix::RealmData source;
         source.entity_count = 0;
@@ -234,6 +254,7 @@ TEST_SUITE("Salix::management::RealmDataBatch2047") {
         CHECK(destination.entity_count == 0);
     }
 
+    // QA-006 teaching: Engine version, Realm display name and relative file path are independent metadata fields.
     TEST_CASE("engine version realm name and file path remain independently mutable") {
         Salix::RealmData data;
         data.realm_name = "Realm A";
@@ -245,6 +266,7 @@ TEST_SUITE("Salix::management::RealmDataBatch2047") {
         CHECK(data.engine_version == "Engine B");
     }
 
+    // QA-006 teaching: Binary roundtrip still retains populated asset entries when other Realm metadata is empty.
     TEST_CASE("binary roundtrip preserves populated assets with otherwise empty realm metadata") {
         Salix::RealmData source;
         source.unique_referenced_assets = {batch1047_asset("only.asset")};
@@ -262,11 +284,13 @@ TEST_SUITE("Salix::management::RealmDataBatch2047") {
 }
 
 TEST_SUITE("Salix::management::RealmDataBatch6447") {
+    // QA-006 teaching: Parent path segments are stored literally by ReferencedAsset, not normalized by this structure.
     TEST_CASE("batch6447 referenced asset preserves parent traversal text verbatim") {
         const auto asset = batch1047_asset("../Assets/Texture6447.png");
         CHECK(asset.path == "../Assets/Texture6447.png");
     }
 
+    // QA-006 teaching: After copying an asset path, editing source path must not change copy.
     TEST_CASE("batch6447 referenced asset copy remains independent after source mutation") {
         auto source = batch1047_asset("Source6447.asset");
         auto copy = source;
@@ -274,6 +298,7 @@ TEST_SUITE("Salix::management::RealmDataBatch6447") {
         CHECK(copy.path == "Source6447.asset");
     }
 
+    // QA-006 teaching: All fresh manifest fields begin empty or zero, with no synthetic defaults.
     TEST_CASE("batch6447 fresh realm metadata fields begin empty with zero entity count") {
         const Salix::RealmData data;
         CHECK(data.realm_name.empty());
@@ -283,6 +308,7 @@ TEST_SUITE("Salix::management::RealmDataBatch6447") {
         CHECK(data.unique_referenced_assets.empty());
     }
 
+    // QA-006 teaching: Editing one RealmData metadata field cannot silently overwrite the others.
     TEST_CASE("batch6447 realm metadata fields remain independently mutable") {
         Salix::RealmData data;
         data.realm_name = "Realm6447";
@@ -295,6 +321,7 @@ TEST_SUITE("Salix::management::RealmDataBatch6447") {
         CHECK(data.entity_count == 64);
     }
 
+    // QA-006 teaching: Vector insertion order and repeated paths remain visible in the authored manifest.
     TEST_CASE("batch6447 asset vector preserves duplicate paths and insertion order") {
         Salix::RealmData data;
         data.unique_referenced_assets = {
@@ -308,6 +335,7 @@ TEST_SUITE("Salix::management::RealmDataBatch6447") {
         CHECK(data.unique_referenced_assets[2].path == "same6447.asset");
     }
 
+    // QA-006 teaching: Clearing asset references must not change independently stored entity count.
     TEST_CASE("batch6447 clearing assets does not change entity count") {
         Salix::RealmData data;
         data.entity_count = 6447;
@@ -317,6 +345,7 @@ TEST_SUITE("Salix::management::RealmDataBatch6447") {
         CHECK(data.entity_count == 6447);
     }
 
+    // QA-006 teaching: Signed-looking textual paths in JSON remain strings rather than numbers or traversal operations.
     TEST_CASE("batch6447 JSON roundtrip preserves signed-looking text paths verbatim") {
         Salix::RealmData source;
         source.realm_file_path_relative = "-6447/Realm.realm";
@@ -330,6 +359,7 @@ TEST_SUITE("Salix::management::RealmDataBatch6447") {
         CHECK(restored.unique_referenced_assets[0].path == "-6447/Asset.png");
     }
 
+    // QA-006 teaching: Binary roundtrip preserves zero count alongside populated names and paths.
     TEST_CASE("batch6447 binary roundtrip preserves zero entity count with populated metadata") {
         Salix::RealmData source;
         source.realm_name = "Zero6447";
@@ -344,6 +374,7 @@ TEST_SUITE("Salix::management::RealmDataBatch6447") {
         CHECK(restored.engine_version == "Engine6447");
     }
 
+    // QA-006 teaching: Assigning a source asset list must replace, not append to, a destination's existing entries.
     TEST_CASE("batch6447 assignment replaces populated asset vector with source ordering") {
         Salix::RealmData source;
         source.unique_referenced_assets = {
@@ -358,6 +389,7 @@ TEST_SUITE("Salix::management::RealmDataBatch6447") {
         CHECK(destination.unique_referenced_assets[1].path == "B6447.asset");
     }
 
+    // QA-006 teaching: Changing one copied referenced asset cannot mutate the original list's value storage.
     TEST_CASE("batch6447 copied realm asset storage remains independent after copy mutation") {
         Salix::RealmData source;
         source.unique_referenced_assets = {batch1047_asset("Source6447.asset")};

@@ -1,3 +1,5 @@
+// QA-006: VisibilityProbe068 is a real Entity/Realm-owned RenderableElement counting update and render calls, not a GPU probe.
+// The tests intentionally distinguish per-element visibility and Entity master visibility from gameplay update eligibility and permanent purge.
 // CRI068: runtime rendering eligibility independent of gameplay updates.
 #include <doctest.h>
 #include <Salix/ecs/RenderableElement.h>
@@ -19,6 +21,7 @@ namespace {
 }
 
 TEST_SUITE("CRI068") {
+    // QA-006 teaching: Entity.render filters individual hidden renderable components, while Entity.update still calls both regardless of render visibility.
     TEST_CASE("runtime Entity rendering respects each renderable visibility flag") {
         Salix::Entity entity;
         auto* first = entity.add_element<VisibilityProbe068>();
@@ -41,6 +44,7 @@ TEST_SUITE("CRI068") {
         CHECK(first->last_delta == doctest::Approx(0.25f));
     }
 
+    // QA-006 teaching: Entity-level hidden state suppresses all rendering without rewriting element-level visibility flags, and normal updates continue.
     TEST_CASE("direct Entity render respects master visibility without changing element flags") {
         Salix::Entity entity;
         auto* first = entity.add_element<VisibilityProbe068>();
@@ -63,6 +67,7 @@ TEST_SUITE("CRI068") {
         CHECK(second->renders == 0);
     }
 
+    // QA-006 teaching: Realm traversal renders visible entities, keeps hidden entities updating, and excludes purged entities from both update and render even on direct call.
     TEST_CASE("Realm traversal separates visibility from updates and purge") {
         Salix::Realm realm;
         auto* entity = realm.create_entity("Ghost");

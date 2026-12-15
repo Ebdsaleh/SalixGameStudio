@@ -1,3 +1,6 @@
+// QA-006: This is a deliberate ProjectConfig/ProjectManager/Project integration suite, not merely a header value test.
+// TempRoot077 owns isolated temporary project files and restores cwd/g_project_root_path on destruction. The checked-in template is read-only input.
+// Rendering intent must fail closed when explicitly malformed; Legacy is allowed only when versioned settings are genuinely absent.
 #include <doctest.h>
 #include <Salix/management/ProjectConfig.h>
 #include <Salix/management/ProjectManager.h>
@@ -70,6 +73,7 @@ namespace {
 }
 TEST_SUITE("CRI077a") {
     using namespace Salix;
+    // QA-006 teaching: Legacy descriptors with no rendering block must reset stale destination rendering fields to canonical Legacy defaults.
     TEST_CASE("old JSON descriptor resets stale settings to Legacy") {
         ProjectConfig cfg;
         cfg.rendering_settings.intent=ProjectRenderingIntent::Planar2D;
@@ -79,6 +83,7 @@ TEST_SUITE("CRI077a") {
         CHECK(cfg.project_data.project_name=="Example");
     }
 
+    // QA-006 teaching: All three explicit rendering intents roundtrip versioned JSON with logical dimensions, density and presentation metadata.
     TEST_CASE("versioned settings roundtrip all three explicit intents") {
         for(auto mode : {ProjectRenderingIntent::Legacy,ProjectRenderingIntent::Planar2D,
                          ProjectRenderingIntent::Spatial}) {
@@ -101,6 +106,7 @@ TEST_SUITE("CRI077a") {
         }
     }
 
+    // QA-006 teaching: A present but malformed rendering block must throw rather than silently downgrade to Legacy drawing.
     TEST_CASE("present malformed settings never degrade to Legacy") {
         for(const auto& block : std::vector<std::string>{
             "null","true","[]","[1]","{}",
@@ -117,6 +123,7 @@ TEST_SUITE("CRI077a") {
         }
     }
 
+    // QA-006 teaching: Reader recognizes rendering_settings regardless of JSON property order relative to required project fields.
     TEST_CASE("rendering block can precede the required project fields") {
         ProjectConfig cfg;
         read_config("{\"value0\":{\"rendering_settings\":"+valid_settings+","+required_fields+"}}",cfg);
@@ -124,6 +131,7 @@ TEST_SUITE("CRI077a") {
         CHECK(cfg.rendering_settings.logical_width==640);
     }
 
+    // QA-006 teaching: Old binary two-field archives retain compatibility and force Legacy; explicit modern rendering settings cannot be serialized as old binary layout.
     TEST_CASE("binary compatibility retains old layout and refuses explicit settings") {
         ProjectConfig source;
         source.project_data.project_name="Old binary";
@@ -141,6 +149,7 @@ TEST_SUITE("CRI077a") {
         CHECK_THROWS_AS(out(source),cereal::Exception);
     }
 
+    // QA-006 teaching: Project::set_rendering_settings validates nonfinite density and preserves the last accepted values on rejection.
     TEST_CASE("Project validates settings without changing previous values on failure") {
         Project p;
         CHECK(p.get_rendering_settings().is_legacy_default());
@@ -154,6 +163,7 @@ TEST_SUITE("CRI077a") {
         CHECK(p.get_rendering_settings().pixels_per_unit==100);
     }
 
+    // QA-006 teaching: Both ProjectManager loader APIs reject malformed replacement without shutting down or replacing the currently active project/RealmManager.
     TEST_CASE("both project loaders retain settings and reject invalid replacement before shutdown") {
         TempRoot077 root;
         auto good=root.write("good.salixproj",descriptor(valid_settings));
@@ -178,6 +188,7 @@ TEST_SUITE("CRI077a") {
         manager.shutdown();
     }
 
+    // QA-006 teaching: Create/load actual isolated template projects for Planar2D and Spatial; preserve starter assets/Realm and reject invalid requested settings without partial directory creation.
     TEST_CASE("checked-in template creates a loadable default Realm and explicit project choices") {
         const auto repo=repo_root077();
         REQUIRE_FALSE(repo.empty());
