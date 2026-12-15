@@ -1,3 +1,6 @@
+// QA-006: YamlConverters defines value-only yaml-cpp conversions for engine GUIDs, vectors, colors, geometry, GLM matrices and reflected PropertyValue alternatives.
+// Structural decoders must fail on wrong map/sequence shapes without silently changing existing destination values; node comparison must distinguish nested content and sequence ordering.
+// YAML::Node often aliases its underlying graph. deep_clone_yaml is the explicit independent-value operation; these in-memory tests do not verify authored Realm publication, Cereal or disk persistence.
 #include <doctest.h>
 #include <Salix/serialization/YamlConverters.h>
 #include <yaml-cpp/yaml.h>
@@ -10,6 +13,7 @@
 #include <vector>
 
 TEST_SUITE("Salix::serialization::YamlConvertersBatch1547") {
+    // QA-006 teaching: SimpleGuid YAML scalar conversion must preserve high 64-bit identity bits, not narrow IDs to int or 32 bits.
     TEST_CASE("YAML converter roundtrips SimpleGuid including high bits") {
         const Salix::SimpleGuid source = Salix::SimpleGuid::from_value(0xF000000012345678ULL);
         YAML::Node node = YAML::convert<Salix::SimpleGuid>::encode(source);
@@ -18,6 +22,7 @@ TEST_SUITE("Salix::serialization::YamlConvertersBatch1547") {
         CHECK(restored == source);
     }
 
+    // QA-006 teaching: Vector2 mapping stores signed floating x/y values and decodes them within ordinary float precision.
     TEST_CASE("YAML converter roundtrips Vector2 exactly within float precision") {
         Salix::Vector2 source{1.25f, -9.5f};
         YAML::Node node = YAML::convert<Salix::Vector2>::encode(source);
@@ -27,6 +32,7 @@ TEST_SUITE("Salix::serialization::YamlConvertersBatch1547") {
         CHECK(restored.y == doctest::Approx(-9.5f));
     }
 
+    // QA-006 teaching: Vector3 requires the full three-component map; an omitted z is malformed rather than an implicit zero.
     TEST_CASE("YAML Vector3 converter rejects malformed maps with wrong member count") {
         YAML::Node node;
         node["x"] = 1.0f;
@@ -35,6 +41,7 @@ TEST_SUITE("Salix::serialization::YamlConvertersBatch1547") {
         CHECK_FALSE(YAML::convert<Salix::Vector3>::decode(node, restored));
     }
 
+    // QA-006 teaching: Color conversion stores and restores all RGBA channels independently, including fractional alpha.
     TEST_CASE("YAML converter roundtrips color channels") {
         Salix::Color source{0.1f, 0.25f, 0.75f, 0.5f};
         YAML::Node node = YAML::convert<Salix::Color>::encode(source);
@@ -46,6 +53,7 @@ TEST_SUITE("Salix::serialization::YamlConvertersBatch1547") {
         CHECK(restored.a == doctest::Approx(source.a));
     }
 
+    // QA-006 teaching: Point and Rect YAML adapters preserve signed integral coordinates and rectangle extent values.
     TEST_CASE("YAML converters preserve point and rectangle integer geometry") {
         Salix::Point point{7, -4};
         Salix::Rect rect{1, 2, 320, 200};
@@ -58,6 +66,7 @@ TEST_SUITE("Salix::serialization::YamlConvertersBatch1547") {
         CHECK(restored_rect == rect);
     }
 
+    // QA-006 teaching: Matrix codec must preserve column/row structure and nonidentity elements across a 4x4 roundtrip.
     TEST_CASE("YAML converter roundtrips full four by four matrix") {
         glm::mat4 source(1.0f);
         source[0][3] = 2.5f;
@@ -70,6 +79,7 @@ TEST_SUITE("Salix::serialization::YamlConvertersBatch1547") {
         CHECK(restored[2][1] == doctest::Approx(-7.0f));
     }
 
+    // QA-006 teaching: Converting a PropertyValue integer, boolean or string writes the correct scalar alternative rather than a variant index.
     TEST_CASE("property value to YAML node preserves primitive variant alternatives") {
         YAML::Node integer = YAML::property_value_to_node(Salix::PropertyValue{42});
         YAML::Node boolean = YAML::property_value_to_node(Salix::PropertyValue{true});
@@ -79,6 +89,7 @@ TEST_SUITE("Salix::serialization::YamlConvertersBatch1547") {
         CHECK(text.as<std::string>() == "hello");
     }
 
+    // QA-006 teaching: Property metadata drives YAML-to-PropertyValue typed conversion; a Vector3 map cannot be read as a scalar int.
     TEST_CASE("YAML node to property value respects reflected property type") {
         Salix::Property int_property;
         int_property.type = Salix::PropertyType::Int;
@@ -99,6 +110,7 @@ TEST_SUITE("Salix::serialization::YamlConvertersBatch1547") {
         CHECK(std::get<Salix::Vector3>(vector_value).z == doctest::Approx(3.0f));
     }
 
+    // QA-006 teaching: Structural YAML comparison is recursive and map order-independent, but changes inside nested arrays must be detectable.
     TEST_CASE("YAML structural comparators detect nested equality and value differences") {
         YAML::Node first = YAML::Load("{name: test, values: [1, 2, 3], nested: {ok: true}}");
         YAML::Node same = YAML::Load("{nested: {ok: true}, values: [1, 2, 3], name: test}");
@@ -109,6 +121,7 @@ TEST_SUITE("Salix::serialization::YamlConvertersBatch1547") {
         CHECK_FALSE(YAML::deep_compare_yaml(first, different));
     }
 
+    // QA-006 teaching: deep_clone_yaml must detach nested sequences/maps; mutating clone cannot alias the original YAML node graph.
     TEST_CASE("YAML deep clone duplicates nested structure without aliasing source") {
         YAML::Node source = YAML::Load("{root: {items: [alpha, beta], count: 2}}");
         YAML::Node clone = YAML::deep_clone_yaml(source);
@@ -126,6 +139,7 @@ struct Batch1847ConverterMissingEnum {};
 }
 
 TEST_SUITE("Salix::serialization::YamlConvertersBatch1847") {
+    // QA-006 teaching: Non-scalar GUID YAML is invalid and must not overwrite a previously assigned SimpleGuid destination.
     TEST_CASE("SimpleGuid decoder rejects non-scalar YAML without mutating destination") {
         YAML::Node node; node["value"] = 7;
         Salix::SimpleGuid destination = Salix::SimpleGuid::from_value(55);
@@ -133,6 +147,7 @@ TEST_SUITE("Salix::serialization::YamlConvertersBatch1847") {
         CHECK(destination.get_value() == 55);
     }
 
+    // QA-006 teaching: Vector2 rejects sequences and extra-key maps to avoid accepting ambiguous schema, retaining its old values.
     TEST_CASE("Vector2 decoder rejects both non-map and extra-member map shapes") {
         Salix::Vector2 value{9.0f, 8.0f};
         YAML::Node sequence(YAML::NodeType::Sequence); sequence.push_back(1.0f); sequence.push_back(2.0f);
@@ -141,6 +156,7 @@ TEST_SUITE("Salix::serialization::YamlConvertersBatch1847") {
         CHECK_FALSE(YAML::convert<Salix::Vector2>::decode(map, value));
     }
 
+    // QA-006 teaching: A 4x4 matrix with an undersized inner column is malformed even if the outer sequence has four entries.
     TEST_CASE("matrix decoder rejects malformed inner column length after valid outer shape") {
         YAML::Node matrix(YAML::NodeType::Sequence);
         matrix.push_back(std::vector<float>{1,0,0,0});
@@ -151,12 +167,14 @@ TEST_SUITE("Salix::serialization::YamlConvertersBatch1847") {
         CHECK_FALSE(YAML::convert<glm::mat4>::decode(matrix, value));
     }
 
+    // QA-006 teaching: Uint64 and float reflected values must encode through their own numeric alternatives without narrowing or bool conversion.
     TEST_CASE("property value conversion covers uint64 and float alternatives") {
         const std::uint64_t large = (std::uint64_t{1} << 60) + 5;
         CHECK(YAML::property_value_to_node(Salix::PropertyValue{large}).as<std::uint64_t>() == large);
         CHECK(YAML::property_value_to_node(Salix::PropertyValue{-3.25f}).as<float>() == doctest::Approx(-3.25f));
     }
 
+    // QA-006 teaching: Vector2 and Vector3 values use distinct YAML map shapes and retain dimension-specific type on encoding.
     TEST_CASE("property value conversion covers Vector2 and Vector3 alternatives") {
         auto v2 = YAML::property_value_to_node(Salix::PropertyValue{Salix::Vector2(1.5f,-2.5f)}).as<Salix::Vector2>();
         auto v3 = YAML::property_value_to_node(Salix::PropertyValue{Salix::Vector3(3.0f,4.0f,5.0f)}).as<Salix::Vector3>();
@@ -164,6 +182,7 @@ TEST_SUITE("Salix::serialization::YamlConvertersBatch1847") {
         CHECK(v3 == Salix::Vector3(3.0f,4.0f,5.0f));
     }
 
+    // QA-006 teaching: RGBA Color and signed Point/Rect values encode with correct structured field names rather than a flattened string.
     TEST_CASE("property value conversion covers Color Point and Rect alternatives") {
         auto color = YAML::property_value_to_node(Salix::PropertyValue{Salix::Color(0.1f,0.2f,0.3f,0.4f)}).as<Salix::Color>();
         auto point = YAML::property_value_to_node(Salix::PropertyValue{Salix::Point{-2,7}}).as<Salix::Point>();
@@ -173,6 +192,7 @@ TEST_SUITE("Salix::serialization::YamlConvertersBatch1847") {
         CHECK(rect == Salix::Rect(1,2,3,4));
     }
 
+    // QA-006 teaching: Complete glm::mat4 PropertyValue alternative must serialize full matrix geometry.
     TEST_CASE("property value conversion covers full matrix alternative") {
         glm::mat4 matrix(1.0f); matrix[1][3] = 6.5f; matrix[3][0] = -2.0f;
         auto restored = YAML::property_value_to_node(Salix::PropertyValue{matrix}).as<glm::mat4>();
@@ -180,6 +200,7 @@ TEST_SUITE("Salix::serialization::YamlConvertersBatch1847") {
         CHECK(restored[3][0] == doctest::Approx(-2.0f));
     }
 
+    // QA-006 teaching: node_to_property_value dispatches additional primitive and geometry cases according to reflected PropertyType.
     TEST_CASE("node to property value covers remaining primitive and geometry switch alternatives") {
         Salix::Property p;
         p.type=Salix::PropertyType::UInt64; CHECK(std::get<std::uint64_t>(YAML::node_to_property_value(YAML::Node(std::uint64_t{77}),p))==77);
@@ -190,6 +211,7 @@ TEST_SUITE("Salix::serialization::YamlConvertersBatch1847") {
         YAML::Node rect; rect["x"]=1; rect["y"]=2; rect["w"]=3; rect["h"]=4; p.type=Salix::PropertyType::Rect; CHECK(std::get<Salix::Rect>(YAML::node_to_property_value(rect,p))==Salix::Rect(1,2,3,4));
     }
 
+    // QA-006 teaching: A missing node or unsupported reflected type produces the documented neutral variant rather than dereferencing absent values.
     TEST_CASE("node to property value returns neutral variant for missing node and unsupported type") {
         Salix::Property p; p.type=Salix::PropertyType::Int;
         const YAML::Node parent = YAML::Load("{present: 1}");
@@ -202,6 +224,7 @@ TEST_SUITE("Salix::serialization::YamlConvertersBatch1847") {
         CHECK(std::holds_alternative<int>(unsupported)); CHECK(std::get<int>(unsupported)==0);
     }
 
+    // QA-006 teaching: EnumClass conversion with no EnumRegistry metadata uses its explicit fallback rather than an invented registered name.
     TEST_CASE("enum class node conversion falls back when type metadata points to an unregistered enum") {
         Salix::TypeInfo contained; contained.name="Missing"; contained.type_index=typeid(Batch1847ConverterMissingEnum);
         Salix::Property property; property.type=Salix::PropertyType::EnumClass; property.contained_type_info=&contained;
@@ -211,6 +234,7 @@ TEST_SUITE("Salix::serialization::YamlConvertersBatch1847") {
 }
 
 TEST_SUITE("Salix::serialization::YamlConvertersBatch6747") {
+    // QA-006 teaching: Vector3 encode contains exactly x, y and z fields; extra keys must not silently become user properties.
     TEST_CASE("batch6747 Vector3 encode exposes exactly x y and z keys") {
         const auto node = YAML::convert<Salix::Vector3>::encode(Salix::Vector3(-6.0f, 7.0f, 4.0f));
         CHECK(node.IsMap());
@@ -220,6 +244,7 @@ TEST_SUITE("Salix::serialization::YamlConvertersBatch6747") {
         CHECK(node["z"].as<float>() == doctest::Approx(4.0f));
     }
 
+    // QA-006 teaching: Color decoder rejects a nonmap node without partially mutating destination channels.
     TEST_CASE("batch6747 Color decoder rejects non map without mutating destination") {
         Salix::Color value(0.1f, 0.2f, 0.3f, 0.4f);
         YAML::Node node(YAML::NodeType::Sequence);
@@ -228,6 +253,7 @@ TEST_SUITE("Salix::serialization::YamlConvertersBatch6747") {
         CHECK(value == Salix::Color(0.1f, 0.2f, 0.3f, 0.4f));
     }
 
+    // QA-006 teaching: Point decoder treats a map with an extra member as invalid instead of discarding unexpected authored data.
     TEST_CASE("batch6747 Point decoder rejects extra map member without mutation") {
         Salix::Point value{6, 7};
         YAML::Node node;
@@ -238,6 +264,7 @@ TEST_SUITE("Salix::serialization::YamlConvertersBatch6747") {
         CHECK((value == Salix::Point{6, 7}));
     }
 
+    // QA-006 teaching: Rect decoder must reject sequence/scalar input and retain previously set rectangle dimensions.
     TEST_CASE("batch6747 Rect decoder rejects non map without mutation") {
         Salix::Rect value(6, 7, 4, 7);
         YAML::Node node(YAML::NodeType::Sequence);
@@ -246,6 +273,7 @@ TEST_SUITE("Salix::serialization::YamlConvertersBatch6747") {
         CHECK(value == Salix::Rect(6, 7, 4, 7));
     }
 
+    // QA-006 teaching: GLM matrix decode rejects wrong outer list length, not just mismatched row size.
     TEST_CASE("batch6747 matrix decoder rejects wrong outer sequence length") {
         YAML::Node node(YAML::NodeType::Sequence);
         node.push_back(std::vector<float>{1, 0, 0, 0});
@@ -255,6 +283,7 @@ TEST_SUITE("Salix::serialization::YamlConvertersBatch6747") {
         CHECK_FALSE(YAML::convert<glm::mat4>::decode(node, value));
     }
 
+    // QA-006 teaching: An empty std::string remains the string alternative when converted to YAML, not a default int zero.
     TEST_CASE("batch6747 property value conversion preserves empty string alternative") {
         const Salix::PropertyValue value{std::string{}};
         const YAML::Node node = YAML::property_value_to_node(value);
@@ -262,6 +291,7 @@ TEST_SUITE("Salix::serialization::YamlConvertersBatch6747") {
         CHECK(node.as<std::string>().empty());
     }
 
+    // QA-006 teaching: Converting structured YAML vector fields back yields a typed Vector3 PropertyValue.
     TEST_CASE("batch6747 node to property value restores Vector3 alternative") {
         Salix::Property property;
         property.type = Salix::PropertyType::Vector3;
@@ -276,6 +306,7 @@ TEST_SUITE("Salix::serialization::YamlConvertersBatch6747") {
         CHECK(restored.z == doctest::Approx(67.47f));
     }
 
+    // QA-006 teaching: Two explicit YAML null nodes compare equal in recursive structural comparison.
     TEST_CASE("batch6747 node comparators treat two explicit null nodes as equal") {
         const YAML::Node first(YAML::NodeType::Null);
         const YAML::Node second(YAML::NodeType::Null);
@@ -283,6 +314,7 @@ TEST_SUITE("Salix::serialization::YamlConvertersBatch6747") {
         CHECK(YAML::deep_compare_yaml(first, second));
     }
 
+    // QA-006 teaching: Sequence ordering matters even when arrays contain the same elements in another order.
     TEST_CASE("batch6747 sequence ordering differences are detected") {
         const YAML::Node first = YAML::Load("[1, 2, 3]");
         const YAML::Node second = YAML::Load("[3, 2, 1]");
@@ -290,6 +322,7 @@ TEST_SUITE("Salix::serialization::YamlConvertersBatch6747") {
         CHECK_FALSE(YAML::deep_compare_yaml(first, second));
     }
 
+    // QA-006 teaching: Cloning a scalar YAML node creates independently mutable scalar storage, not a shared handle.
     TEST_CASE("batch6747 deep clone of scalar is independent scalar node") {
         YAML::Node source("Batch6747");
         YAML::Node clone = YAML::deep_clone_yaml(source);
