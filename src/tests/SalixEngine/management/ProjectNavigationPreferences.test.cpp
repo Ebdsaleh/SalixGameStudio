@@ -1,3 +1,6 @@
+// QA-006 fixture: NavigationFixture owns isolated real Windows temp directories, a redirected Documents/Local policy and byte-exact ProjectNavigation.yaml snapshots.
+// These are real local filesystem and Windows handle tests, not mocks; they never require a production OneDrive share, create a cache or select a live Project.
+// Navigation preference writes are optimistic/concurrency-checked. In-session picker hints can change even when writing a locked/stale preference file is refused.
 #include <doctest.h>
 #include <Salix/management/ProjectManager.h>
 #include <Salix/management/UserStoragePaths.h>
@@ -48,6 +51,7 @@ namespace {
 }
 
 TEST_SUITE("CRI078b1b_ProjectNavigation") {
+    // QA-006 teaching: Default project browser creates only the opted-in Projects folder when explicitly prepared, not Preferences/Cache or a project selection.
     TEST_CASE("Default project browser lazily creates Projects only, not preference data") {
         NavigationFixture f; const auto cwd=fs::current_path();
         Salix::ProjectManager manager(f.paths);
@@ -61,6 +65,7 @@ TEST_SUITE("CRI078b1b_ProjectNavigation") {
         CHECK(fs::current_path()==cwd);
     }
 
+    // QA-006 teaching: An accepted directory survives ProjectManager reconstruction via personal YAML, without changing CWD, process root, active project or cache.
     TEST_CASE("Valid directory persists across independent manager lifetimes without selection or root changes") {
         NavigationFixture f;const auto previous=Salix::g_project_root_path;const auto cwd=fs::current_path();
         const auto first=f.first.string(),second=f.second.string();
@@ -78,6 +83,7 @@ TEST_SUITE("CRI078b1b_ProjectNavigation") {
         CHECK_FALSE(fs::exists(f.paths.cache_directory));
     }
 
+    // QA-006 teaching: Invalid/absent/redundant directory hints cannot rewrite an existing preference file, including custom comments.
     TEST_CASE("Invalid, missing and repeated directories do not rewrite saved bytes") {
         NavigationFixture f;
         f.write("# keep this comment\n"+yaml(f.first));
@@ -90,6 +96,7 @@ TEST_SUITE("CRI078b1b_ProjectNavigation") {
         CHECK(manager.editor_project_browse_directory()==f.first.string());
     }
 
+    // QA-006 teaching: A moved previously remembered folder falls back to '.', preserving old bytes until a new verified selection replaces the hint.
     TEST_CASE("Moved directory falls back without resetting preferences; next accepted directory replaces hint") {
         NavigationFixture f;f.write(yaml(f.first));const auto before=f.bytes();
         REQUIRE(fs::remove(f.first));
@@ -102,6 +109,7 @@ TEST_SUITE("CRI078b1b_ProjectNavigation") {
         CHECK(fresh.editor_project_browse_directory()==f.second.string());
     }
 
+    // QA-006 teaching: Disabled remember policy permits only a session-local picker directory; it must not rewrite or revive persistent selection.
     TEST_CASE("Disabled persistence retains file and permits only in-session memory") {
         NavigationFixture f;f.write(yaml(f.first,false));const auto before=f.bytes();
         Salix::ProjectManager manager(f.paths);
@@ -112,6 +120,7 @@ TEST_SUITE("CRI078b1b_ProjectNavigation") {
         Salix::ProjectManager fresh(f.paths);CHECK(fresh.editor_project_browse_directory()==".");
     }
 
+    // QA-006 teaching: Malformed, newer, duplicate-key, relative-path, extra-key, multi-document and oversized YAML are preserved exactly, never auto-repaired.
     TEST_CASE("Invalid or newer preferences are preserved rather than silently replaced") {
         NavigationFixture f;
         const std::string inputs[]={"broken: [", "format_version: 2\nproject_navigation: {}\n",
@@ -128,6 +137,7 @@ TEST_SUITE("CRI078b1b_ProjectNavigation") {
         }
     }
 
+    // QA-006 teaching: A second manager created before the write must detect concurrent creation/modification and cannot clobber the first or an external editor's bytes.
     TEST_CASE("Concurrent manager baseline detects changed and newly created preferences") {
         NavigationFixture f;
         Salix::ProjectManager first(f.paths),second(f.paths);
@@ -143,6 +153,7 @@ TEST_SUITE("CRI078b1b_ProjectNavigation") {
         CHECK(f.bytes()==external);
     }
 
+    // QA-006 teaching: External deletion after a manager loads a baseline is a conflict, not permission for stale manager to recreate it.
     TEST_CASE("External deletion is not recreated by a stale manager") {
         NavigationFixture f;f.write(yaml(f.first));
         Salix::ProjectManager manager(f.paths);REQUIRE(fs::remove(f.file()));
@@ -150,6 +161,7 @@ TEST_SUITE("CRI078b1b_ProjectNavigation") {
         CHECK_FALSE(fs::exists(f.file()));CHECK(manager.editor_project_browse_directory()==f.second.string());
     }
 
+    // QA-006 teaching: Unavailable Documents or obstructed Projects path must fall back safely, without changing unrelated author files.
     TEST_CASE("Unavailable storage root or blocked child falls back without touching authored files") {
         NavigationFixture f;
         auto unavailable=Salix::derive_user_storage_paths(f.root/L"Unavailable Documents",{});
@@ -165,6 +177,7 @@ TEST_SUITE("CRI078b1b_ProjectNavigation") {
         CHECK(fs::is_regular_file(f.paths.projects_directory));
     }
 
+    // QA-006 teaching: An open Windows read-only-sharing handle blocks replacement; retain on-disk bytes while allowing the in-session browsing hint.
     TEST_CASE("Locked existing preference survives failed publication; session hint still works") {
         NavigationFixture f;f.write(yaml(f.first));const auto before=f.bytes();
         Salix::ProjectManager manager(f.paths);
@@ -181,6 +194,7 @@ TEST_SUITE("CRI078b1b_ProjectNavigation") {
             CHECK(entry.path()==f.file());
     }
 
+    // QA-006 teaching: A Unicode redirected Documents root can persist an ordinary selected path without creating LocalAppData cache.
     TEST_CASE("Unicode Documents root persists an ordinary selected project path without touching cache") {
         NavigationFixture f;
         const auto docs=f.root/L"Documents \u6587\u6863";
@@ -194,6 +208,7 @@ TEST_SUITE("CRI078b1b_ProjectNavigation") {
 }
 
 TEST_SUITE("CRI078b1c_Preferences") {
+    // QA-006 teaching: Explicit opt-out clears remembered value on disk but keeps session hint; reenable persists the latest verified session value.
     TEST_CASE("Explicit disable clears persisted hint, keeps session, reenable restores current hint") {
         NavigationFixture f;
         Salix::ProjectManager manager(f.paths);
@@ -216,6 +231,7 @@ TEST_SUITE("CRI078b1c_Preferences") {
         CHECK(fresh.project_navigation_persistence_enabled());
         CHECK(fresh.editor_project_browse_directory()==f.second.string());
     }
+    // QA-006 teaching: Opt-out with no prior selection stores only policy in Preferences and does not create Projects or Cache.
     TEST_CASE("Explicit opt out before any selection writes policy without creating Projects or cache") {
         NavigationFixture f;
         Salix::ProjectManager manager(f.paths);
@@ -228,6 +244,7 @@ TEST_SUITE("CRI078b1c_Preferences") {
         CHECK(fresh.project_navigation_persistence_enabled());
         CHECK(fresh.editor_project_browse_directory()==".");
     }
+    // QA-006 teaching: External modification prevents an enable/disable toggle, preserves bytes and leaves the last known session policy intact.
     TEST_CASE("External edit blocks toggle and preserves exact bytes and session policy") {
         NavigationFixture f;f.write(yaml(f.first));
         Salix::ProjectManager manager(f.paths);
@@ -240,6 +257,7 @@ TEST_SUITE("CRI078b1c_Preferences") {
         CHECK(f.bytes()==before);
         CHECK(manager.editor_project_browse_directory()==f.first.string());
     }
+    // QA-006 teaching: Malformed preference YAML cannot be overwritten by a settings toggle even if requested deliberately.
     TEST_CASE("Malformed file cannot be overwritten by preference control") {
         NavigationFixture f;f.write("unknown: [");
         Salix::ProjectManager manager(f.paths);
@@ -248,6 +266,7 @@ TEST_SUITE("CRI078b1c_Preferences") {
         CHECK_FALSE(manager.set_project_navigation_persistence(false));
         CHECK(f.bytes()=="unknown: [");
     }
+    // QA-006 teaching: Explicit prepare Preferences creates only that folder and later preserves a preexisting YAML file and current directory.
     TEST_CASE("Folder preparation creates only Preferences and retains existing YAML") {
         NavigationFixture f;const auto cwd=fs::current_path();
         Salix::ProjectManager manager(f.paths);
@@ -261,6 +280,7 @@ TEST_SUITE("CRI078b1c_Preferences") {
         REQUIRE(manager.prepare_preferences_folder(error));
         CHECK(f.bytes()==before);CHECK(fs::current_path()==cwd);
     }
+    // QA-006 teaching: Disabled policy or file blocking the Preferences folder must fail opening it before invoking any shell operation.
     TEST_CASE("Unavailable host or obstructed folder fails before shell invocation") {
         NavigationFixture f;std::string error;
         Salix::ProjectManager disabled;
@@ -276,6 +296,7 @@ TEST_SUITE("CRI078b1c_Preferences") {
 }
 
 TEST_SUITE("CRI078b6_WorkspacePreferences") {
+    // QA-006 teaching: Workspace persistence is a distinct YAML policy file, independent of navigation hints and stable across manager lifetimes.
     TEST_CASE("Workspace policy is independent of navigation and persists across manager lifetimes") {
         NavigationFixture f;
         const auto file=f.paths.preferences_directory/L"WorkspacePreferences.yaml";
@@ -302,6 +323,7 @@ TEST_SUITE("CRI078b6_WorkspacePreferences") {
         CHECK_FALSE(fs::exists(f.paths.cache_directory));
     }
 
+    // QA-006 teaching: Invalid newer workspace policy disables automatic workspace retention safely, without mutating the valid project-navigation preference.
     TEST_CASE("Malformed workspace preference disables automatic session policy without altering navigation") {
         NavigationFixture f;f.write(yaml(f.first));
         const auto navigation=f.bytes(),invalid=std::string("format_version: 2\nremember_workspace: true\n");
@@ -319,6 +341,7 @@ TEST_SUITE("CRI078b6_WorkspacePreferences") {
         CHECK(preserved==invalid);
     }
 
+    // QA-006 teaching: Concurrent external workspace preference edit prevents a stale toggle while preserving exact bytes and the previous verified policy.
     TEST_CASE("Workspace preference external conflict preserves bytes and previously verified policy") {
         NavigationFixture f;Salix::ProjectManager manager(f.paths);
         REQUIRE(manager.set_workspace_persistence(false));
