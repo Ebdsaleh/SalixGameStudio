@@ -1,3 +1,6 @@
+// QA-006 educational contract: authored EntityArchetype/ElementArchetype are ID-linked value snapshots, not live ECS objects.
+// Comparisons must check authored metadata and nested YAML values, without mutating either side or accidentally comparing stale UI state markers.
+// Fixture builders use distinct stable SimpleGuid values and reflection-like YAML solely to make comparisons and hierarchy relationships observable.
 // Tests for Editor/Archetypes.
 #ifndef IMGUI_DEFINE_MATH_OPERATORS
 #define IMGUI_DEFINE_MATH_OPERATORS
@@ -40,6 +43,7 @@ namespace {
 }
 
 TEST_SUITE("EditorArchetypes") {
+    // QA-006 teaching: Equal element base metadata (ID, owner, name, type, visibility and ordering) must compare unchanged even with independently constructed values.
     TEST_CASE("EditorArchetypes: identical element base properties compare equal") {
         const auto first = make_element();
         const auto second = make_element();
@@ -47,6 +51,7 @@ TEST_SUITE("EditorArchetypes") {
         CHECK_FALSE(second.base_properties_are_different(first));
     }
 
+    // QA-006 teaching: Change each tracked base field separately to prove metadata equality detects more than an element's name.
     TEST_CASE("EditorArchetypes: each tracked element base property detects changes") {
         const auto original = make_element();
         auto changed = make_element();
@@ -59,6 +64,7 @@ TEST_SUITE("EditorArchetypes") {
         CHECK(changed.base_properties_are_different(original));
     }
 
+    // QA-006 teaching: Scalar YAML equality is structural: inserted keys and altered values must be detected, not silently ignored.
     TEST_CASE("EditorArchetypes: scalar YAML comparison detects additions and changed keys or values") {
         const auto original = make_element();
         auto candidate = make_element();
@@ -81,6 +87,7 @@ TEST_SUITE("EditorArchetypes") {
         }
     }
 
+    // QA-006 teaching: Complete element comparison includes both base fields and recursively nested authored YAML, not just the type name.
     TEST_CASE("EditorArchetypes: complete element comparison detects metadata and nested YAML changes") {
         auto original = make_element();
         auto candidate = make_element();
@@ -97,6 +104,7 @@ TEST_SUITE("EditorArchetypes") {
         CHECK(original.is_different_from(candidate));
     }
 
+    // QA-006 teaching: Entity components are identified by stable IDs: vector reordering alone must not mark the same set of elements different.
     TEST_CASE("EditorArchetypes: entity comparison accepts matching elements by ID even if reordered") {
         const auto original = make_entity();
         auto candidate = make_entity();
@@ -105,6 +113,7 @@ TEST_SUITE("EditorArchetypes") {
         CHECK_FALSE(original.is_different_from(candidate));
     }
 
+    // QA-006 teaching: Entity equality must detect authored name, parent/child relationships and membership changes independent of component values.
     TEST_CASE("EditorArchetypes: entity comparison detects name hierarchy and element membership changes") {
         const auto original = make_entity();
         auto candidate = make_entity();
@@ -117,6 +126,7 @@ TEST_SUITE("EditorArchetypes") {
         CHECK(original.is_different_from(candidate));
     }
 
+    // QA-006 teaching: Find an element by full ID within the owned vector; an absent ID returns null rather than a fabricated component.
     TEST_CASE("EditorArchetypes: element lookup returns the stored element or nullptr") {
         auto entity = make_entity();
         auto* found = entity.get_element_by_id(SimpleGuid::from_value(102));
@@ -128,6 +138,7 @@ TEST_SUITE("EditorArchetypes") {
         CHECK(empty.get_element_by_id(SimpleGuid::from_value(101)) == nullptr);
     }
 
+    // QA-006 teaching: Type-name lookup returns every exact match in original element order, without selecting only the first match.
     TEST_CASE("EditorArchetypes: type lookup returns all exact matches in storage order") {
         auto entity = make_entity();
         entity.elements.push_back(make_element("Transform", 103));
@@ -140,6 +151,7 @@ TEST_SUITE("EditorArchetypes") {
         CHECK(entity.get_elements_by_type_name("").empty());
     }
 
+    // QA-006 teaching: Primary Transform selection gives priority to the first nonduplicable Transform and provides the specified fallback when absent.
     TEST_CASE("EditorArchetypes: primary transform prefers first nonduplicable transform then falls back") {
         auto entity = make_entity();
         entity.elements[0].allows_duplication = true;
@@ -156,6 +168,7 @@ TEST_SUITE("EditorArchetypes") {
         CHECK_FALSE(entity.get_primary_transform_id().is_valid());
     }
 
+    // QA-006 teaching: Type presence is an exact membership test that changes with actual component addition/removal.
     TEST_CASE("EditorArchetypes: type presence tracks exact membership and removal") {
         auto entity = make_entity();
         CHECK(entity.has_element_of_type("Transform"));
@@ -180,42 +193,52 @@ using namespace EditorCri;
 
 }
 TEST_SUITE("EditorCRI001_Archetypes") {
+    // QA-006 teaching: Two empty entity archetypes are equal because no hidden components or state are materialized.
     TEST_CASE("CRI001 Archetypes: empty entities compare equal") {
         auto a=entity(); auto b=entity(); CHECK_FALSE(a.is_different_from(b));
     }
 
+    // QA-006 teaching: Child ID ordering is authored hierarchy metadata and must not be normalized away by equality.
     TEST_CASE("CRI001 Archetypes: child order is significant") {
         auto a=entity(); auto b=entity(); a.child_ids={id(7),id(8)}; b.child_ids={id(8),id(7)}; CHECK(a.is_different_from(b));
     }
 
+    // QA-006 teaching: Two entities or elements can share display names while their stable IDs remain distinct lookup keys.
     TEST_CASE("CRI001 Archetypes: lookup distinguishes IDs sharing names") {
         auto a=entity(); a.elements={element(),element("Transform",20002)}; CHECK(a.get_element_by_id(id(20002))==&a.elements[1]);
     }
 
+    // QA-006 teaching: Only Transform qualifies as primary transform; collider components must not satisfy that query.
     TEST_CASE("CRI001 Archetypes: primary transform ignores colliders") {
         auto a=entity(); a.elements={element("BoxCollider"),element("Transform",20002)}; a.elements[0].allows_duplication=false; CHECK(a.get_primary_transform_id()==id(20002));
     }
 
+    // QA-006 teaching: Two empty property maps represent the same authored component values.
     TEST_CASE("CRI001 Archetypes: empty property maps compare equal") {
         auto a=element("Transform",1,"{}"); auto b=element("Transform",1,"{}"); CHECK_FALSE(a.data_is_different(b));
     }
 
+    // QA-006 teaching: An empty YAML map differs from a populated one even if base metadata are identical.
     TEST_CASE("CRI001 Archetypes: empty versus populated properties compare different") {
         auto a=element("Transform",1,"{}"); auto b=element(); CHECK(a.data_is_different(b)); CHECK(b.data_is_different(a));
     }
 
+    // QA-006 teaching: Adding or removing a key in nested YAML must be seen recursively rather than through top-level count alone.
     TEST_CASE("CRI001 Archetypes: nested map size changes are detected") {
         auto a=element("Transform",1,"{p: {x: 1}}"); auto b=element("Transform",1,"{p: {x: 1, y: 2}}"); CHECK(a.is_different_from(b));
     }
 
+    // QA-006 teaching: Changing the length of nested sequences is a real authored property change.
     TEST_CASE("CRI001 Archetypes: nested sequence length changes are detected") {
         auto a=element("Transform",1,"{p: [1,2]}"); auto b=element("Transform",1,"{p: [1]}"); CHECK(a.is_different_from(b));
     }
 
+    // QA-006 teaching: A YAML node changing between scalar, sequence, map or null is different even if text appears similar.
     TEST_CASE("CRI001 Archetypes: nested YAML node type changes are detected") {
         auto a=element("Transform",1,"{p: [1]}"); auto b=element("Transform",1,"{p: 1}"); CHECK(a.is_different_from(b));
     }
 
+    // QA-006 teaching: Owner identity is part of a component and must propagate into parent-entity comparison.
     TEST_CASE("CRI001 Archetypes: owner changes propagate through entity comparison") {
         auto a=entity(); auto b=entity(); a.elements.push_back(element()); b.elements.push_back(element()); b.elements[0].owner_id=id(900); CHECK(a.is_different_from(b));
     }
@@ -225,18 +248,21 @@ TEST_SUITE("EditorCRI001_Archetypes") {
 
 TEST_SUITE("EditorCRI024_Archetypes") {
     using namespace EditorCri;
+    // QA-006 teaching: Map keys may be authored in different order; YAML structural equality must compare key/value mappings, not sequence position.
     TEST_CASE("CRI024 Archetypes: nested YAML maps compare equal independently of key ordering") {
         auto a=element("Transform",21,"{position: {x: 1, y: 2, z: 3}}");
         auto b=element("Transform",21,"{position: {z: 3, x: 1, y: 2}}");
         CHECK_FALSE(a.data_is_different(b));
         CHECK_FALSE(b.data_is_different(a));
     }
+    // QA-006 teaching: A nested scalar edit must compare unequal regardless of which side is considered the reference snapshot.
     TEST_CASE("CRI024 Archetypes: nested YAML scalar change is detected in both directions") {
         auto a=element("Transform",21,"{position: {x: 1, y: 2, z: 3}}");
         auto b=element("Transform",21,"{position: {x: 9, y: 2, z: 3}}");
         CHECK(a.data_is_different(b));
         CHECK(b.data_is_different(a));
     }
+    // QA-006 teaching: YAML sequences retain ordered semantics; moving entries or editing nested values produces a difference.
     TEST_CASE("CRI024 Archetypes: sequences preserve order and nested values") {
         auto a=element("Transform",21,"{points: [{x: 1}, {x: 2}]}");
         auto b=element("Transform",21,"{points: [{x: 1}, {x: 2}]}");
@@ -245,6 +271,7 @@ TEST_SUITE("EditorCRI024_Archetypes") {
         CHECK(a.data_is_different(b));
         CHECK(b.data_is_different(a));
     }
+    // QA-006 teaching: Explicit null is an authored value distinct from a missing key or a scalar string, even if both lack numeric content.
     TEST_CASE("CRI024 Archetypes: explicit null compares equal but differs from scalar or missing key") {
         auto a=element("Transform",21,"{target: null}");
         auto b=element("Transform",21,"{target: null}");
@@ -255,6 +282,7 @@ TEST_SUITE("EditorCRI024_Archetypes") {
         CHECK(a.data_is_different(b));
         CHECK(b.data_is_different(a));
     }
+    // QA-006 teaching: Repeated comparison must be read-only; constructing or accessing nested YAML must not add implicit keys to either document.
     TEST_CASE("CRI024 Archetypes: nested comparison never mutates either authored document") {
         auto a=element("Transform",21,"{position: {x: 1}, tags: [a,b]}");
         auto b=element("Transform",21,"{position: {y: 1}, tags: [a,b]}");
@@ -267,6 +295,7 @@ TEST_SUITE("EditorCRI024_Archetypes") {
 
 TEST_SUITE("EditorCRI036_Archetypes") {
     using namespace EditorCri;
+    // QA-006 teaching: Complete element comparison must cover every authored metadata field, not only the simple base subset.
     TEST_CASE("CRI036 Archetypes: complete component comparison detects every authored metadata field") {
         auto a=element("Transform",21,"{position: {x: 1, y: 2, z: 3}}");
         auto b=element("Transform",21,"{position: {x: 1, y: 2, z: 3}}");
@@ -282,6 +311,7 @@ TEST_SUITE("EditorCRI036_Archetypes") {
         CHECK_FALSE(a.data_is_different(b));
     }
 
+    // QA-006 teaching: Entity comparisons must include ID, visibility and display ordering beyond hierarchy and component membership.
     TEST_CASE("CRI036 Archetypes: entity comparison detects authored identity visibility and display order") {
         auto a=entity(11,"Owner");
         auto b=entity(11,"Owner");
@@ -293,6 +323,7 @@ TEST_SUITE("EditorCRI036_Archetypes") {
         CHECK(b.is_different_from(a));
     }
 
+    // QA-006 teaching: Component vector order may differ while a change inside a matched component is still detected by stable ID.
     TEST_CASE("CRI036 Archetypes: entity comparison detects nested component edits independently of vector ordering") {
         auto a=entity(11,"Owner");
         auto b=entity(11,"Owner");
@@ -312,6 +343,7 @@ TEST_SUITE("EditorCRI036_Archetypes") {
         CHECK(b.is_different_from(a));
     }
 
+    // QA-006 teaching: Transient New/Modified/UnModified UI status is not authored data and should not by itself change value equality.
     TEST_CASE("CRI036 Archetypes: derived change markers do not affect authored equality") {
         auto a=entity(11,"Owner");
         auto b=entity(11,"Owner");
@@ -327,6 +359,7 @@ TEST_SUITE("EditorCRI036_Archetypes") {
         CHECK_FALSE(b.is_different_from(a));
     }
 
+    // QA-006 teaching: Repeated recursive comparison of complex nodes must preserve the original YAML graphs and stable results.
     TEST_CASE("CRI036 Archetypes: repeated nested comparisons preserve original YAML") {
         auto a=entity(11,"Owner");
         auto b=entity(11,"Owner");
