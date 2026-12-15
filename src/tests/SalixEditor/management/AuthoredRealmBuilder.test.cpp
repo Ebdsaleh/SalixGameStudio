@@ -1,3 +1,6 @@
+// QA-006 fixture scope: real isolated authored Realm and project descriptor files are staged under TempRealm; publication must retain GUID identity and prevent stale-byte clobbering.
+// Native .realmy YAML and .realm binary are distinct from the exported runtime .json route. RenderProbe supplies renderer-facing conversion checks but no production filesystem is modified.
+// These tests do not implement gameplay scripting or real authoring UI; the scenario checks safe boundaries of the existing AuthoredRealmBuilder publication APIs.
 #include "../fixtures/HeadlessGuiFixtures.h"
 #include <Editor/management/AuthoredRealmBuilder.h>
 #include <Salix/management/RealmFormat.h>
@@ -5,6 +8,7 @@
 
 TEST_SUITE("CRI078c2_AuthoredRealmBuilder") {
     using namespace EditorCri;
+    // QA-006 teaching: An initial native YAML draft gets a persistent document GUID. A stale-byte or wrong-guid replacement must reject without changing published bytes; a matching staged update preserves the document identity, while a fresh destination receives a new GUID.
     TEST_CASE("Native draft and staged save preserve identity and refuse mismatched replacement") {
         namespace fs=std::filesystem;
         TempRealm temp;
@@ -46,6 +50,7 @@ TEST_SUITE("CRI078c2_AuthoredRealmBuilder") {
         CHECK_FALSE(YAML::LoadFile(plain.string())["SalixRealm"].IsDefined());
     }
 
+    // QA-006 teaching: Generating the authored starter and converting for runtime must leave native source and project descriptor bytes intact; reserved native suffix cannot be used as a runtime output path.
     TEST_CASE("Native authored starter exports only to the runtime route without changing source bytes") {
         namespace fs=std::filesystem;
         TempRealm temp;
@@ -79,6 +84,7 @@ TEST_SUITE("CRI078c2_AuthoredRealmBuilder") {
 
 TEST_SUITE("CRI078c3_AuthoredRealmBuilder") {
     using namespace EditorCri;
+    // QA-006 teaching: Native binary draft publication uses the binary envelope, preserving GUID and refusing mismatched replacement just like native YAML rather than attempting a transparent JSON conversion.
     TEST_CASE("Binary draft and staged save preserve identity and refuse mismatched replacement") {
         namespace fs=std::filesystem;
         TempRealm temp;
@@ -120,6 +126,7 @@ TEST_SUITE("CRI078c3_AuthoredRealmBuilder") {
         CHECK_FALSE(YAML::LoadFile(plain.string())["SalixRealm"].IsDefined());
     }
 
+    // QA-006 teaching: Publishing a binary authored starter to the explicit runtime route must produce only the requested runtime artifact and preserve original authored bytes.
     TEST_CASE("Binary authored starter exports only to the runtime route without changing source bytes") {
         namespace fs=std::filesystem;
         TempRealm temp;

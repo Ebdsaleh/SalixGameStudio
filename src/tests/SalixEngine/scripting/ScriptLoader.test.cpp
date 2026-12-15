@@ -1,3 +1,9 @@
+// QA-006 MAINTAINER STATUS: PROVISIONAL - TO BE RE-WRITTEN once the scripting subsystem is actually engineered.
+// This began as an exploratory Cereal/plug-in scripting idea, NOT a working Unity-style script serialization,
+// deserialization, editor integration or game-logic lifecycle implementation. Preserve these historical tests
+// as narrow API, failure-path and test-DLL smoke checks only; do not treat a successful fixture DLL startup
+// as end-to-end gameplay scripting proof. Module ownership/unloading, script persistence and reload semantics
+// remain to be designed, implemented and verified under a separately authorised development/test gate.
 // QA-006: ScriptLoader exposes static DLL load and instance shutdown methods; negative cases exercise real Windows LoadLibrary/GetProcAddress failures with synthetic missing paths, not a mocked loader.
 // The final Batch7376 cases load actual test DLL fixtures: one calls create_plugin/on_register_types/on_startup and updates the borrowed InitContext, another returns null safely.
 // Loader plugin state is process-wide; successful startup does not imply the DLL handle is unloaded on shutdown. Keep test DLL availability and platform provenance separate from a comment-only review.
