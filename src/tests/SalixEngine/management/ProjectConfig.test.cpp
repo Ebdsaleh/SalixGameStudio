@@ -1,3 +1,6 @@
+// QA-006 teaching: ProjectConfig/ProjectData/BuildSettings and RealmInfo are value graphs with cereal JSON/binary archives.
+// The stringstream fixtures prove lossless in-memory serialization, not project file I/O, valid on-disk Paths, or runtime Realm activation.
+// Real project loading and redirected user-storage behavior remain separate QA gates.
 #include <doctest.h>
 #include <Salix/management/ProjectConfig.h>
 #include <cereal/archives/json.hpp>
@@ -6,18 +9,21 @@
 #include <string>
 
 TEST_SUITE("Salix::management::ProjectConfigBatch1047") {
+    // QA-006 teaching: RealmInfo keeps both logical realm name and caller-supplied relative path without resolving filesystem locations.
     TEST_CASE("realm info constructor preserves name and relative path") {
         Salix::RealmInfo info("Battle", "Assets/Scenes/Battle.realm");
         CHECK(info.name == "Battle");
         CHECK(info.path == "Assets/Scenes/Battle.realm");
     }
 
+    // QA-006 teaching: BuildSettings defaults carry the current engine version token and no game DLL name until configured.
     TEST_CASE("build settings defaults expose the engine version and an empty game DLL") {
         Salix::BuildSettings settings;
         CHECK(settings.engine_version == "0.1.0-Alpha");
         CHECK(settings.game_dll_name.empty());
     }
 
+    // QA-006 teaching: ProjectData begins with empty identifying strings and no RealmInfo entries, without manufacturing a starting realm.
     TEST_CASE("project data defaults are empty and contain no realms") {
         Salix::ProjectData data;
         CHECK(data.project_path.empty());
@@ -27,6 +33,7 @@ TEST_SUITE("Salix::management::ProjectConfigBatch1047") {
         CHECK(data.starting_realm.empty());
     }
 
+    // QA-006 teaching: ProjectConfig composes independent ProjectData and BuildSettings defaults rather than flattening their semantics.
     TEST_CASE("project config composes independent project and build defaults") {
         Salix::ProjectConfig config;
         CHECK(config.project_data.realms.empty());
@@ -35,6 +42,7 @@ TEST_SUITE("Salix::management::ProjectConfigBatch1047") {
         CHECK(config.build_settings.game_dll_name.empty());
     }
 
+    // QA-006 teaching: Cereal's JSON field name project_file is a compatibility alias for the C++ member; roundtripping must honor the wire name.
     TEST_CASE("JSON serialization uses project_file alias rather than the C++ member name") {
         Salix::ProjectConfig config;
         config.project_data.project_file_name = "game.salixproject";
@@ -46,6 +54,7 @@ TEST_SUITE("Salix::management::ProjectConfigBatch1047") {
         CHECK(json.find("project_file_name") == std::string::npos);
     }
 
+    // QA-006 teaching: JSON archive must retain project metadata and realm vector insertion order across serialization/deserialization.
     TEST_CASE("JSON roundtrip preserves project metadata and realm ordering") {
         Salix::ProjectConfig source;
         source.project_data.project_path = "C:/Games/MyGame";
@@ -69,6 +78,7 @@ TEST_SUITE("Salix::management::ProjectConfigBatch1047") {
         CHECK(restored.project_data.starting_realm == "Menu");
     }
 
+    // QA-006 teaching: Binary archive must retain custom build strings independently from project data fields.
     TEST_CASE("binary roundtrip preserves custom build settings independently of project data") {
         Salix::ProjectConfig source;
         source.project_data.project_name = "Binary Project";
@@ -83,6 +93,7 @@ TEST_SUITE("Salix::management::ProjectConfigBatch1047") {
         CHECK(restored.build_settings.game_dll_name == "BinaryGame.dll");
     }
 
+    // QA-006 teaching: An empty realms collection roundtrips without populating implicit RealmInfo placeholders.
     TEST_CASE("empty realm collection survives JSON persistence without inventing entries") {
         Salix::ProjectConfig source;
         source.project_data.project_name = "No Realms Yet";
@@ -97,6 +108,7 @@ TEST_SUITE("Salix::management::ProjectConfigBatch1047") {
         CHECK(restored.project_data.starting_realm.empty());
     }
 
+    // QA-006 teaching: Value-copy of ProjectConfig must own nested strings/vector so changes cannot alias copied project metadata.
     TEST_CASE("copying project config owns independent nested strings and realm vectors") {
         Salix::ProjectConfig original;
         original.project_data.project_name = "Original";
@@ -111,6 +123,7 @@ TEST_SUITE("Salix::management::ProjectConfigBatch1047") {
         CHECK(copy.project_data.realms.size() == 2);
     }
 
+    // QA-006 teaching: Deserializing into an existing object must replace stale project and build values, not merge prior fields.
     TEST_CASE("deserialization replaces preexisting destination project and build state") {
         Salix::ProjectConfig source;
         source.project_data.project_name = "Loaded";
@@ -134,12 +147,14 @@ TEST_SUITE("Salix::management::ProjectConfigBatch1047") {
 
 
 TEST_SUITE("Salix::management::ProjectConfigBatch2047") {
+    // QA-006 teaching: Default RealmInfo stores two independent empty strings for name and path.
     TEST_CASE("realm info default construction owns two empty strings") {
         Salix::RealmInfo info;
         CHECK(info.name.empty());
         CHECK(info.path.empty());
     }
 
+    // QA-006 teaching: Copying RealmInfo must copy owned name/path storage rather than retain caller references.
     TEST_CASE("realm info copies keep name and path storage independent") {
         Salix::RealmInfo original("Hub", "Assets/Realms/Hub.realm");
         Salix::RealmInfo copy = original;
@@ -151,6 +166,7 @@ TEST_SUITE("Salix::management::ProjectConfigBatch2047") {
         CHECK(copy.path == "Assets/Realms/Arena.realm");
     }
 
+    // QA-006 teaching: Different BuildSettings instances must not share mutable engine-version or DLL-name strings.
     TEST_CASE("fresh build settings instances do not share mutable strings") {
         Salix::BuildSettings first;
         Salix::BuildSettings second;
@@ -160,6 +176,7 @@ TEST_SUITE("Salix::management::ProjectConfigBatch2047") {
         CHECK(second.game_dll_name.empty());
     }
 
+    // QA-006 teaching: ProjectData permits duplicate realm display names with different paths; insertion order is retained without validation here.
     TEST_CASE("project data permits duplicate realm names with distinct paths and stable order") {
         Salix::ProjectData data;
         data.realms.emplace_back("Level", "A/Level.realm");
@@ -171,6 +188,7 @@ TEST_SUITE("Salix::management::ProjectConfigBatch2047") {
         CHECK(data.realms[1].path == "B/Level.realm");
     }
 
+    // QA-006 teaching: starting_realm is independent metadata and need not be resolved to a present RealmInfo during simple value construction.
     TEST_CASE("starting realm remains independent of whether a matching realm entry exists") {
         Salix::ProjectData data;
         data.starting_realm = "MissingRealm";
@@ -178,6 +196,7 @@ TEST_SUITE("Salix::management::ProjectConfigBatch2047") {
         CHECK(data.starting_realm == "MissingRealm");
     }
 
+    // QA-006 teaching: Copy assignment duplicates nested realm vector contents and strings rather than retaining aliases.
     TEST_CASE("project config copy assignment deep copies nested realm storage") {
         Salix::ProjectConfig source;
         source.project_data.project_name = "Source";
@@ -194,6 +213,7 @@ TEST_SUITE("Salix::management::ProjectConfigBatch2047") {
         CHECK(destination.build_settings.game_dll_name == "Source.dll");
     }
 
+    // QA-006 teaching: JSON preserves explicitly empty path/start labels: emptiness is meaningful metadata, not an invitation to invent defaults.
     TEST_CASE("JSON roundtrip preserves an explicitly empty realm path and empty starting realm") {
         Salix::ProjectConfig source;
         source.project_data.project_name = "Sparse";
@@ -209,6 +229,7 @@ TEST_SUITE("Salix::management::ProjectConfigBatch2047") {
         CHECK(restored.project_data.starting_realm.empty());
     }
 
+    // QA-006 teaching: Spaces/punctuation in JSON project metadata must survive archive roundtrip without unintended normalization.
     TEST_CASE("JSON roundtrip preserves spaces punctuation and nested project metadata") {
         Salix::ProjectConfig source;
         source.project_data.project_path = "C:/Projects/Salix Test #1";
@@ -225,6 +246,7 @@ TEST_SUITE("Salix::management::ProjectConfigBatch2047") {
         CHECK(restored.build_settings.game_dll_name == source.build_settings.game_dll_name);
     }
 
+    // QA-006 teaching: Binary load must replace stale engine version and old realms together to prevent cross-project residue.
     TEST_CASE("binary deserialization replaces stale engine version and realm collection together") {
         Salix::ProjectConfig source;
         source.build_settings.engine_version = "2.0.0-Test";
@@ -241,6 +263,7 @@ TEST_SUITE("Salix::management::ProjectConfigBatch2047") {
         CHECK(destination.project_data.realms[0].name == "Fresh");
     }
 
+    // QA-006 teaching: Deliberately empty build settings survive binary archive without falling back to old destination data.
     TEST_CASE("binary roundtrip preserves deliberately empty build setting strings") {
         Salix::ProjectConfig source;
         source.build_settings.engine_version.clear();
@@ -259,12 +282,14 @@ TEST_SUITE("Salix::management::ProjectConfigBatch2047") {
 }
 
 TEST_SUITE("Salix::management::ProjectConfigBatch6447") {
+    // QA-006 teaching: An explicitly empty RealmInfo constructor pair remains empty rather than using placeholder strings.
     TEST_CASE("batch6447 empty RealmInfo constructor arguments remain empty") {
         const Salix::RealmInfo info("", "");
         CHECK(info.name.empty());
         CHECK(info.path.empty());
     }
 
+    // QA-006 teaching: Mutating a copied source realm path later cannot retroactively alter an earlier value copy.
     TEST_CASE("batch6447 RealmInfo copy remains independent after source path mutation") {
         Salix::RealmInfo source("Realm6447", "A.realm");
         Salix::RealmInfo copy = source;
@@ -273,6 +298,7 @@ TEST_SUITE("Salix::management::ProjectConfigBatch6447") {
         CHECK(copy.path == "A.realm");
     }
 
+    // QA-006 teaching: Engine version and game DLL build fields can be changed independently without cross-field rewrites.
     TEST_CASE("batch6447 BuildSettings fields remain independently mutable") {
         Salix::BuildSettings settings;
         settings.engine_version = "6.4.4.7";
@@ -282,6 +308,7 @@ TEST_SUITE("Salix::management::ProjectConfigBatch6447") {
         CHECK(settings.game_dll_name == "Game6447.dll");
     }
 
+    // QA-006 teaching: Project path, file name, display name and start realm are independent stored strings.
     TEST_CASE("batch6447 ProjectData path fields remain independently mutable") {
         Salix::ProjectData data;
         data.project_path = "Root6447";
@@ -294,6 +321,7 @@ TEST_SUITE("Salix::management::ProjectConfigBatch6447") {
         CHECK(data.starting_realm == "Start6447");
     }
 
+    // QA-006 teaching: Realm collection order is authored data; the simple vector does not sort or deduplicate.
     TEST_CASE("batch6447 realm vector preserves insertion order") {
         Salix::ProjectData data;
         data.realms.emplace_back("First6447", "First.realm");
@@ -303,6 +331,7 @@ TEST_SUITE("Salix::management::ProjectConfigBatch6447") {
         CHECK(data.realms[1].name == "Second6447");
     }
 
+    // QA-006 teaching: Clearing the realms vector must not silently rewrite stored starting-realm text.
     TEST_CASE("batch6447 clearing realm vector leaves starting realm text untouched") {
         Salix::ProjectData data;
         data.realms.emplace_back("Start6447", "Start.realm");
@@ -312,6 +341,7 @@ TEST_SUITE("Salix::management::ProjectConfigBatch6447") {
         CHECK(data.starting_realm == "Start6447");
     }
 
+    // QA-006 teaching: Cereal JSON roundtrip preserves two RealmInfo entries and original insertion order.
     TEST_CASE("batch6447 JSON roundtrip preserves two ordered realms") {
         Salix::ProjectConfig source;
         source.project_data.realms.emplace_back("A6447", "A.realm");
@@ -325,6 +355,7 @@ TEST_SUITE("Salix::management::ProjectConfigBatch6447") {
         CHECK(restored.project_data.realms[1].name == "B6447");
     }
 
+    // QA-006 teaching: An empty ProjectData survives JSON while BuildSettings retains its configured default version.
     TEST_CASE("batch6447 JSON roundtrip preserves empty project metadata") {
         const Salix::ProjectConfig source;
         std::stringstream stream;
@@ -337,6 +368,7 @@ TEST_SUITE("Salix::management::ProjectConfigBatch6447") {
         CHECK(restored.build_settings.engine_version == "0.1.0-Alpha");
     }
 
+    // QA-006 teaching: Binary archive transports project identity/start realm and game DLL metadata together without dropping fields.
     TEST_CASE("batch6447 binary roundtrip preserves project and build strings together") {
         Salix::ProjectConfig source;
         source.project_data.project_name = "Binary6447";
@@ -351,6 +383,7 @@ TEST_SUITE("Salix::management::ProjectConfigBatch6447") {
         CHECK(restored.build_settings.game_dll_name == "Binary6447.dll");
     }
 
+    // QA-006 teaching: Copy assignment from an empty-realm source must clear an already-populated destination collection.
     TEST_CASE("batch6447 assignment copies empty realm collection over populated destination") {
         Salix::ProjectConfig source;
         source.project_data.project_name = "Empty6447";
