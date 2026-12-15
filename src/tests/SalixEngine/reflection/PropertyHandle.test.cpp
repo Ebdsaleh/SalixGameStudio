@@ -1,3 +1,5 @@
+// QA-006: PropertyHandle is an abstract reflected-property facade; MockPropertyHandle stores an injected PropertyValue without writing a live ECS component or YAML document.
+// The handle copies Property metadata at construction. Its TypeInfo* is borrowed and must outlive any use of that pointer; the fake counts get/set virtual calls separately.
 #include <doctest.h>
 #include <Salix/reflection/PropertyHandle.h>
 #include <Tests/SalixEngine/mocking/reflection/MockPropertyHandle.h>
@@ -5,6 +7,7 @@
 #include <string>
 
 TEST_SUITE("Salix::reflection::PropertyHandleBatch1547") {
+    // QA-006 teaching: PropertyHandle exposes the copied reflected name and PropertyType so a UI client can select a typed editor.
     TEST_CASE("property handle exposes reflected property name and type") {
         Salix::Property property;
         property.name = "health";
@@ -14,6 +17,7 @@ TEST_SUITE("Salix::reflection::PropertyHandleBatch1547") {
         CHECK(handle.get_type() == Salix::PropertyType::Int);
     }
 
+    // QA-006 teaching: Contained TypeInfo identity is a borrowed pointer into the caller's metadata; the handle does not clone or own its pointee.
     TEST_CASE("property handle exposes contained type metadata pointer exactly") {
         Salix::TypeInfo contained;
         contained.name = "Nested";
@@ -26,6 +30,7 @@ TEST_SUITE("Salix::reflection::PropertyHandleBatch1547") {
         CHECK(handle.get_contained_type_info()->name == "Nested");
     }
 
+    // QA-006 teaching: A scalar property with no contained type must explicitly return nullptr, not an invalid metadata object.
     TEST_CASE("property handle defaults contained type pointer to null") {
         Salix::Property property;
         property.name = "value";
@@ -34,6 +39,7 @@ TEST_SUITE("Salix::reflection::PropertyHandleBatch1547") {
         CHECK(handle.get_contained_type_info() == nullptr);
     }
 
+    // QA-006 teaching: UIHint value is copied with Property metadata so an image-file hint survives handle construction.
     TEST_CASE("property handle exposes UI hint from copied metadata") {
         Salix::Property property;
         property.name = "texture";
@@ -43,6 +49,7 @@ TEST_SUITE("Salix::reflection::PropertyHandleBatch1547") {
         CHECK(handle.get_hint() == Salix::UIHint::ImageFile);
     }
 
+    // QA-006 teaching: Read-only property flag is public metadata; the isolated fake does not exercise production write enforcement.
     TEST_CASE("property handle read only flag is transported from property metadata") {
         Salix::Property property;
         property.name = "matrix";
@@ -52,6 +59,7 @@ TEST_SUITE("Salix::reflection::PropertyHandleBatch1547") {
         CHECK(handle.is_read_only());
     }
 
+    // QA-006 teaching: Display-order priority, including negative values, is forwarded exactly for deterministic UI sorting.
     TEST_CASE("property handle display order preserves custom priority") {
         Salix::Property property;
         property.name = "position";
@@ -61,6 +69,7 @@ TEST_SUITE("Salix::reflection::PropertyHandleBatch1547") {
         CHECK(handle.get_display_order() == -25);
     }
 
+    // QA-006 teaching: get_value virtual dispatch returns the stored typed variant and records the access count.
     TEST_CASE("property handle value getter returns stored variant and records access") {
         Salix::Property property;
         property.name = "enabled";
@@ -72,6 +81,7 @@ TEST_SUITE("Salix::reflection::PropertyHandleBatch1547") {
         CHECK(handle.get_calls == 1);
     }
 
+    // QA-006 teaching: set_value on the fake replaces stored variant and increments setter accounting; no live property is altered.
     TEST_CASE("property handle setter replaces variant type and value") {
         Salix::Property property;
         property.name = "dynamic";
@@ -84,6 +94,7 @@ TEST_SUITE("Salix::reflection::PropertyHandleBatch1547") {
         CHECK(std::get<std::string>(value) == "after");
     }
 
+    // QA-006 teaching: Metadata is held as an immutable copy: later mutations of the original Property descriptor must not change name, type, hint or order.
     TEST_CASE("property handle copies property metadata at construction") {
         Salix::Property property;
         property.name = "original";
@@ -103,6 +114,7 @@ TEST_SUITE("Salix::reflection::PropertyHandleBatch1547") {
         CHECK(handle.get_display_order() == 10);
     }
 
+    // QA-006 teaching: A unique_ptr<PropertyHandle> must virtually destroy the concrete fake and keep metadata accessible while alive.
     TEST_CASE("property handle supports polymorphic destruction through base ownership") {
         Salix::Property property;
         property.name = "owned";
