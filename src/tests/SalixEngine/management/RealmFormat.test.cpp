@@ -1,3 +1,6 @@
+// QA-006 educational contract: RealmFormat defines native authored YAML and compact binary runtime codec formats, not ordinary project descriptors.
+// Tests distinguish file suffix intent from content sniffing, require explicit envelopes/GUIDs and enforce depth, size and malformed-data rejection.
+// File-reading fixtures use small controlled files; they must not overwrite a user's Realm or treat malformed bytes as an empty Realm.
 #include <fstream>
 #include <doctest.h>
 #include <Salix/management/RealmFormat.h>
@@ -16,6 +19,7 @@ namespace {
 }
 
 TEST_SUITE("CRI078c1_RealmFormat") {
+    // QA-006 teaching: Realm filename extension matching is ASCII-case-insensitive intent detection, not a substitute for validating file contents.
     TEST_CASE("Realm suffix intent is ASCII case insensitive and not content detection") {
         CHECK(realm_file_kind("Ghost.realm") == RealmFileKind::NativeBinary);
         CHECK(realm_file_kind("Ghost.RLM") == RealmFileKind::NativeBinary);
@@ -30,6 +34,7 @@ TEST_SUITE("CRI078c1_RealmFormat") {
             RealmFileKind::NativeYaml);
     }
 
+    // QA-006 teaching: Native YAML codec preserves document GUID, Realm identity, authored entity order and raw nested component properties.
     TEST_CASE("Native YAML roundtrip preserves identity and ordered authored raw properties") {
         const auto authored = YAML::Load(R"(RealmFileVersion: 1.0
 Settings: {name: Ghost}
@@ -83,6 +88,7 @@ Entities:
         CHECK(*again == *encoded);
     }
 
+    // QA-006 teaching: An empty native Realm remains valid and must clear stale parse-error output from earlier failed calls.
     TEST_CASE("Native YAML supports an empty Realm and clears stale diagnostics") {
         std::string error = "stale";
         const auto bytes = encode_native_realm_yaml(YAML::Load(empty_realm), guid, error);
@@ -98,6 +104,7 @@ Entities:
         CHECK(decoded->authored["Entities"].size() == 0);
     }
 
+    // QA-006 teaching: Missing/malformed or nil document GUID must be rejected on both encode and decode paths.
     TEST_CASE("Both native codec directions reject malformed and nil document identities") {
         const auto authored = YAML::Load(empty_realm);
         for (const auto* invalid : {"", "123", "00000000-0000-0000-0000-000000000000",
@@ -113,6 +120,7 @@ Entities:
         }
     }
 
+    // QA-006 teaching: Reader rejects legacy interchange and ambiguous YAML envelopes rather than guessing which node represents Realm.
     TEST_CASE("Native reader rejects legacy interchange, malformed and ambiguous envelopes") {
         std::string error;
         const std::string valid = native_bytes(valid_header);
@@ -133,6 +141,7 @@ Entities:
         CHECK(error.empty());
     }
 
+    // QA-006 teaching: Alias cycles, undefined YAML references and excessive tree nesting are invalid even if YAML parser accepts syntax.
     TEST_CASE("Native codec rejects ambiguous, undefined and excessively deep raw property trees") {
         std::string error;
         const auto duplicate = "  RealmFileVersion: 1\n  Settings: {name: Test}\n"
@@ -163,6 +172,7 @@ Entities:
         CHECK_FALSE(error.empty());
     }
 
+    // QA-006 teaching: Encoded size and scalar budgets must be enforced before writing or publishing a document.
     TEST_CASE("Native codec rejects oversized bytes and scalar data before publication") {
         std::string error;
         CHECK_FALSE(decode_native_realm_yaml("", error).has_value());
@@ -180,6 +190,7 @@ Entities:
 }
 
 TEST_SUITE("CRI078c2_RealmFormat") {
+    // QA-006 teaching: Generated persistent document GUIDs are unique and accepted by the strict native codec.
     TEST_CASE("Generated persistent native GUIDs are distinct and accepted by the codec") {
         std::string error="stale";
         const auto first=create_realm_document_guid(error);
@@ -196,6 +207,7 @@ TEST_SUITE("CRI078c2_RealmFormat") {
         CHECK(error.empty());
     }
 
+    // QA-006 teaching: Reading a native source should expose original bytes exactly; bad/oversized paths are rejected without silent conversion.
     TEST_CASE("Native source reads retain exact bytes and reject invalid or oversized files") {
         namespace fs=std::filesystem;
         std::string error;
@@ -224,6 +236,7 @@ TEST_SUITE("CRI078c2_RealmFormat") {
 }
 
 TEST_SUITE("CRI078c3_RealmFormat") {
+    // QA-006 teaching: Runtime binary V1 must preserve ordered raw values, tagged/null properties and GUID, not merely reserialize to YAML text.
     TEST_CASE("Binary V1 preserves ordered raw data, tags, nulls and GUID without YAML text storage") {
         const auto payload=YAML::Load(R"(RealmFileVersion: 1.0
 Settings: {name: Test}
@@ -255,6 +268,7 @@ Entities:
         REQUIRE(from_yaml.has_value());
         CHECK(encode_native_realm_binary(from_yaml->authored,guid,error)==bytes);
     }
+    // QA-006 teaching: Every truncated binary prefix, malformed header and trailing byte must fail strict binary parsing.
     TEST_CASE("Binary reader rejects every truncated prefix and malformed header or trailing byte") {
         std::string error;
         const auto good=encode_native_realm_binary(YAML::Load(empty_realm),guid,error);
@@ -273,6 +287,7 @@ Entities:
         CHECK_FALSE(decode_native_realm_binary(empty_realm,error).has_value());
         CHECK(decode_native_realm_binary(*good,error).has_value());CHECK(error.empty());
     }
+    // QA-006 teaching: Binary encoder checks document GUID validity and tree/byte budgets before output to avoid partial publication.
     TEST_CASE("Binary encoding enforces GUID tree and byte budgets") {
         std::string error;
         const auto payload=YAML::Load(empty_realm);
