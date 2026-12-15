@@ -1,3 +1,6 @@
+// QA-006: RealmLoader has TWO intentional contracts: load_archetypes_from_file is a permissive legacy Editor preview reader that can skip malformed siblings; read_authored_realm_* is a strict, all-or-nothing conversion/authoring input parser.
+// TempRealm/HeadlessGuiFixtures own isolated YAML, native YAML (.realmy/.rlmy), binary (.realm/.rlm) and runtime-export test paths. Reflection/asset preview helpers are test-scoped; strict structural validation alone does NOT instantiate a game or load images.
+// Later Planar2D conversion cases exercise project-root containment, typed fields, texture verification and staged runtime publication. Unknown user files must never be silently overwritten; successful staged output and native authored source have distinct identities.
 #include <Salix/management/RealmFormat.h>
 // Tests for Editor/management/RealmLoader.
 #ifndef IMGUI_DEFINE_MATH_OPERATORS
@@ -24,42 +27,52 @@ using namespace EditorCri;
 auto load(TempRealm& f, const std::string& yaml) { return load_archetypes_from_file(f.write(yaml)); }
 }
 TEST_SUITE("EditorCRI001_RealmLoader") {
+    // QA-006 teaching: Permissive legacy preview load of a nonexistent YAML path returns an empty archetype vector, not fabricated entities.
     TEST_CASE("CRI001 RealmLoader: missing file returns empty") {
         TempRealm f; CHECK(load_archetypes_from_file(f.path()).empty());
     }
 
+    // QA-006 teaching: Malformed YAML parse failure must return an empty model rather than throwing into editor event processing.
     TEST_CASE("CRI001 RealmLoader: invalid YAML returns empty") {
         TempRealm f; CHECK(load(f,"Entities: [").empty());
     }
 
+    // QA-006 teaching: Missing Entities key or a map instead of an entity sequence is invalid for legacy preview input.
     TEST_CASE("CRI001 RealmLoader: missing or nonsequence Entities rejected") {
         TempRealm f; CHECK(load(f,"Other: []").empty()); CHECK(load(f,"Entities: {name: Bad}").empty());
     }
 
+    // QA-006 teaching: A syntactically valid empty Entities sequence represents an intentionally empty authored world.
     TEST_CASE("CRI001 RealmLoader: empty entity sequence accepted") {
         TempRealm f; CHECK(load(f,"Entities: []").empty());
     }
 
+    // QA-006 teaching: Entity ID/name must survive parsing and absent parent defaults to invalid root identity.
     TEST_CASE("CRI001 RealmLoader: identity and root defaults preserved") {
         TempRealm f; auto r=load(f,"Entities: [{name: Root, id: 10001}]"); REQUIRE(r.size()==1); CHECK(r[0].name=="Root"); CHECK(r[0].id==id(10001)); CHECK_FALSE(r[0].parent_id.is_valid());
     }
 
+    // QA-006 teaching: Legacy preview reader may skip malformed entity records while retaining a valid later sibling; not the strict conversion policy.
     TEST_CASE("CRI001 RealmLoader: invalid entities skipped without dropping valid siblings") {
         TempRealm f; auto r=load(f,"Entities: [bad, {name: NoId}, {id: 3}, {name: BadId, id: nope}, {name: Good, id: 9}]"); REQUIRE(r.size()==1); CHECK(r[0].id==id(9));
     }
 
+    // QA-006 teaching: An authored forward parent ID can be preserved, while self-parenting is corrected to a safe root.
     TEST_CASE("CRI001 RealmLoader: parent references and self parenting") {
         TempRealm f; auto r=load(f,"Entities: [{name: Child, id: 2, parent: 1}, {name: Self, id: 3, parent: 3}, {name: Root, id: 1, parent: null}]"); REQUIRE(r.size()==3); CHECK(r[0].parent_id==id(1)); CHECK_FALSE(r[1].parent_id.is_valid()); CHECK_FALSE(r[2].parent_id.is_valid());
     }
 
+    // QA-006 teaching: Element ID, owner, duplication policy and display name are metadata; only reflected/user fields remain in property YAML.
     TEST_CASE("CRI001 RealmLoader: element metadata separated from property YAML") {
         TempRealm f; auto r=load(f,"Entities: [{name: E, id: 1, elements: {Transform: {id: 2, name: Local, allows_duplication: false, position: {x: 1,y: 2,z: 3}}}}]"); REQUIRE(r.size()==1); REQUIRE(r[0].elements.size()==1); const auto& e=r[0].elements[0]; CHECK(e.id==id(2)); CHECK(e.owner_id==id(1)); CHECK(e.name=="Local"); CHECK_FALSE(e.allows_duplication); CHECK_FALSE(e.data["id"]); CHECK_FALSE(e.data["allows_duplication"]); CHECK(e.data["position"]["x"].as<int>()==1);
     }
 
+    // QA-006 teaching: Unregistered component type and nested payload remain authored raw YAML so Editor does not erase future-version data.
     TEST_CASE("CRI001 RealmLoader: unknown component data and legacy name preserved") {
         TempRealm f; auto r=load(f,"Entities: [{name: E, id: 1, elements: {FutureType: {id: 2, payload: [4,5]}}}]"); REQUIRE(r.size()==1); REQUIRE(r[0].elements.size()==1); const auto& e=r[0].elements[0]; CHECK(e.type_name=="FutureType"); CHECK(e.name=="FutureType"); CHECK(e.data["name"].as<std::string>()=="FutureType"); CHECK(e.allows_duplication); CHECK(e.data["payload"][1].as<int>()==5);
     }
 
+    // QA-006 teaching: A malformed element record is skipped independently, leaving its valid owner and good sibling components.
     TEST_CASE("CRI001 RealmLoader: malformed elements skipped independently") {
         TempRealm f; auto r=load(f,"Entities: [{name: E, id: 1, elements: {Bad: 3, Missing: {name: X}, Invalid: {id: nope}, BadFlag: {id: 4, allows_duplication: nope}, Good: {id: 5}}}]"); REQUIRE(r.size()==1); REQUIRE(r[0].elements.size()==1); CHECK(r[0].elements[0].id==id(5));
     }
@@ -71,42 +84,52 @@ using namespace EditorCri;
 }
 TEST_SUITE("EditorCRI007_RealmLoader") {
     using namespace EditorCri;
+    // QA-006 teaching: Root YAML of the wrong node kind cannot be interpreted as an Entities document.
     TEST_CASE("CRI007 RealmLoader: non scalar root yields empty model") {
         TempRealm f; CHECK(load(f,"[1, 2, 3]").empty());
     }
 
+    // QA-006 teaching: Invalid parent encoding falls back to root for permissive preview, without changing valid identity.
     TEST_CASE("CRI007 RealmLoader: malformed parent field falls back to root") {
         TempRealm f; auto r=load(f,"Entities: [{name: Root, id: 11, parent: invalid}]"); REQUIRE(r.size()==1); CHECK_FALSE(r[0].parent_id.is_valid());
     }
 
+    // QA-006 teaching: Zero parent ID is the explicit no-parent/root sentinel.
     TEST_CASE("CRI007 RealmLoader: zero parent is treated as root") {
         TempRealm f; auto r=load(f,"Entities: [{name: Root, id: 11, parent: 0}]"); REQUIRE(r.size()==1); CHECK_FALSE(r[0].parent_id.is_valid());
     }
 
+    // QA-006 teaching: Full-width SimpleGuid beyond 32 bits must retain identity without narrowing during YAML parse.
     TEST_CASE("CRI007 RealmLoader: uint64 identity beyond 32 bits survives loading") {
         TempRealm f; auto r=load(f,"Entities: [{name: Large, id: 4294967297, parent: 4294967296}]"); REQUIRE(r.size()==1); CHECK(r[0].id==id(4294967297ULL)); CHECK(r[0].parent_id==id(4294967296ULL));
     }
 
+    // QA-006 teaching: Empty elements mapping is legal; parent entity must not be discarded for lacking components.
     TEST_CASE("CRI007 RealmLoader: empty elements mapping preserves entity") {
         TempRealm f; auto r=load(f,"Entities: [{name: E, id: 11, elements: {}}]"); REQUIRE(r.size()==1); CHECK(r[0].elements.empty());
     }
 
+    // QA-006 teaching: Wrong-shaped elements section is skipped while the surrounding valid entity remains loadable.
     TEST_CASE("CRI007 RealmLoader: nonmapping elements are ignored without dropping entity") {
         TempRealm f; auto r=load(f,"Entities: [{name: E, id: 11, elements: [one,two]}]"); REQUIRE(r.size()==1); CHECK(r[0].elements.empty());
     }
 
+    // QA-006 teaching: Nested component maps/sequences remain structured YAML rather than flattening values into strings.
     TEST_CASE("CRI007 RealmLoader: nested component data remains structured") {
         TempRealm f; auto r=load(f,"Entities: [{name: E, id: 11, elements: {Future: {id: 21, settings: {enabled: true, list: [a,b]}}}}]"); REQUIRE(r.size()==1); REQUIRE(r[0].elements.size()==1); auto n=r[0].elements[0].data["settings"]; CHECK(n["enabled"].as<bool>()); CHECK(n["list"][1].as<std::string>()=="b");
     }
 
+    // QA-006 teaching: Invalid element display name skips just that malformed component instead of dropping the containing entity.
     TEST_CASE("CRI007 RealmLoader: invalid element name skips only malformed component") {
         TempRealm f; auto r=load(f,"Entities: [{name: E, id: 11, elements: {Bad: {id: 21, name: [a,b]}, Good: {id: 22}}}]"); REQUIRE(r.size()==1); REQUIRE(r[0].elements.size()==1); CHECK(r[0].elements[0].id==id(22));
     }
 
+    // QA-006 teaching: Parsed components receive the full GUID of their actual parent; same type in two entities must not alias owner.
     TEST_CASE("CRI007 RealmLoader: owner IDs assigned to components in separate entities") {
         TempRealm f; auto r=load(f,"Entities: [{name: A, id: 11, elements: {Transform: {id: 21}}}, {name: B, id: 12, elements: {Transform: {id: 22}}}]"); REQUIRE(r.size()==2); REQUIRE(r[0].elements.size()==1); REQUIRE(r[1].elements.size()==1); CHECK(r[0].elements[0].owner_id==id(11)); CHECK(r[1].elements[0].owner_id==id(12));
     }
 
+    // QA-006 teaching: Separate calls to legacy parser create independent YAML nodes so edits to one result do not mutate the other.
     TEST_CASE("CRI007 RealmLoader: repeated loads do not share mutable YAML nodes") {
         TempRealm f; auto path=f.write("Entities: [{name: E, id: 11, elements: {Transform: {id: 21, name: Original}}}]"); auto a=load_archetypes_from_file(path),b=load_archetypes_from_file(path); REQUIRE(a.size()==1); REQUIRE(b.size()==1); a[0].elements[0].data["name"]="Edited"; CHECK(b[0].elements[0].data["name"].as<std::string>()=="Original");
     }
@@ -115,42 +138,52 @@ TEST_SUITE("EditorCRI007_RealmLoader") {
 
 TEST_SUITE("EditorCRI011_RealmLoader") {
     using namespace EditorCri;
+    // QA-006 teaching: Zero/invalid entity ID is rejected without preventing independently valid siblings from being loaded.
     TEST_CASE("CRI011 RealmLoader: zero entity identity rejected while valid siblings load") {
         TempRealm f;auto r=load(f,"Entities: [{name: Invalid, id: 0}, {name: Valid, id: 11}]");REQUIRE(r.size()==1);CHECK(r[0].id==id(11));
     }
 
+    // QA-006 teaching: Duplicate entity ID must preserve first fully parsed record and avoid a later overwrite.
     TEST_CASE("CRI011 RealmLoader: duplicate entity identity preserves first complete record") {
         TempRealm f;auto r=load(f,"Entities: [{name: First, id: 11}, {name: Duplicate, id: 11}, {name: Next, id: 12}]");REQUIRE(r.size()==2);CHECK(r[0].name=="First");CHECK(r[1].id==id(12));
     }
 
+    // QA-006 teaching: A rejected duplicate entity cannot reserve component IDs that a later valid entity needs.
     TEST_CASE("CRI011 RealmLoader: duplicate entity cannot reserve component IDs from later valid entities") {
         TempRealm f;auto r=load(f,"Entities: [{name: First, id: 11}, {name: Duplicate, id: 11, elements: {Transform: {id: 21}}}, {name: Valid, id: 12, elements: {Transform: {id: 21}}}]");REQUIRE(r.size()==2);REQUIRE(r[1].elements.size()==1);CHECK(r[1].elements[0].owner_id==id(12));
     }
 
+    // QA-006 teaching: Invalid zero component ID is skipped but the containing entity survives with valid components.
     TEST_CASE("CRI011 RealmLoader: invalid zero component does not discard valid owner") {
         TempRealm f;auto r=load(f,"Entities: [{name: Root, id: 11, elements: {Bad: {id: 0}, Good: {id: 21}}}]");REQUIRE(r.size()==1);REQUIRE(r[0].elements.size()==1);CHECK(r[0].elements[0].id==id(21));
     }
 
+    // QA-006 teaching: Duplicate component GUID inside one owner retains first entry rather than introducing ambiguity.
     TEST_CASE("CRI011 RealmLoader: duplicate component IDs within one entity preserve first") {
         TempRealm f;auto r=load(f,"Entities: [{name: Root, id: 11, elements: {First: {id: 21, name: Original}, Second: {id: 21, name: Duplicate}}}]");REQUIRE(r.size()==1);REQUIRE(r[0].elements.size()==1);CHECK(r[0].elements[0].type_name=="First");CHECK(r[0].elements[0].name=="Original");
     }
 
+    // QA-006 teaching: Component GUID collision across owners must not produce an aliased element lookup.
     TEST_CASE("CRI011 RealmLoader: duplicate component IDs across owners preserve unique lookup") {
         TempRealm f;auto r=load(f,"Entities: [{name: A, id: 11, elements: {Transform: {id: 21}}}, {name: B, id: 12, elements: {Sprite2D: {id: 21}, Camera: {id: 22}}}]");REQUIRE(r.size()==2);REQUIRE(r[0].elements.size()==1);REQUIRE(r[1].elements.size()==1);CHECK(r[0].elements[0].owner_id==id(11));CHECK(r[1].elements[0].id==id(22));
     }
 
+    // QA-006 teaching: Malformed component cannot reserve an ID in the global parser bookkeeping.
     TEST_CASE("CRI011 RealmLoader: malformed component does not reserve its ID") {
         TempRealm f;auto r=load(f,"Entities: [{name: Root, id: 11, elements: {Bad: {id: 21, name: [bad]}, Good: {id: 21, name: Valid}}}]");REQUIRE(r.size()==1);REQUIRE(r[0].elements.size()==1);CHECK(r[0].elements[0].name=="Valid");
     }
 
+    // QA-006 teaching: Malformed entity name means its GUID cannot reserve a slot against later valid entity.
     TEST_CASE("CRI011 RealmLoader: malformed entity name does not reserve its ID") {
         TempRealm f;auto r=load(f,"Entities: [{name: [bad], id: 11}, {name: Valid, id: 11}]");REQUIRE(r.size()==1);CHECK(r[0].name=="Valid");
     }
 
+    // QA-006 teaching: Sequence-shaped component value is invalid here; skip it without discarding other component mappings.
     TEST_CASE("CRI011 RealmLoader: sequence component key skips only invalid component") {
         TempRealm f;auto r=load(f,"Entities:\n - name: Root\n   id: 11\n   elements:\n     ? [Bad, Key]\n     : {id: 21}\n     Good: {id: 22}\n");REQUIRE(r.size()==1);REQUIRE(r[0].elements.size()==1);CHECK(r[0].elements[0].id==id(22));
     }
 
+    // QA-006 teaching: Null component node cannot be treated as an empty valid component with a made-up ID.
     TEST_CASE("CRI011 RealmLoader: null component key skips only invalid component") {
         TempRealm f;auto r=load(f,"Entities: [{name: Root, id: 11, elements: {null: {id: 21}, Good: {id: 22}}}]");REQUIRE(r.size()==1);REQUIRE(r[0].elements.size()==1);CHECK(r[0].elements[0].type_name=="Good");
     }
@@ -215,6 +248,7 @@ struct LoaderOutputGuard {
 TEST_SUITE("EditorCRI044_RealmLoader") {
     using namespace EditorCri;
 
+    // QA-006 teaching: A failed diagnostic stream before parsing returns empty and reports the unexpected diagnostic failure.
     TEST_CASE("CRI044 RealmLoader: failed diagnostic stream before parsing returns empty and reports unexpected error") {
         TempRealm file;
         const auto path=file.write("Entities: [{name: Root, id: 11}]");
@@ -240,6 +274,7 @@ TEST_SUITE("EditorCRI044_RealmLoader") {
         CHECK(result[0].name=="Root");
     }
 
+    // QA-006 teaching: Failure writing completion diagnostics after parsing should retain already parsed valid records, not discard work.
     TEST_CASE("CRI044 RealmLoader: failed completion diagnostic retains already parsed records") {
         TempRealm file;
         const auto path=file.write("Entities: [{name: Root, id: 11, elements: {Transform: {id: 21, name: Local}}}, {name: Child, id: 12, parent: 11}]");
@@ -269,6 +304,7 @@ TEST_SUITE("EditorCRI044_RealmLoader") {
 
 TEST_SUITE("CRI077e1") {
     using namespace EditorCri;
+    // QA-006 teaching: Strict conversion parser preserves entire ordered entity/component structure, authored metadata and raw nested properties.
     TEST_CASE("Strict conversion reader preserves ordered authored structure and metadata") {
         TempRealm f;
         const std::string source=R"yaml(RealmFileVersion: 1.0
@@ -321,6 +357,7 @@ Entities:
         CHECK(again.document->entities[0].elements[0].data["future"][0].as<std::string>()=="a");
     }
 
+    // QA-006 teaching: Valid empty authored document is distinguishable from missing/malformed file instead of returning indistinguishable empty vector.
     TEST_CASE("Strict conversion reader distinguishes empty data from missing or invalid documents") {
         TempRealm f;
         auto missing=read_authored_realm_for_conversion(f.path());
@@ -339,6 +376,7 @@ Entities:
         }
     }
 
+    // QA-006 teaching: Strict parser rejects a malformed record as a whole even when other sibling records would be salvageable by preview loader.
     TEST_CASE("Strict conversion reader rejects malformed records without salvaging siblings") {
         TempRealm f;
         for(const auto* source : {
@@ -364,6 +402,7 @@ Entities:
         REQUIRE(permissive.size()==1);CHECK(permissive[0].id==id(1));
     }
 
+    // QA-006 teaching: Strict conversion rejects malformed, missing or cyclic parent references before publishing document.
     TEST_CASE("Strict conversion reader rejects malformed missing and cyclic parents") {
         TempRealm f;
         for(const auto* source : {
@@ -379,6 +418,7 @@ Entities:
         }
     }
 
+    // QA-006 teaching: Camera selection must be unambiguous, valid and correctly typed; malformed selection is not default-camera fallback.
     TEST_CASE("Strict conversion reader rejects ambiguous or malformed Camera selection") {
         TempRealm f;
         for(const auto* source : {
@@ -431,6 +471,7 @@ namespace {
 }
 TEST_SUITE("CRI077e2") {
     using namespace EditorCri;
+    // QA-006 teaching: Planar semantic preflight accepts known built-in component fields structurally without trying to load actual asset files.
     TEST_CASE("Planar semantic preflight accepts built-in properties without loading assets") {
         PlanarConversionInput f;
         auto result=f.read(f.source("texture_path: Assets/Images/ghost.png, width: 8, height: 8, "
@@ -451,6 +492,7 @@ TEST_SUITE("CRI077e2") {
         CHECK(ghost.elements[2].data["sorting_layer"].as<int>()==-3);
         CHECK(ghost.elements[2].data["flip_h"].as<bool>());
     }
+    // QA-006 teaching: Unknown component types or property keys cannot be silently converted into a different runtime schema.
     TEST_CASE("Planar semantic preflight rejects unknown components and properties") {
         PlanarConversionInput f;
         f.rejects(f.source("texture_path: Assets/Images/ghost.png, typo: 2"),"unsupported field 'typo'");
@@ -460,6 +502,7 @@ TEST_SUITE("CRI077e2") {
         f.rejects("Entities: [{id: 11, name: Camera, elements: {Camera: {id: 21, active: true, projection_mode: Orthographic}}}]",
             "explicit Transform and BoxCollider required");
     }
+    // QA-006 teaching: Invalid vector tuples, nonfinite numeric values or malformed Sprite2D properties block planar conversion.
     TEST_CASE("Planar semantic preflight rejects invalid numeric tuples and sprite fields") {
         PlanarConversionInput f;
         const std::string prefix="texture_path: Assets/Images/ghost.png, ";
@@ -473,6 +516,7 @@ TEST_SUITE("CRI077e2") {
                 "active: true, projection_mode: Orthographic",transform),"Transform");
         f.rejects("Entities: [{id: 11, name: Camera, elements: {Transform: {id: 21}, BoxCollider: {id: 22, size: {x: 0, y: 1, z: 1}}, Camera: {id: 23, active: true, projection_mode: Orthographic}}}]","BoxCollider");
     }
+    // QA-006 teaching: Selected Camera must meet explicit planar projection/ownership rules rather than silently flatten spatial settings.
     TEST_CASE("Planar semantic preflight rejects invalid selected Camera policy") {
         PlanarConversionInput f;
         const std::string sprite="texture_path: Assets/Images/ghost.png";
@@ -484,6 +528,7 @@ TEST_SUITE("CRI077e2") {
             "active: true, projection_mode: Orthographic, field_of_view: .nan"})
             f.rejects(f.source(sprite,camera),"Camera");
     }
+    // QA-006 teaching: Texture references must remain within the approved project root and point to available source; no directory escape.
     TEST_CASE("Planar semantic preflight rejects missing or escaping texture references") {
         PlanarConversionInput f;
         for(const auto* value : {"''", "'C:/ghost.png'", "'/Assets/Images/ghost.png'",
@@ -512,6 +557,7 @@ namespace {
 }
 TEST_SUITE("CRI077e3a") {
     using namespace EditorCri;
+    // QA-006 teaching: Detached conversion constructs built-in live components with authored IDs/properties/owner links without loading GPU assets.
     TEST_CASE("Detached conversion constructs built-in properties identities and ownership without loading assets") {
         PlanarConversionInput f;
         const auto source=R"yaml(RealmFileVersion: 1.0
@@ -602,6 +648,7 @@ Entities:
         CHECK(unchanged==source);
     }
 
+    // QA-006 teaching: Forward parent references and signed local TRS must survive detached hierarchy reconstruction in two passes.
     TEST_CASE("Detached conversion preserves local signed TRS with forward parent references") {
         PlanarConversionInput f;
         auto result=build_conversion(f,R"yaml(Entities:
@@ -631,6 +678,7 @@ Entities:
         CHECK(result.realm->get_main_camera_entity_id()==id(14));
     }
 
+    // QA-006 teaching: A selected nonplanar Camera is rejected after structurally valid input instead of coerced into planar output.
     TEST_CASE("Detached conversion rejects nonplanar selected Camera after successful input preflight") {
         PlanarConversionInput f;
         const auto source=R"yaml(Entities:
@@ -645,6 +693,7 @@ Entities:
         INFO(recovery.error);REQUIRE(recovery.realm);CHECK(recovery.document.has_value());
     }
 
+    // QA-006 teaching: Invalid rendering settings or source input must reject before publishing any partially initialized Realm.
     TEST_CASE("Detached conversion rejects invalid settings and input without publishing partial Realm") {
         PlanarConversionInput f;
         const auto source=f.source("texture_path: Assets/Images/ghost.png");
@@ -665,6 +714,7 @@ Entities:
         CHECK_FALSE(broken.realm);CHECK_FALSE(broken.document.has_value());CHECK_FALSE(broken.error.empty());
     }
 
+    // QA-006 teaching: Excess hierarchy depth and nonfinite composed world transforms must be rejected to prevent unsafe planar geometry.
     TEST_CASE("Detached conversion bounds depth and rejects nonfinite composed world geometry") {
         PlanarConversionInput f;
         const auto overflow=R"yaml(Entities:
@@ -706,6 +756,7 @@ namespace {
 }
 TEST_SUITE("CRI077e3b") {
     using namespace EditorCri;
+    // QA-006 teaching: Asset verification is rooted at an explicit project directory, uses a fresh test cache and must not issue draw calls.
     TEST_CASE("Conversion asset verification uses explicit project root, fresh cache and no draw calls") {
         PlanarConversionInput f;
         ConversionTextureProbe renderer;
@@ -735,6 +786,7 @@ TEST_SUITE("CRI077e3b") {
         check(1);check(2);
     }
 
+    // QA-006 teaching: Failed texture load or a decoded image size conflicting with authored hint must block conversion.
     TEST_CASE("Conversion asset verification rejects load failures and conflicting decoded dimension hints") {
         PlanarConversionInput f;
         ConversionTextureProbe renderer;
@@ -758,6 +810,7 @@ TEST_SUITE("CRI077e3b") {
         CHECK(renderer.paths.size()==4);
     }
 
+    // QA-006 teaching: Invalid inherited sprite geometry is rejected even if the sprite is currently hidden; no invalid runtime output.
     TEST_CASE("Conversion asset verification rejects incompatible inherited sprite geometry even when hidden") {
         PlanarConversionInput f;
         ConversionTextureProbe renderer;
@@ -784,6 +837,7 @@ TEST_SUITE("CRI077e3b") {
         CHECK(renderer.planar_sprite_calls==0);
     }
 
+    // QA-006 teaching: Malformed authored source is rejected before requesting renderer texture acquisition.
     TEST_CASE("Conversion asset verification rejects invalid source before touching renderer") {
         PlanarConversionInput f;
         ConversionTextureProbe renderer;
@@ -798,6 +852,7 @@ TEST_SUITE("CRI077e3b") {
 
 TEST_SUITE("CRI077e5a") {
     using namespace EditorCri;
+    // QA-006 teaching: Staging creates a nonempty runtime archive in an owned temp directory, and cleanup removes only fixture-owned staging paths.
     TEST_CASE("Staging writes a nonempty runtime archive then removes only its own temporary directory") {
         namespace fs=std::filesystem;
         PlanarConversionInput f;
@@ -834,6 +889,7 @@ TEST_SUITE("CRI077e5a") {
         }
     }
 
+    // QA-006 teaching: Staging rejects missing/nonabsolute/file parents before loading assets or writing any output archive.
     TEST_CASE("Staging rejects missing, relative and file parents without loading textures or writing output") {
         namespace fs=std::filesystem;
         PlanarConversionInput f;
@@ -850,6 +906,7 @@ TEST_SUITE("CRI077e5a") {
         CHECK_FALSE(fs::exists(missing));CHECK(read_text(path)==source);
     }
 
+    // QA-006 teaching: Bad authored structure or required asset load failure leaves no staged archive.
     TEST_CASE("Staging rejects bad authored input and asset failures before creating an archive") {
         namespace fs=std::filesystem;
         PlanarConversionInput f;
@@ -904,6 +961,7 @@ namespace {
 }
 TEST_SUITE("CRI077e5b") {
     using namespace EditorCri;
+    // QA-006 teaching: Private roundtrip reload preserves hierarchy, built-in values, component/entity visibility, camera and logical sprite dimensions.
     TEST_CASE("Private roundtrip preserves hierarchy, built-in values, visibility, camera and logical sprite geometry") {
         namespace fs=std::filesystem;
         PlanarConversionInput f;
@@ -938,6 +996,7 @@ Entities:
         }
     }
 
+    // QA-006 teaching: Reload-only asset failure or changed decoded texture dimensions must reject output, then permit recovery with valid data.
     TEST_CASE("Private roundtrip rejects reload-only texture failure or changed decoded dimensions and recovers") {
         namespace fs=std::filesystem;
         PlanarConversionInput f;
@@ -1001,6 +1060,7 @@ namespace {
 }
 TEST_SUITE("CRI077e5c") {
     using namespace EditorCri;
+    // QA-006 teaching: Create-only runtime publication moves exact verified staged bytes, and subsequent reload from destination works independently.
     TEST_CASE("Create-only publication moves exact verified bytes and supports independent runtime reload") {
         namespace fs=std::filesystem;
         PlanarConversionInput f;
@@ -1046,6 +1106,7 @@ TEST_SUITE("CRI077e5c") {
         CHECK(independent.destroyed==1);
     }
 
+    // QA-006 teaching: Occupied, invalid or outside-project destination is rejected before texture acquisition; no unintended overwrite.
     TEST_CASE("Publication rejects occupied, invalid and out-of-tree destinations before texture acquisition") {
         namespace fs=std::filesystem;
         PlanarConversionInput f;
@@ -1075,6 +1136,7 @@ TEST_SUITE("CRI077e5c") {
         CHECK(std::distance(fs::directory_iterator(parent),fs::directory_iterator{})==2);
     }
 
+    // QA-006 teaching: Reload-only failure or semantic mismatch blocks final publication and leaves a clean retry path.
     TEST_CASE("Publication fails closed on reload-only failure and semantic mismatch, then recovers") {
         namespace fs=std::filesystem;
         PlanarConversionInput f;
@@ -1100,6 +1162,7 @@ TEST_SUITE("CRI077e5c") {
         CHECK(std::distance(fs::directory_iterator(parent),fs::directory_iterator{})==1);
     }
 
+    // QA-006 teaching: Concurrent competitor creating the destination during staged reload prevents clobbering its bytes.
     TEST_CASE("Competing destination created during reload is never overwritten") {
         namespace fs=std::filesystem;
         PlanarConversionInput f;
@@ -1120,6 +1183,7 @@ TEST_SUITE("CRI077e5c") {
         CHECK(std::distance(fs::directory_iterator(parent),fs::directory_iterator{})==1);
     }
 
+    // QA-006 teaching: After publication, nonempty cleanup directory may produce warning but must not delete unrelated files.
     TEST_CASE("Post-publication nonempty stage cleanup reports warning without deleting unrelated file") {
         namespace fs=std::filesystem;
         PlanarConversionInput f;
@@ -1147,6 +1211,7 @@ TEST_SUITE("CRI077e5c") {
 
 TEST_SUITE("CRI077g1_Preview") {
     using namespace EditorCri;
+    // QA-006 teaching: Saved Ghost preview should reconstruct local hierarchy and separate visibility in strict conversion without changing authored source.
     TEST_CASE("Saved Ghost preview retains local hierarchy and independent visibility like strict conversion") {
         PlanarConversionInput f;
         const std::string source=R"yaml(Settings: {name: Ghost preview}
@@ -1194,6 +1259,7 @@ Entities:
 
 TEST_SUITE("CRI077j_Starter") {
     using namespace EditorCri;
+    // QA-006 teaching: Generated authored starter should pass strict conversion and publication even with no optional textures.
     TEST_CASE("Generated authored starter passes strict conversion and verified publication without assets") {
         namespace fs=std::filesystem;
         TempRealm temp;
@@ -1228,6 +1294,7 @@ TEST_SUITE("CRI077j_Starter") {
 
 TEST_SUITE("CRI077h1_Draft") {
     using namespace EditorCri;
+    // QA-006 teaching: Draft Save captures current authored edits and can reopen them without resetting an unrelated dirty snapshot or original input source.
     TEST_CASE("Draft saves current authored edits and reopens without resetting dirty snapshot or source") {
         namespace fs=std::filesystem;
         TempRealm temp;
@@ -1281,6 +1348,7 @@ Entities:
         CHECK(std::distance(fs::directory_iterator(parent),fs::directory_iterator{})==1);
     }
 
+    // QA-006 teaching: Unrepresentable hierarchy or component data must fail draft publication without bytes on disk; corrected input can recover.
     TEST_CASE("Draft rejects unrepresentable hierarchy and components without publication then recovers") {
         namespace fs=std::filesystem;
         TempRealm temp;
@@ -1317,6 +1385,7 @@ Entities:
         CHECK(fs::is_regular_file(output));
     }
 
+    // QA-006 teaching: Empty authored Realm is a valid draft; already occupied or outside destination must be refused.
     TEST_CASE("Draft supports empty authored world and refuses existing or outside targets") {
         namespace fs=std::filesystem;
         TempRealm temp;
@@ -1339,6 +1408,7 @@ Entities:
 
 TEST_SUITE("CRI078c2_RealmLoader") {
     using namespace EditorCri;
+    // QA-006 teaching: Path-aware native YAML strict read validates suffix, envelope, persistent document GUID and invalid graph without mutating output identity on failure.
     TEST_CASE("Path-aware strict read preserves native identity and rejects wrong suffix or graph") {
         const std::string guid="12345678-90ab-4cde-8123-456789abcdef";
         const auto payload=YAML::Load("RealmFileVersion: 1.0\nSettings: {name: Native}\nEntities: [{id: 12, name: Child, parent: 11}, {id: 11, name: Parent}]\n");
@@ -1372,6 +1442,7 @@ TEST_SUITE("CRI078c2_RealmLoader") {
         CHECK(identity.empty());
     }
 
+    // QA-006 teaching: Native authored starter can be converted through the explicit route while legacy recovery reader preserves its existing semantics.
     TEST_CASE("Native file conversion accepts a valid authored starter while recovery vector retains its contract") {
         namespace fs=std::filesystem;
         TempRealm temp;
@@ -1402,6 +1473,7 @@ TEST_SUITE("CRI078c2_RealmLoader") {
 
 TEST_SUITE("CRI078c3_RealmLoader") {
     using namespace EditorCri;
+    // QA-006 teaching: Path-aware binary reader validates native binary envelope/suffix/document GUID; arbitrary YAML/text cannot masquerade as binary.
     TEST_CASE("Binary path-aware strict read preserves native identity and rejects wrong suffix or graph") {
         const std::string guid="12345678-90ab-4cde-8123-456789abcdef";
         const auto payload=YAML::Load("RealmFileVersion: 1.0\nSettings: {name: Native}\nEntities: [{id: 12, name: Child, parent: 11}, {id: 11, name: Parent}]\n");
@@ -1435,6 +1507,7 @@ TEST_SUITE("CRI078c3_RealmLoader") {
         CHECK(identity.empty());
     }
 
+    // QA-006 teaching: Native binary authored starter can feed strict conversion without breaking the separate recovery-vector reader contract.
     TEST_CASE("Binary file conversion accepts a valid authored starter while recovery vector retains its contract") {
         namespace fs=std::filesystem;
         TempRealm temp;
