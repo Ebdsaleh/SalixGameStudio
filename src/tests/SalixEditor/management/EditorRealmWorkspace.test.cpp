@@ -1,3 +1,6 @@
+// QA-006: EditorRealmWorkspace is a multi-document authored Realm editor, not a live game Realm manager. WorkspaceFixture owns an isolated Assets/Realms tree, registered types, exact source bytes and per-document EditorRealmManager/RealmSnapshot.
+// Opening canonical aliases reuses an already-open in-memory document; dirty edits, unknown YAML, native GUIDs and external byte conflicts must survive switching or failed save.
+// New documents have distinct session IDs, start dirty and require Save As. Native YAML (.realmy/.rlmy), native binary (.realm/.rlm), and legacy authored YAML are intentionally different persistence formats; runtime export is a separate route.
 #include <Salix/management/RealmFormat.h>
 #include <Editor/management/RealmLoader.h>
 #include "../fixtures/ArchetypeFixtures.h"
@@ -41,6 +44,7 @@ namespace {
 
 TEST_SUITE("CRI077h3a_Workspace") {
     using namespace EditorCri;
+    // QA-006 teaching: Opening two authored files with overlapping entity GUIDs creates distinct document managers/snapshots, preserves each dirty edit and leaves CWD/process root untouched.
     TEST_CASE("Two authored documents retain isolated manager, snapshot and overlapping IDs") {
         WorkspaceFixture f;
         const auto a=f.write(f.realms/"A.realm",f.authored("Alpha"));
@@ -90,6 +94,7 @@ TEST_SUITE("CRI077h3a_Workspace") {
         CHECK(fs::current_path()==cwd);CHECK(g_project_root_path==root);
     }
 
+    // QA-006 teaching: Canonical path aliases reactivate an already-open in-memory document and retain unsaved edits even if disk bytes have changed externally.
     TEST_CASE("Open existing alias activates retained edits instead of reloading changed disk bytes") {
         WorkspaceFixture f;
         const auto a=f.write(f.realms/"A.realm",f.authored("Alpha"));
@@ -116,6 +121,7 @@ TEST_SUITE("CRI077h3a_Workspace") {
         CHECK_FALSE(workspace.activate(0));CHECK(workspace.active_document()==first);
     }
 
+    // QA-006 teaching: Malformed, duplicate-key, runtime-export or out-of-root opens must fail without touching active/inactive dirty document state.
     TEST_CASE("Malformed or outside Realm open leaves active and inactive dirty records untouched") {
         WorkspaceFixture f;
         const auto a=f.write(f.realms/"A.realm",f.authored("Alpha"));
@@ -143,6 +149,7 @@ TEST_SUITE("CRI077h3a_Workspace") {
         REQUIRE(workspace.activate(first->id()));CHECK(first->name()=="Dirty A");
     }
 
+    // QA-006 teaching: Document equality tracks order, authored metadata and unknown nested YAML; transient UI Modified flags alone do not create a file change.
     TEST_CASE("Document baseline detects order, metadata and unknown property changes independent of UI states") {
         WorkspaceFixture f;
         const auto source=f.write(f.realms/"A.realm",f.authored("Alpha"));
@@ -172,6 +179,7 @@ TEST_SUITE("CRI077h3a_Workspace") {
 #include <Editor/management/RealmLoader.h>
 TEST_SUITE("CRI077h3c1_RealmSave") {
     using namespace EditorCri;
+    // QA-006 teaching: Saving the active authored file rebases only that document's source bytes/snapshot, preserving unknown raw YAML and another inactive document's edits.
     TEST_CASE("Existing authored source save rebases only active document and preserves raw unknown data") {
         WorkspaceFixture f;
         const auto a=f.write(f.realms/"A.realm",f.authored("Alpha"));
@@ -205,6 +213,7 @@ TEST_SUITE("CRI077h3c1_RealmSave") {
         CHECK(f.read(a)==saved_bytes);CHECK(manager->get_snapshot()==saved_snapshot);
     }
 
+    // QA-006 teaching: An externally modified file or invalid/occupied Save As target cannot overwrite original bytes, pending edits or snapshot; a genuinely new destination recovers.
     TEST_CASE("Conflict and failed Save As preserve bytes edits and snapshot; fresh Save As recovers") {
         WorkspaceFixture f;
         const auto a=f.write(f.realms/"A.yaml",f.authored("Alpha"));
@@ -239,6 +248,7 @@ TEST_SUITE("CRI077h3c1_RealmSave") {
         CHECK(f.read(new_source)==bytes);
     }
 
+    // QA-006 teaching: Duplicate component representations that cannot be serialized safely must fail closed without overwriting the existing source or creating a Save As file.
     TEST_CASE("Unrepresentable duplicate component fails without overwriting existing authored bytes") {
         WorkspaceFixture f;const auto a=f.write(f.realms/"A.yaml",f.authored("Alpha"));
         EditorRealmWorkspace w(f.root);std::string error,warning;
@@ -260,6 +270,7 @@ TEST_SUITE("CRI077h3c1_RealmSave") {
 
 TEST_SUITE("CRI077h3c2_NewRealm") {
     using namespace EditorCri;
+    // QA-006 teaching: Each new untitled document starts dirty without a backing path; plain Save rejects until an explicit distinct Save As, without damaging other sessions.
     TEST_CASE("New empty Realms are independently dirty with no files until first Save As") {
         WorkspaceFixture f;
         const auto source=f.write(f.realms/"A.yaml",f.authored("Alpha"));
@@ -299,6 +310,7 @@ TEST_SUITE("CRI077h3c2_NewRealm") {
         CHECK(first->is_dirty());CHECK(f.read(source)==original);
     }
 
+    // QA-006 teaching: Invalid empty, whitespace, control-character or oversized document names cannot consume a session ID or displace a retained dirty document.
     TEST_CASE("Invalid new document names do not consume identity or disturb retained edits") {
         WorkspaceFixture f;EditorRealmWorkspace w(f.root);std::string error;
         REQUIRE(w.create_new("First",error));auto* first=w.active_document();REQUIRE(first);
@@ -318,6 +330,7 @@ TEST_SUITE("CRI077h3c2_NewRealm") {
 
 TEST_SUITE("CRI077h3d1_Workspace") {
     using namespace EditorCri;
+    // QA-006 teaching: Save All returns per-document success/conflict/first-save reports while keeping currently active document and untouched snapshots stable.
     TEST_CASE("Save All reports independent successes conflicts and first saves without activation") {
         WorkspaceFixture f;
         const auto a=f.write(f.realms/"A.yaml",f.authored("Alpha"));
@@ -369,6 +382,7 @@ TEST_SUITE("CRI077h3d1_Workspace") {
         CHECK(parsed.document->name=="Untitled");CHECK(parsed.document->entities.empty());
     }
 
+    // QA-006 teaching: Close requires confirmation for dirty or externally modified documents, and retired session IDs must not be recycled.
     TEST_CASE("Close protects dirty and externally changed documents and never reuses IDs") {
         WorkspaceFixture f;
         const auto a=f.write(f.realms/"A.yaml",f.authored("Alpha"));
@@ -394,6 +408,7 @@ TEST_SUITE("CRI077h3d1_Workspace") {
 
 TEST_SUITE("CRI078c2_RealmWorkspace") {
     using namespace EditorCri;
+    // QA-006 teaching: Native YAML Save As creates a persistent GUID, ordinary Save retains it and later Save As creates an independent destination identity.
     TEST_CASE("Native Save As creates identity, ordinary Save retains it and another Save As is independent") {
         WorkspaceFixture f;
         const auto legacy=f.write(f.realms/"A.realm",f.authored("Alpha"));
@@ -444,6 +459,7 @@ TEST_SUITE("CRI078c2_RealmWorkspace") {
         CHECK(doc->id()==session_id);
     }
 
+    // QA-006 teaching: Same native YAML GUID in two files cannot create duplicate open identity; later external byte edit must block stale save without dropping in-memory work.
     TEST_CASE("Duplicate native GUID and external edit cannot replace retained authored work") {
         WorkspaceFixture f;
         const auto source=f.realms/"A.realmy",copy=f.realms/"Copied.rlmy";
@@ -475,6 +491,7 @@ TEST_SUITE("CRI078c2_RealmWorkspace") {
         CHECK_FALSE(doc->is_dirty());
     }
 
+    // QA-006 teaching: Save All can persist an inactive native YAML document and first-save an unnamed new native document without switching active selection.
     TEST_CASE("Mixed Save All preserves inactive native identity and first-saves an unnamed native document") {
         WorkspaceFixture f;
         const auto a=f.realms/"A.realmy",b=f.realms/"B.rlmy";
@@ -505,6 +522,7 @@ TEST_SUITE("CRI078c2_RealmWorkspace") {
 
 TEST_SUITE("CRI078c3_RealmWorkspace") {
     using namespace EditorCri;
+    // QA-006 teaching: Native binary Save As creates and retains GUID across ordinary Save, while another Save As publishes independent binary identity.
     TEST_CASE("Binary Save As creates identity, ordinary Save retains it and another Save As is independent") {
         WorkspaceFixture f;
         const auto legacy=f.write(f.realms/"A.realm",f.authored("Alpha"));
@@ -555,6 +573,7 @@ TEST_SUITE("CRI078c3_RealmWorkspace") {
         CHECK(doc->id()==session_id);
     }
 
+    // QA-006 teaching: Duplicate native binary document GUID and externally edited bytes are conflicts; no old authored changes may be overwritten or lost.
     TEST_CASE("Duplicate binary GUID and external edit cannot replace retained authored work") {
         WorkspaceFixture f;
         const auto source=f.realms/"A.realm",copy=f.realms/"Copied.rlm";
@@ -586,6 +605,7 @@ TEST_SUITE("CRI078c3_RealmWorkspace") {
         CHECK_FALSE(doc->is_dirty());
     }
 
+    // QA-006 teaching: Mixed Save All preserves the inactive binary document identity and first-saves a new native document without changing active selection.
     TEST_CASE("Mixed Save All preserves inactive binary identity and first-saves an unnamed native document") {
         WorkspaceFixture f;
         const auto a=f.realms/"A.realm",b=f.realms/"B.rlm";
@@ -616,6 +636,7 @@ TEST_SUITE("CRI078c3_RealmWorkspace") {
 
 TEST_SUITE("CRI078c3_LegacyRealmPreservation") {
     using namespace EditorCri;
+    // QA-006 teaching: Ordinary Save of an existing legacy .realm authored YAML file must keep its plain YAML format instead of silently converting to native binary.
     TEST_CASE("Ordinary dirty Save keeps a legacy authored realm file as YAML") {
         WorkspaceFixture f;
         const auto source=f.write(f.realms/"Legacy.realm",f.authored("Alpha"));
