@@ -1,3 +1,6 @@
+// QA-006: RealmPortalPanel owns an Editor-facing offscreen viewport and borrows EditorContext's active Realm, selected Camera, renderer and event/GUI services. PortalFixture uses deterministic fake framebuffers for UI/controller cases, NOT a native GPU target.
+// Later CRI077 native fixtures create a real Windows SDL/OpenGL context, load generated BMPs and sometimes sample GL framebuffer pixels. Those integrations exercise explicit Planar2D presentation, GL target/session lifetime and authored conversion assets: comments are NOT new pixel validation at this SHA.
+// Legacy spatial preview is intentionally distinct from Planar2D opt-in. Unsupported renderer/target, rejected resize, stale Camera or invalid asset must fail without falling back to an unrelated path, mutating gameplay Camera projection or presenting stale/partial pixels.
 // Tests for Editor/panels/RealmPortalPanel.
 #include "../fixtures/HeadlessGuiFixtures.h"
 #include <Editor/panels/RealmPortalPanel.h>
@@ -16,64 +19,78 @@ struct PortalFixture {PanelContext c; Realm realm; RealmPortalPanel panel;
 };
 }
 TEST_SUITE("EditorCRI002_RealmPortalPanel") {
+    // QA-006 teaching: A new RealmPortalPanel starts with named window, visible flag, default viewport and no allocated framebuffer.
     TEST_CASE("CRI002 RealmPortalPanel: default identity and viewport") {
         RealmPortalPanel p; CHECK(p.get_name()=="Realm Portal"); CHECK(p.get_framebuffer_id()==0); CHECK(p.get_viewport_size().x==1280); CHECK(p.get_viewport_size().y==720); CHECK(p.get_visibility());
     }
 
+    // QA-006 teaching: Initialize without EditorContext cannot create a native/fake framebuffer or begin render calls.
     TEST_CASE("CRI002 RealmPortalPanel: no context prevents framebuffer creation") {
         RealmPortalPanel p; p.initialize(nullptr); CHECK(p.get_framebuffer_id()==0); p.on_render(); CHECK(p.get_visibility());
     }
 
+    // QA-006 teaching: Missing renderer dependency must stop initialization before target creation, avoiding partially wired panel.
     TEST_CASE("CRI002 RealmPortalPanel: missing renderer leaves framebuffer absent") {
         PanelContext c; c.init.renderer=nullptr; RealmPortalPanel p; p.initialize(&c.ctx); CHECK(c.renderer.creates==0); CHECK(p.get_framebuffer_id()==0);
     }
 
+    // QA-006 teaching: Valid fake offscreen provider receives initial 1280x720 request and supplies the framebuffer ID held by panel.
     TEST_CASE("CRI002 RealmPortalPanel: successful initialization uses probe framebuffer") {
         PortalFixture f; CHECK(f.panel.get_framebuffer_id()==73); CHECK(f.c.renderer.creates==1); CHECK(f.c.renderer.width==1280); CHECK(f.c.renderer.height==720);
     }
 
+    // QA-006 teaching: Without active Realm or when hidden, on_render does not start a target pass or mutate scene state.
     TEST_CASE("CRI002 RealmPortalPanel: no active realm or hidden panel does not render") {
         PortalFixture f; f.c.ctx.active_realm=nullptr; f.panel.on_render(); CHECK(f.c.renderer.begins==0); f.c.ctx.active_realm=&f.realm; f.panel.set_visibility(false); f.panel.on_render(); CHECK(f.c.renderer.begins==0);
     }
 
+    // QA-006 teaching: Empty Realm uses an inactive fallback camera, and fake begin/clear/end calls balance around one target.
     TEST_CASE("CRI002 RealmPortalPanel: empty realm uses fallback camera and balanced render pass") {
         PortalFixture f; f.panel.on_render(); CHECK(f.c.renderer.begins==1); CHECK(f.c.renderer.ends==1); CHECK(f.c.renderer.clears==1); CHECK(f.c.renderer.last_id==73); REQUIRE(f.c.renderer.camera); CHECK_FALSE(f.c.renderer.camera->get_is_active());
     }
 
+    // QA-006 teaching: Explicit main Camera event selects the real Camera component and renderer observes that borrowed pointer.
     TEST_CASE("CRI002 RealmPortalPanel: camera selection activates actual camera") {
         PortalFixture f; auto* camera=f.add_camera(11); REQUIRE(camera); f.select(11); CHECK(f.realm.get_main_camera_entity_id()==id(11)); CHECK(camera->get_is_active()); f.panel.on_render(); CHECK(f.c.renderer.camera==camera);
     }
 
+    // QA-006 teaching: Switching selected Camera deactivates old Camera and renders with only the new active choice.
     TEST_CASE("CRI002 RealmPortalPanel: switching camera deactivates previous camera") {
         PortalFixture f; auto* a=f.add_camera(11); auto* b=f.add_camera(12); REQUIRE(a); REQUIRE(b); f.select(11); f.select(12); CHECK_FALSE(a->get_is_active()); CHECK(b->get_is_active()); f.panel.on_render(); CHECK(f.c.renderer.camera==b);
     }
 
+    // QA-006 teaching: A stored camera GUID resolving to no live Camera is cleared and fallback view used, not dereferenced.
     TEST_CASE("CRI002 RealmPortalPanel: stale camera ID cleared and fallback used") {
         PortalFixture f; f.realm.set_main_camera_entity(id(99)); f.panel.on_render(); CHECK_FALSE(f.realm.get_main_camera_entity_id().is_valid()); REQUIRE(f.c.renderer.camera); CHECK_FALSE(f.c.renderer.camera->get_is_active());
     }
 
+    // QA-006 teaching: Deselecting Camera resets selected GUID and returns preview to fallback without retaining stale pointer.
     TEST_CASE("CRI002 RealmPortalPanel: camera deselection clears active ID and uses fallback") {
         PortalFixture f; auto* a=f.add_camera(11); REQUIRE(a); f.select(11); f.select(0); CHECK_FALSE(a->get_is_active()); CHECK_FALSE(f.realm.get_main_camera_entity_id().is_valid()); f.panel.on_render(); REQUIRE(f.c.renderer.camera); CHECK(f.c.renderer.camera!=a);
     }
 }
 
 TEST_SUITE("EditorCRI005_RealmPortalPanel") {
+    // QA-006 teaching: Missing GUI service prevents partial render-target creation rather than drawing an invisible viewport.
     TEST_CASE("CRI005 RealmPortalPanel: missing GUI prevents framebuffer and render pass") {
         PanelContext c; Realm realm; c.ctx.active_realm=&realm; c.ctx.gui=nullptr;
         RealmPortalPanel p; p.initialize(&c.ctx); p.on_render();
         CHECK(c.renderer.creates==0); CHECK(c.renderer.begins==0);
     }
+    // QA-006 teaching: Missing EventManager aborts initialization safely before any partially allocated framebuffer leaks.
     TEST_CASE("CRI005 RealmPortalPanel: missing event manager prevents partial initialization") {
         PanelContext c; c.ctx.event_manager=nullptr;
         RealmPortalPanel p; p.initialize(&c.ctx);
         CHECK(p.get_framebuffer_id()==0); CHECK(c.renderer.creates==0);
     }
+    // QA-006 teaching: Failed framebuffer allocation cannot result in a render pass against ID zero.
     TEST_CASE("CRI005 RealmPortalPanel: failed framebuffer never starts render pass") {
         PanelContext c; Realm realm; c.ctx.active_realm=&realm; c.renderer.result=0;
         RealmPortalPanel p; p.initialize(&c.ctx); p.on_render();
         CHECK(c.renderer.creates==1); CHECK(p.get_framebuffer_id()==0);
         CHECK(c.renderer.begins==0); CHECK(c.renderer.ends==0);
     }
+    // QA-006 teaching: Locked and collapsed headless ImGui panel balances disabled/window scopes on every frame.
     TEST_CASE("CRI005 RealmPortalPanel: locked collapsed window keeps disabled stack balanced") {
         GuiFrame gui; PortalFixture f; f.panel.lock();
         for(int i=0;i<2;++i) gui.frame([&]{
@@ -83,6 +100,7 @@ TEST_SUITE("EditorCRI005_RealmPortalPanel") {
         });
         CHECK(f.panel.is_locked()); CHECK(f.panel.get_visibility());
     }
+    // QA-006 teaching: Receiving panel events before initialization cannot dereference missing EditorContext services.
     TEST_CASE("CRI005 RealmPortalPanel: event before initialization is safe") {
         RealmPortalPanel p; OnMainCameraChangedEvent e(id(11)); p.on_event(e);
         CHECK(p.get_framebuffer_id()==0); CHECK(p.get_visibility());
@@ -92,42 +110,52 @@ TEST_SUITE("EditorCRI005_RealmPortalPanel") {
 #include <Salix/events/sdl/SDLEvent.h>
 
 TEST_SUITE("EditorCRI006_RealmPortalPanel") {
+    // QA-006 teaching: Renaming the panel cannot unexpectedly reallocate or replace its framebuffer identity.
     TEST_CASE("CRI006 RealmPortalPanel: name mutation retains framebuffer identity") {
         PortalFixture f; f.panel.set_name("Preview output"); CHECK(f.panel.get_name()=="Preview output"); CHECK(f.panel.get_framebuffer_id()==73);
     }
 
+    // QA-006 teaching: Lock/unlock only changes UI editability and preserves window visibility and target ID.
     TEST_CASE("CRI006 RealmPortalPanel: lock and unlock preserve visibility and framebuffer") {
         PortalFixture f; f.panel.lock(); CHECK(f.panel.is_locked()); f.panel.unlock(); CHECK_FALSE(f.panel.is_locked()); CHECK(f.panel.get_visibility()); CHECK(f.panel.get_framebuffer_id()==73);
     }
 
+    // QA-006 teaching: Viewport size change requests a replacement framebuffer with updated width/height.
     TEST_CASE("CRI006 RealmPortalPanel: viewport update recreates framebuffer for new size") {
         GuiFrame g; PortalFixture f; f.c.renderer.result=74; for(int i=0;i<2;++i)g.frame([&]{ImGui::SetNextWindowSize(ImVec2(500,400),ImGuiCond_Always); f.panel.on_gui_update();}); CHECK(f.c.renderer.deletes>=1); CHECK(f.c.renderer.creates>=2); CHECK(f.panel.get_viewport_size().x<1280); CHECK(f.panel.get_viewport_size().y<720);
     }
 
+    // QA-006 teaching: Legacy spatial preview resize updates selected Camera projection consistently with new viewport dimensions.
     TEST_CASE("CRI006 RealmPortalPanel: viewport resize updates selected camera projection") {
         GuiFrame g; PortalFixture f; auto* camera=f.add_camera(11); REQUIRE(camera); f.select(11); f.c.ctx.main_camera=camera; camera->set_viewport_size(100,100); auto before=camera->get_projection_matrix()[0][0]; for(int i=0;i<2;++i)g.frame([&]{ImGui::SetNextWindowSize(ImVec2(600,300),ImGuiCond_Always);f.panel.on_gui_update();}); CHECK(camera->get_projection_matrix()[0][0]!=before);
     }
 
+    // QA-006 teaching: Missing renderer during on_gui_update leaves previous viewport configuration intact.
     TEST_CASE("CRI006 RealmPortalPanel: missing renderer during GUI update leaves viewport unchanged") {
         GuiFrame g; PortalFixture f; f.c.init.renderer=nullptr; g.frame([&]{ImGui::SetNextWindowSize(ImVec2(400,300),ImGuiCond_Always);f.panel.on_gui_update();}); CHECK(f.c.renderer.creates==1); CHECK(f.panel.get_viewport_size().x==1280);
     }
 
+    // QA-006 teaching: Missing renderer during on_render prevents begin pass rather than using stale target.
     TEST_CASE("CRI006 RealmPortalPanel: missing renderer during render prevents pass") {
         PortalFixture f; f.c.ctx.renderer=nullptr; f.panel.on_render(); CHECK(f.c.renderer.begins==0); CHECK(f.c.renderer.ends==0);
     }
 
+    // QA-006 teaching: Unrelated resize notifications cannot change selected Camera GUID or active identity.
     TEST_CASE("CRI006 RealmPortalPanel: unrelated resize event does not change camera selection") {
         PortalFixture f; auto* camera=f.add_camera(11); REQUIRE(camera); f.select(11); WindowResizeEvent e(20,30); f.panel.on_event(e); f.panel.on_render(); CHECK(f.c.renderer.camera==camera);
     }
 
+    // QA-006 teaching: Entity purge for a different GUID must not clear a valid selected Camera.
     TEST_CASE("CRI006 RealmPortalPanel: entity purge notification for different entity preserves camera") {
         PortalFixture f; auto* camera=f.add_camera(11); REQUIRE(camera); f.select(11); auto* other=f.realm.create_entity(id(12),"Other"); BeforeEntityPurgedEvent e(other); f.panel.on_event(e); f.panel.on_render(); CHECK(f.c.renderer.camera==camera);
     }
 
+    // QA-006 teaching: Element purge for a different component ID must not invalidate selected Camera.
     TEST_CASE("CRI006 RealmPortalPanel: element purge notification for different ID preserves camera") {
         PortalFixture f; auto* camera=f.add_camera(11); REQUIRE(camera); f.select(11); BeforeElementPurgedEvent e(id(99),id(11)); f.panel.on_event(e); f.panel.on_render(); CHECK(f.c.renderer.camera==camera);
     }
 
+    // QA-006 teaching: Camera externally deactivated causes fallback selection in legacy render path rather than a dangling view.
     TEST_CASE("CRI006 RealmPortalPanel: camera deactivated outside panel uses fallback") {
         PortalFixture f; auto* camera=f.add_camera(11); REQUIRE(camera); f.select(11); camera->deactivate(); f.panel.on_render(); REQUIRE(f.c.renderer.camera); CHECK(f.c.renderer.camera!=camera); CHECK(f.c.renderer.begins==f.c.renderer.ends);
     }
@@ -146,42 +174,52 @@ struct PortalSprites {
 }
 TEST_SUITE("EditorCRI009_RealmPortalPanel") {
     using namespace EditorCri;
+    // QA-006 teaching: Sprite2D texture resolution and PPU produce expected model matrix scale in spatial preview.
     TEST_CASE("CRI009 RealmPortalPanel: textured sprite produces expected scaled model matrix") {
         PortalSprites v; auto* s=v.sprite(21,"a.png"); v.render(); REQUIRE(v.draws().size()==1); CHECK(v.draws()[0].texture==s->get_texture()); CHECK(v.draws()[0].matrix[0][0]==doctest::Approx(.8)); CHECK(v.draws()[0].matrix[1][1]==doctest::Approx(.4));
     }
 
+    // QA-006 teaching: Sorting layer determines sprite draw order so texture submissions are stable.
     TEST_CASE("CRI009 RealmPortalPanel: sorting layers control texture draw order") {
         PortalSprites v; auto* a=v.sprite(21,"a.png"); auto* b=v.sprite(22,"b.png"); a->sorting_layer=7; b->sorting_layer=-2; v.render(); REQUIRE(v.draws().size()==2); CHECK(v.draws()[0].texture==b->get_texture()); CHECK(v.draws()[1].texture==a->get_texture());
     }
 
+    // QA-006 teaching: Hidden Entity is excluded from texture queue even if its Sprite2D component itself remains visible.
     TEST_CASE("CRI009 RealmPortalPanel: hidden entity excludes textured sprite") {
         PortalSprites v; auto* s=v.sprite(21,"a.png"); s->get_owner()->set_visible(false); v.sprite(22,"b.png"); v.render(); REQUIRE(v.draws().size()==1); CHECK(v.draws()[0].texture!=s->get_texture());
     }
 
+    // QA-006 teaching: Invisible Sprite2D component is suppressed without hiding the whole owner Entity.
     TEST_CASE("CRI009 RealmPortalPanel: hidden component is excluded independently of entity") {
         PortalSprites v; auto* s=v.sprite(21,"a.png"); s->set_visibility(false); v.render(); CHECK(v.draws().empty()); CHECK(s->get_owner()->is_visible());
     }
 
+    // QA-006 teaching: A Sprite2D with no resolved texture produces no legacy texture draw call.
     TEST_CASE("CRI009 RealmPortalPanel: component with no texture is excluded") {
         PortalSprites v; auto* s=v.sprite(21,"a.png"); s->load_texture(&v.assets,""); CHECK(s->get_texture()==nullptr); v.render(); CHECK(v.draws().empty());
     }
 
+    // QA-006 teaching: Horizontal/vertical flip flags reverse the intended local matrix axes without changing texture ownership.
     TEST_CASE("CRI009 RealmPortalPanel: flip flags reverse local matrix axes") {
         PortalSprites v; auto* s=v.sprite(21,"a.png"); s->flip_h=true; s->flip_v=true; v.render(); REQUIRE(v.draws().size()==1); CHECK(v.draws()[0].matrix[0][0]==doctest::Approx(-.8)); CHECK(v.draws()[0].matrix[1][1]==doctest::Approx(-.4));
     }
 
+    // QA-006 teaching: Local sprite offset combines with parent/Entity position using authored coordinate semantics.
     TEST_CASE("CRI009 RealmPortalPanel: sprite offset combines with entity position") {
         PortalSprites v; auto* s=v.sprite(21,"a.png"); s->get_owner()->get_transform()->set_position(3,4,5); s->offset=Vector2(2,-1); v.render(); REQUIRE(v.draws().size()==1); const auto& m=v.draws()[0].matrix; CHECK(m[3][0]==doctest::Approx(5)); CHECK(m[3][1]==doctest::Approx(3)); CHECK(m[3][2]==doctest::Approx(5));
     }
 
+    // QA-006 teaching: Pivot offset changes quad placement before world translation; geometry must not use default centre unconditionally.
     TEST_CASE("CRI009 RealmPortalPanel: pivot shifts local geometry before translation") {
         PortalSprites v; auto* s=v.sprite(21,"a.png"); s->pivot=Vector2(0,1); v.render(); REQUIRE(v.draws().size()==1); CHECK(v.draws()[0].matrix[3][0]==doctest::Approx(.4)); CHECK(v.draws()[0].matrix[3][1]==doctest::Approx(-.2));
     }
 
+    // QA-006 teaching: Sprite-local angle and tint must reach the selected renderer without being discarded.
     TEST_CASE("CRI009 RealmPortalPanel: local rotation and tint reach renderer") {
         PortalSprites v; auto* s=v.sprite(21,"a.png"); s->local_rotation=90; s->color=Color(.2f,.3f,.4f,.5f); v.render(); REQUIRE(v.draws().size()==1); CHECK(v.draws()[0].matrix[0][1]==doctest::Approx(.8)); CHECK(v.draws()[0].matrix[1][0]==doctest::Approx(-.4)); CHECK(v.draws()[0].color==s->color);
     }
 
+    // QA-006 teaching: Full Entity scale is applied only when the sprite explicitly opts into the complete Entity transform.
     TEST_CASE("CRI009 RealmPortalPanel: entity scale only applied when full entity transform requested") {
         PortalSprites v; auto* s=v.sprite(21,"a.png"); s->get_owner()->get_transform()->set_scale(2,3,1); s->use_entity_rotation=true; v.render(); REQUIRE(v.draws().size()==1); CHECK(v.draws()[0].matrix[0][0]==doctest::Approx(1.6)); CHECK(v.draws()[0].matrix[1][1]==doctest::Approx(1.2)); v.draws().clear(); s->use_entity_rotation=false; v.render(); REQUIRE(v.draws().size()==1); CHECK(v.draws()[0].matrix[0][0]==doctest::Approx(.8));
     }
@@ -198,42 +236,52 @@ struct PortalLockFixture {
 }
 TEST_SUITE("EditorCRI011_RealmPortalPanel") {
     using namespace EditorCri;
+    // QA-006 teaching: A main-camera event with no active Realm cannot rewrite previous valid selection.
     TEST_CASE("CRI011 RealmPortalPanel: main-camera event without active realm cannot alter previous selection") {
         PortalFixture f;auto* c=f.add_camera(11);f.select(11);f.c.ctx.active_realm=nullptr;f.select(99);CHECK(f.panel.get_game_camera_for_testing()==c);CHECK(f.realm.get_main_camera_entity_id()==id(11));
     }
 
+    // QA-006 teaching: Purging selected camera's owning Entity clears borrowed Camera pointer before it becomes invalid.
     TEST_CASE("CRI011 RealmPortalPanel: matching entity purge clears borrowed camera pointer") {
         PortalFixture f;auto* c=f.add_camera(11);f.select(11);REQUIRE(f.panel.get_game_camera_for_testing()==c);BeforeEntityPurgedEvent e(c->get_owner());f.panel.on_event(e);CHECK(f.panel.get_game_camera_for_testing()==nullptr);
     }
 
+    // QA-006 teaching: Purging selected Camera element also clears the panel's borrowed pointer and related selection.
     TEST_CASE("CRI011 RealmPortalPanel: matching element purge clears borrowed camera pointer") {
         PortalFixture f;auto* c=f.add_camera(11);f.select(11);REQUIRE(f.panel.get_game_camera_for_testing()==c);BeforeElementPurgedEvent e(c->get_id(),id(11));f.panel.on_event(e);CHECK(f.panel.get_game_camera_for_testing()==nullptr);
     }
 
+    // QA-006 teaching: Purge events when no Camera is selected are safe no-ops, not new fallback allocations.
     TEST_CASE("CRI011 RealmPortalPanel: purge events without current camera remain inert") {
         PortalFixture f;auto* e=f.realm.create_entity(id(11),"Other");BeforeEntityPurgedEvent a(e);BeforeElementPurgedEvent b(id(99),id(11));f.panel.on_event(a);f.panel.on_event(b);CHECK(f.panel.get_game_camera_for_testing()==nullptr);CHECK_FALSE(f.realm.get_main_camera_entity_id().is_valid());
     }
 
+    // QA-006 teaching: Switching active Realm replaces borrowed Camera reference with one belonging to current Realm on render.
     TEST_CASE("CRI011 RealmPortalPanel: camera pointer updates to new active realm on render") {
         PortalFixture f;auto* a=f.add_camera(11);f.select(11);Realm other;auto* b=other.create_entity(id(12),"Camera")->add_element<Camera>();REQUIRE(b);other.set_active_camera_entity(id(12));f.c.ctx.active_realm=&other;f.panel.on_render();CHECK(f.panel.get_game_camera_for_testing()==b);CHECK(f.c.renderer.camera==b);CHECK(f.c.renderer.camera!=a);f.c.ctx.active_realm=&f.realm;
     }
 
+    // QA-006 teaching: A real headless ImGui click on lock icon changes panel lock flag without changing frame target.
     TEST_CASE("CRI011 RealmPortalPanel: lock button click locks panel") {
         PortalLockFixture x;x.click();CHECK(x.f.panel.is_locked());CHECK(x.f.panel.get_visibility());
     }
 
+    // QA-006 teaching: Clicking lock icon again restores editability with unchanged visibility and selected Camera.
     TEST_CASE("CRI011 RealmPortalPanel: second lock button click unlocks panel") {
         PortalLockFixture x;x.click();REQUIRE(x.f.panel.is_locked());x.click();CHECK_FALSE(x.f.panel.is_locked());
     }
 
+    // QA-006 teaching: Locked portal retains an interactive unlock button even while other panel content is disabled.
     TEST_CASE("CRI011 RealmPortalPanel: locked portal can unlock through its own button") {
         PortalLockFixture x;x.f.panel.lock();x.click();CHECK_FALSE(x.f.panel.is_locked());
     }
 
+    // QA-006 teaching: Lock button interaction must not itself trigger native render pass or framebuffer recreation.
     TEST_CASE("CRI011 RealmPortalPanel: lock input does not start render pass or reallocate framebuffer") {
         PortalLockFixture x;x.click();CHECK(x.f.c.renderer.creates==1);CHECK(x.f.c.renderer.begins==0);CHECK(x.f.panel.get_framebuffer_id()==73);
     }
 
+    // QA-006 teaching: A valid framebuffer texture ID is submitted to the ImGui draw list rather than silently omitted.
     TEST_CASE("CRI011 RealmPortalPanel: valid framebuffer texture is submitted to ImGui draw list") {
         GuiFrame g;PortalFixture f;f.c.renderer.framebuffer_texture=ImTextureID(77);for(int i=0;i<2;++i)g.frame([&]{ImGui::SetNextWindowPos(ImVec2(20,20),ImGuiCond_Always);ImGui::SetNextWindowSize(ImVec2(500,400),ImGuiCond_Always);f.panel.on_gui_update();});auto* data=ImGui::GetDrawData();REQUIRE(data);bool found=false;for(int i=0;i<data->CmdListsCount;++i)for(const auto& cmd:data->CmdLists[i]->CmdBuffer)if(cmd.GetTexID()==ImTextureID(77))found=true;CHECK(found);CHECK(g.current->StyleVarStack.Size==0);
     }
@@ -241,6 +289,7 @@ TEST_SUITE("EditorCRI011_RealmPortalPanel") {
 
 #include <Tests/SalixEngine/mocking/rendering/MockIRenderer.h>
 TEST_SUITE("CRI071d") {
+    // QA-006 teaching: Renderer offering only offscreen targets but no IRenderer3D cannot execute spatial Realm pass; normal spatial probe recovers.
     TEST_CASE("RealmPortal rejects nonspatial rendering and recovers with spatial probe") {
         PortalFixture f;
         auto* camera = f.add_camera(11);
@@ -263,6 +312,7 @@ TEST_SUITE("CRI071d") {
 }
 
 TEST_SUITE("CRI071g") {
+    // QA-006 teaching: A spatial renderer without IRenderTargetProvider cannot draw offscreen Portal preview; compatible target provider recovers.
     TEST_CASE("RealmPortal spatial renderer without offscreen support skips pass") {
         PortalFixture f;
         MockSpatialRenderer spatial_only;
@@ -322,6 +372,7 @@ std::filesystem::path cri077d_shaders() {
 }
 
 TEST_SUITE("CRI077d1") {
+    // QA-006 teaching: Planar2D opt-in refuses a fake/non-native target without fallback to spatial/legacy drawing or Camera mutation; GUI must not show stale texture.
     TEST_CASE("Planar Portal rejects nonnative target without legacy fallback or camera mutation") {
         PortalSprites v;
         auto& f=v.fixture;
@@ -352,6 +403,7 @@ TEST_SUITE("CRI077d1") {
         v.render();
         REQUIRE(v.draws().size()==1);
     }
+    // QA-006 teaching: Planar Portal viewport resize must not rewrite gameplay Camera projection matrix, unlike legacy spatial viewport policy.
     TEST_CASE("Planar Portal resize does not change the selected Camera projection") {
         EditorCri::GuiFrame g;
         PortalFixture f;
@@ -370,6 +422,7 @@ TEST_SUITE("CRI077d1") {
         CHECK(camera->get_projection_matrix()==before);
         CHECK_FALSE(f.panel.has_planar_frame_for_testing());
     }
+    // QA-006 teaching: Real OpenGL frame/texture fixture validates planar framebuffer pixel output, scoped PPU and selected Camera policy against actual native target.
     TEST_CASE("Planar Portal renders actual OpenGL framebuffer pixels with scoped density and Camera policy") {
         const auto shaders=cri077d_shaders();
         EditorCri::TempRealm temp;
@@ -484,6 +537,7 @@ TEST_SUITE("CRI077d1") {
 #include <array>
 
 TEST_SUITE("CRI077d2a") {
+    // QA-006 teaching: Matched planar Designer/Portal native GL pixel readback must agree for asymmetric sprite quadrant orientation and flips.
     TEST_CASE("Designer and Portal native GL pixels agree for matched XY view and asymmetric sprite flips") {
         const auto shaders=cri077d_shaders();
         EditorCri::TempRealm temp;
@@ -633,6 +687,7 @@ TEST_SUITE("CRI077d2a") {
 
 
 TEST_SUITE("CRI077d5a") {
+    // QA-006 teaching: Shared native planar presenter preserves sorting layer, alpha tint and geometric picking under overlapping sprites in both Editor views.
     TEST_CASE("Native planar Designer and Portal agree on overlapping sprite layers, tint alpha and geometric picking") {
         using namespace Salix;
         using namespace EditorCri;
@@ -803,6 +858,7 @@ TEST_SUITE("CRI077d5a") {
 
 
 TEST_SUITE("CRI077d5c") {
+    // QA-006 teaching: Source texture alpha and tint multiplication control rendered pixels while texture flips do not change geometric selection.
     TEST_CASE("Native planar texture alpha, tint multiplication and flips preserve geometric selection") {
         using namespace Salix;
         using namespace EditorCri;
@@ -983,6 +1039,7 @@ TEST_SUITE("CRI077d5c") {
 
 
 TEST_SUITE("CRI077d5d") {
+    // QA-006 teaching: Failed target resize keeps prior valid target and gameplay projection, then retries when renderer can allocate safely.
     TEST_CASE("Portal preserves old target and gameplay projection on failed resize and retries") {
         using namespace EditorCri;
         GuiFrame gui;PortalFixture f;
@@ -1039,6 +1096,7 @@ TEST_SUITE("CRI077d5d") {
         CHECK(r.creates==creates+3);
     }
 
+    // QA-006 teaching: Initial offscreen allocation failure can be retried later without changing selected Camera projection.
     TEST_CASE("Planar Portal retries initial allocation without changing gameplay projection") {
         using namespace EditorCri;
         GuiFrame gui;PanelContext c;Realm realm;
@@ -1074,6 +1132,7 @@ TEST_SUITE("CRI077d5d") {
 
 
 TEST_SUITE("CRI077d5f") {
+    // QA-006 teaching: GUI-before-render resize/rejection must suppress stale/partial framebuffer images; native GL readback distinguishes accepted frame output.
     TEST_CASE("Native Portal GUI-before-render resize and rejection never present old or partial pixels") {
         const auto shaders=cri077d_shaders();
         EditorCri::TempRealm temp;
@@ -1229,6 +1288,7 @@ TEST_SUITE("CRI077d5f") {
 
 
 TEST_SUITE("CRI077e3b") {
+    // QA-006 teaching: Real image decoding during conversion verifies texture dimensions and rejects deliberately corrupt BMP data without treating filename alone as proof.
     TEST_CASE("Native conversion asset verification decodes real texture and rejects corrupt bytes") {
         using namespace Salix;
         using namespace EditorCri;
@@ -1283,6 +1343,7 @@ TEST_SUITE("CRI077e3b") {
 
 
 TEST_SUITE("CRI077e5a") {
+    // QA-006 teaching: Native stage validates decoded texture and discards owned temporary archive after success or corrupt input failure.
     TEST_CASE("Native staging verifies real texture and discards archive on success and corrupt input") {
         using namespace Salix;
         using namespace EditorCri;
@@ -1342,6 +1403,7 @@ TEST_SUITE("CRI077e5a") {
 
 
 TEST_SUITE("CRI077e5b") {
+    // QA-006 teaching: Runtime reload in isolated candidates decodes actual assets and recovers after corruption, without reusing stale cache.
     TEST_CASE("Native runtime roundtrip decodes real texture in both isolated candidates and recovers after corruption") {
         using namespace Salix;
         using namespace EditorCri;
@@ -1402,6 +1464,7 @@ TEST_SUITE("CRI077e5b") {
 
 #include <iterator>
 TEST_SUITE("CRI077e5c") {
+    // QA-006 teaching: Publishing runtime Realm verifies decoded texture, refuses corruption and preserves previously published runtime bytes on rejected replacement.
     TEST_CASE("Native publication verifies real texture, preserves existing runtime and rejects corrupt input") {
         using namespace Salix;
         using namespace EditorCri;
