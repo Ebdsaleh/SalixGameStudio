@@ -1,3 +1,4 @@
+// QA-006 suite contract: Transform owns local position/Euler-degree rotation/scale and non-owning hierarchy pointers. Model matrices compose local TRS with ancestors; world getters decompose the model matrix. Reparent/orphan captures previous world matrix, updates both link lists, and derives local TRS via inverse parent model. Destruction detaches safely; valid nondegenerate test cases do not establish arbitrary shear/singular-matrix support. Cereal persists local values rather than parent pointers.
 // =================================================================================
 // Filename:    src/Tests/SalixEngine/assets/Transform.test.cpp
 // Description: Contains unit tests for the Transform class functions.
@@ -38,6 +39,8 @@ TEST_SUITE("Salix::ecs::Transform") {
         CHECK(result.y == doctest::Approx(expected.y));
         CHECK(result.z == doctest::Approx(expected.z));
     }
+    // QA-006 teaching: Default local position and rotation are zero, scale is unit, and parent/children are empty borrowed links; values live in the component Pimpl.
+    // Observable (CHECK_FALSE): default_transform.get() == nullptr.
     TEST_CASE("initialization and default values") {
         // ARRANGE
         Salix::SimpleGuid::reset_counter_for_testing();       
@@ -62,6 +65,8 @@ TEST_SUITE("Salix::ecs::Transform") {
         check_vector3_approximate(default_transform->get_world_rotation(), 0.0f, 0.0f, 0.0f);
         check_vector3_approximate(default_transform->get_world_scale(), 1.0f, 1.0f, 1.0f);
     }
+    // QA-006 teaching: Transform update currently ignores delta_time; no simulation step modifies stored local TRS.
+    // Observable (CHECK): delta_time == 1.0f.
     TEST_CASE("update method does not alter 'delta_time' value") {
         // ARRANGE
         auto transform = std::make_unique<Salix::Transform>();
@@ -73,6 +78,8 @@ TEST_SUITE("Salix::ecs::Transform") {
         CHECK( delta_time == 1.0f);
 
     }
+    // QA-006 teaching: Point conversion multiplies by model matrix or inverse using homogeneous w=1. Parent-relative coordinates and world position differ, and valid invertible matrices should roundtrip points.
+    // Observable (check_vector3_approximate): Salix::Vector3(actual_result.x, actual_result.y, actual_result.z), Salix::Vector3(expected_result.x, expected_result.y, expected_result.z).
     TEST_CASE("a root transform's local and world rotations are equivalent") {
         // ARRANGE
         Salix::Transform root;
@@ -103,6 +110,8 @@ TEST_SUITE("Salix::ecs::Transform") {
         );
     }
 
+    // QA-006 teaching: Default local position and rotation are zero, scale is unit, and parent/children are empty borrowed links; values live in the component Pimpl.
+    // Observable (check_vector3_approximate): child.get_world_position(), 15.0f, 5.0f, 0.0f.
     TEST_CASE("set_world transform correctly modifies a child transform") {
         // ARRANGE: Create a parent with an offset transform and a child.
         Salix::Transform parent;
@@ -161,6 +170,8 @@ TEST_SUITE("Salix::ecs::Transform") {
         }
     }
 
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): child.get_position() == Salix::Vector3(2.0f, 0.0f, 0.0f).
     TEST_CASE("preserves world transform (position, rotation, scale) when reparenting") {
         // ARRANGE
         Salix::Transform root;
@@ -196,6 +207,8 @@ TEST_SUITE("Salix::ecs::Transform") {
         check_vector3_approximate(child.get_world_rotation(), initial_world_rot.x, initial_world_rot.y, initial_world_rot.z);
         check_vector3_approximate(child.get_world_scale(), initial_world_scale.x, initial_world_scale.y, initial_world_scale.z);
     }
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): child.get_parent() == nullptr.
     TEST_CASE("preserves world transform when released from parent") {
         // ARRANGE: Create a simple hierarchy: root -> parent -> child
         Salix::Transform root;
@@ -227,6 +240,8 @@ TEST_SUITE("Salix::ecs::Transform") {
         // ASSERT: Its parent should be null.
         CHECK(child.get_parent() == nullptr);
     }
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): transform.get_parent() == nullptr.
     TEST_CASE("cannot set self as parent") {
         // ARRANGE
         Salix::Transform transform;
@@ -237,6 +252,8 @@ TEST_SUITE("Salix::ecs::Transform") {
         // ASSERT
         CHECK(transform.get_parent() == nullptr);
     }
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): child.is_child_of(&parent).
     TEST_CASE("'set_parent()' adds child to parent's children list") {
         // ARRANGE
         Salix::Transform parent;
@@ -251,6 +268,8 @@ TEST_SUITE("Salix::ecs::Transform") {
         CHECK(parent.get_children().size() == 1);
         CHECK(parent.get_children()[0] == &child);
     }
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): parent.get_children().empty() == true.
     TEST_CASE("set_parent to nullptr removes child from old parent's list") {
         // ARRANGE
         Salix::Transform parent;
@@ -267,6 +286,8 @@ TEST_SUITE("Salix::ecs::Transform") {
         // Check that the parent's internal list is now empty.
         CHECK(parent.get_children().empty() == true);
     }
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): child->get_parent() == parent.get().
     TEST_CASE("release child from parent when parent is destroyed") {
         // Arrange
         std::unique_ptr<Salix::Transform> parent;
@@ -283,6 +304,8 @@ TEST_SUITE("Salix::ecs::Transform") {
         CHECK(child->get_parent() == nullptr);
 
     }
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): parent->get_children().empty() == true.
     TEST_CASE("removes self from parent's children list when destroyed") {
         // ARRANGE
         auto parent = std::make_unique<Salix::Transform>();
@@ -298,6 +321,8 @@ TEST_SUITE("Salix::ecs::Transform") {
         // ASSERT: The parent's list of children should now be empty.
         CHECK(parent->get_children().empty() == true);
     }
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK_FALSE): parent->is_child_of(child.get()) == true.
     TEST_CASE("child cannot be a parent of its parent") {
         // ARRANGE
         auto parent = std::make_unique<Salix::Transform>();
@@ -319,6 +344,8 @@ TEST_SUITE("Salix::ecs::Transform") {
         CHECK(child->is_child_of(parent.get()) == true);
 
     }
+    // QA-006 teaching: Local TRS uses independently stored Vector3 fields (Euler degrees for rotation). Absolute setters replace values; translate/rotate compose relative changes without altering other fields.
+    // Observable (check_vector3_approximate): root_0_initial_position, 0.0f, 0.0f, 0.0f.
     TEST_CASE("translate correctly modifies a root transform's position") {
         // ARRANGE
         Salix::Transform root_0, root_1, root_2;
@@ -363,6 +390,8 @@ TEST_SUITE("Salix::ecs::Transform") {
     }
     // Space left here for testing child transforms updating with parents.
         
+    // QA-006 teaching: Local TRS uses independently stored Vector3 fields (Euler degrees for rotation). Absolute setters replace values; translate/rotate compose relative changes without altering other fields.
+    // Observable (CHECK): transform_0->get_position() == Salix::Vector3::Zero.
     TEST_CASE("correctly set the position of transform") {
         // ARRANGE
         auto transform_0 = std::make_unique<Salix::Transform>();
@@ -391,6 +420,8 @@ TEST_SUITE("Salix::ecs::Transform") {
         transform_1.reset();
     }
 
+    // QA-006 teaching: Local TRS uses independently stored Vector3 fields (Euler degrees for rotation). Absolute setters replace values; translate/rotate compose relative changes without altering other fields.
+    // Observable (CHECK): transform_0->get_rotation() == Salix::Vector3::Zero.
     TEST_CASE("correctly set the rotation of transform") {
         // ARRANGE
         auto transform_0 = std::make_unique<Salix::Transform>();
@@ -418,6 +449,8 @@ TEST_SUITE("Salix::ecs::Transform") {
         transform_0.reset();
         transform_1.reset();
     }
+    // QA-006 teaching: Local TRS uses independently stored Vector3 fields (Euler degrees for rotation). Absolute setters replace values; translate/rotate compose relative changes without altering other fields.
+    // Observable (CHECK): transform_0->get_scale() == Salix::Vector3(1.0f, 1.0f, 1.0f).
     TEST_CASE("correctly set the scale of transform") {
         // ARRANGE
         auto transform_0 = std::make_unique<Salix::Transform>();
@@ -446,6 +479,8 @@ TEST_SUITE("Salix::ecs::Transform") {
         transform_0.reset();
         transform_1.reset();
     }
+    // QA-006 teaching: Local TRS uses independently stored Vector3 fields (Euler degrees for rotation). Absolute setters replace values; translate/rotate compose relative changes without altering other fields.
+    // Observable (CHECK): transform_0->get_rotation() == Salix::Vector3::Zero.
     TEST_CASE("correctly rotate the transform") {
         // ARRANGE
         auto transform_0 = std::make_unique<Salix::Transform>();
@@ -485,6 +520,8 @@ TEST_SUITE("Salix::ecs::Transform") {
         transform_1.reset();
         transform_2.reset();
     }
+    // QA-006 teaching: Point conversion multiplies by model matrix or inverse using homogeneous w=1. Parent-relative coordinates and world position differ, and valid invertible matrices should roundtrip points.
+    // Observable (CHECK): parent_root->get_position() == Salix::Vector3::Zero.
     TEST_CASE("correctly convert world position to a local position") {
         // ARRANGE
         auto parent_root = std::make_unique<Salix::Transform>();
@@ -543,6 +580,8 @@ TEST_SUITE("Salix::ecs::Transform") {
         child_0.reset();
         child_1.reset();
     }
+    // QA-006 teaching: Point conversion multiplies by model matrix or inverse using homogeneous w=1. Parent-relative coordinates and world position differ, and valid invertible matrices should roundtrip points.
+    // Observable (CHECK): parent_root->get_position() == Salix::Vector3::Zero.
     TEST_CASE("correctly convert a local position to world position") {
         // ARRANGE
         auto parent_root = std::make_unique<Salix::Transform>();
@@ -600,6 +639,8 @@ TEST_SUITE("Salix::ecs::Transform") {
         child_1.reset();
     }
 
+    // QA-006 teaching: Direction vectors derive from Euler rotation/quaternion orientation, not position; preserve expected axis order/signs and orthogonality for tested rotations.
+    // Observable (check_vector3_approximate): Salix::Vector3::from_glm(forward), -1.0f, 0.0f, 0.0f.
     TEST_CASE("correctly calculates direction vectors after rotation") {
         // ARRANGE
         Salix::Transform transform;
@@ -657,6 +698,8 @@ TEST_SUITE("Salix::ecs::Transform") {
             check_vector3_approximate(Salix::Vector3::from_glm(right), 0.0f, 1.0f, 0.0f);
         }
     }
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (check_vector3_approximate): new_local_pos, 0.0f, 0.0f, -85.0f.
     TEST_CASE("calculate_local_pos_if_child_of simulates reparenting correctly") {
     
         SUBCASE("when reparenting to a new parent") {
@@ -699,6 +742,8 @@ TEST_SUITE("Salix::ecs::Transform") {
             check_vector3_approximate(new_local_pos, 15.0f, 0.0f, 0.0f);
         }
     }
+    // QA-006 teaching: Point conversion multiplies by model matrix or inverse using homogeneous w=1. Parent-relative coordinates and world position differ, and valid invertible matrices should roundtrip points.
+    // Observable (check_vector3_approximate): final_local_point, original_local_point.
     TEST_CASE("point conversion functions are perfect inverses") {
         // ARRANGE: Create a transform with a complex world position and rotation.
         Salix::Transform transform;
@@ -716,6 +761,8 @@ TEST_SUITE("Salix::ecs::Transform") {
         // ASSERT: The final local point must be identical to the original local point.
         check_vector3_approximate(final_local_point, original_local_point);
     }
+    // QA-006 teaching: Default local position and rotation are zero, scale is unit, and parent/children are empty borrowed links; values live in the component Pimpl.
+    // Observable (REQUIRE): root_transform->get_parent() == nullptr.
     TEST_CASE("set_world transform correctly modifies a root transform") {
         // ARRANGE
         auto root_transform = std::make_unique<Salix::Transform>();
@@ -734,6 +781,8 @@ TEST_SUITE("Salix::ecs::Transform") {
 
         root_transform.reset();
     }
+    // QA-006 teaching: Cereal persists local TRS and Element base state; hierarchy links are runtime pointers reconstructed by Realm, not serialized raw addresses.
+    // Observable (check_vector3_approximate): loaded_transform->get_position(), original_transform->get_position().
     TEST_CASE("can be serialized and deserialized correctly") {
         // ARRANGE
         auto original_transform = std::make_unique<Salix::Transform>();
@@ -771,6 +820,8 @@ TEST_SUITE("Salix::ecs::Transform") {
 // Hierarchy translation and transform-space conversion regression contracts.
 #include <glm/glm.hpp>
 TEST_SUITE("Salix::ecs::TransformAdditional") {
+    // QA-006 teaching: Default local position and rotation are zero, scale is unit, and parent/children are empty borrowed links; values live in the component Pimpl.
+    // Observable (CHECK): t.get_position() == Salix::Vector3(3.f, -5.f, 8.f).
     TEST_CASE("transform Vector3 translation composes relative movement in every axis") {
         Salix::Transform t;
         t.set_position(5.f, -8.f, 2.f);
@@ -778,6 +829,8 @@ TEST_SUITE("Salix::ecs::TransformAdditional") {
         CHECK(t.get_position() == Salix::Vector3(3.f, -5.f, 8.f));
     }
 
+    // QA-006 teaching: World getters derive TRS from composed ancestor/local model; world setters solve corresponding parent-relative state. Root world/local values agree; arbitrary singular/sheared transforms are outside these cases.
+    // Observable (CHECK): t.get_position() == Salix::Vector3(2.5f, -4.f, 1.25f).
     TEST_CASE("transform GLM translation overload matches world position without a parent") {
         Salix::Transform t;
         t.translate(glm::vec3(2.5f, -4.f, 1.25f));
@@ -785,6 +838,8 @@ TEST_SUITE("Salix::ecs::TransformAdditional") {
         CHECK(t.get_world_position() == Salix::Vector3(2.5f, -4.f, 1.25f));
     }
 
+    // QA-006 teaching: Transform update currently ignores delta_time; no simulation step modifies stored local TRS.
+    // Observable (CHECK): t.get_rotation() == Salix::Vector3(4.f, 8.f, 12.f).
     TEST_CASE("transform all rotation overloads update the same local Euler storage") {
         Salix::Transform t;
         t.set_rotation(2.f, 4.f, 8.f);
@@ -794,6 +849,8 @@ TEST_SUITE("Salix::ecs::TransformAdditional") {
         CHECK(t.get_rotation() == Salix::Vector3(4.f, 8.f, 12.f));
     }
 
+    // QA-006 teaching: World getters derive TRS from composed ancestor/local model; world setters solve corresponding parent-relative state. Root world/local values agree; arbitrary singular/sheared transforms are outside these cases.
+    // Observable (CHECK): t.get_position() == Salix::Vector3(7.f, -3.f, 11.f).
     TEST_CASE("transform unparented world setters roundtrip position scale and rotation") {
         Salix::Transform t;
         t.set_world_position(Salix::Vector3(7.f, -3.f, 11.f));
@@ -804,6 +861,8 @@ TEST_SUITE("Salix::ecs::TransformAdditional") {
         CHECK(t.get_world_position() == Salix::Vector3(7.f, -3.f, 11.f));
     }
 
+    // QA-006 teaching: Local TRS uses independently stored Vector3 fields (Euler degrees for rotation). Absolute setters replace values; translate/rotate compose relative changes without altering other fields.
+    // Observable (CHECK): world == Salix::Vector3(12.f, 14.f, 38.f).
     TEST_CASE("transform root transformed local point accounts for translation and nonuniform scaling") {
         Salix::Transform t;
         t.set_position(10.f, 20.f, 30.f);
@@ -816,6 +875,8 @@ TEST_SUITE("Salix::ecs::TransformAdditional") {
         CHECK(original.z == doctest::Approx(2.f));
     }
 
+    // QA-006 teaching: Default local position and rotation are zero, scale is unit, and parent/children are empty borrowed links; values live in the component Pimpl.
+    // Observable (CHECK): child.local_to_world_position(Salix::Vector3(2.f, -5.f, 1.f)) == Salix::Vector3(12.f, 15.f, 31.f).
     TEST_CASE("transform parent space world conversion includes parent translation") {
         Salix::Transform parent, child;
         parent.set_position(10.f, 20.f, 30.f);
@@ -824,6 +885,8 @@ TEST_SUITE("Salix::ecs::TransformAdditional") {
         CHECK(child.world_to_local_position(Salix::Vector3(12.f, 15.f, 31.f)) == Salix::Vector3(2.f, -5.f, 1.f));
     }
 
+    // QA-006 teaching: Point conversion multiplies by model matrix or inverse using homogeneous w=1. Parent-relative coordinates and world position differ, and valid invertible matrices should roundtrip points.
+    // Observable (CHECK): child.get_position() == Salix::Vector3(8.f, 2.f, -4.f).
     TEST_CASE("transform world position setter derives correct local position with translated parent") {
         Salix::Transform parent, child;
         parent.set_position(100.f, -20.f, 7.f);
@@ -833,6 +896,8 @@ TEST_SUITE("Salix::ecs::TransformAdditional") {
         CHECK(child.get_world_position() == Salix::Vector3(108.f, -18.f, 3.f));
     }
 
+    // QA-006 teaching: World getters derive TRS from composed ancestor/local model; world setters solve corresponding parent-relative state. Root world/local values agree; arbitrary singular/sheared transforms are outside these cases.
+    // Observable (CHECK): leaf.get_world_position() == Salix::Vector3(12.f, 15.f, 18.f).
     TEST_CASE("transform three level translation hierarchy composes world position") {
         Salix::Transform root, middle, leaf;
         root.set_position(1.f, 2.f, 3.f);
@@ -845,6 +910,8 @@ TEST_SUITE("Salix::ecs::TransformAdditional") {
         CHECK(leaf.is_child_of(&middle));
     }
 
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): after.x == doctest::Approx(before.x).
     TEST_CASE("transform reparenting between translations preserves absolute location") {
         Salix::Transform first, second, child;
         first.set_position(3.f, 5.f, 7.f);
@@ -862,6 +929,8 @@ TEST_SUITE("Salix::ecs::TransformAdditional") {
         CHECK(second.get_children().front() == &child);
     }
 
+    // QA-006 teaching: Local TRS uses independently stored Vector3 fields (Euler degrees for rotation). Absolute setters replace values; translate/rotate compose relative changes without altering other fields.
+    // Observable (CHECK): child.get_parent() == nullptr.
     TEST_CASE("transform releasing from translated parent preserves world translation and removes link") {
         Salix::Transform parent, child;
         parent.set_position(5.f, 10.f, 15.f);
@@ -880,6 +949,8 @@ TEST_SUITE("Salix::ecs::TransformAdditional") {
 
 // Root/child transform invariants and stale parent-link protection.
 TEST_SUITE("Salix::ecs::TransformAdditional20261019") {
+    // QA-006 teaching: Local TRS uses independently stored Vector3 fields (Euler degrees for rotation). Absolute setters replace values; translate/rotate compose relative changes without altering other fields.
+    // Observable (CHECK): transform.get_scale() == Salix::Vector3(2.f,3.f,4.f).
     TEST_CASE("transform extended nonuniform local scale remains independent from position and rotation") {
         Salix::Transform transform;
         transform.set_position(5.f,-7.f,3.f);
@@ -889,6 +960,8 @@ TEST_SUITE("Salix::ecs::TransformAdditional20261019") {
         CHECK(transform.get_position() == Salix::Vector3(5.f,-7.f,3.f));
     }
 
+    // QA-006 teaching: Default local position and rotation are zero, scale is unit, and parent/children are empty borrowed links; values live in the component Pimpl.
+    // Observable (CHECK): transform.get_position() == Salix::Vector3(0.f,0.f,0.f).
     TEST_CASE("transform extended translation of a root transform accumulates signed displacements") {
         Salix::Transform transform;
         transform.set_position(7.f,2.f,-1.f);
@@ -897,6 +970,8 @@ TEST_SUITE("Salix::ecs::TransformAdditional20261019") {
         CHECK(transform.get_position() == Salix::Vector3(0.f,0.f,0.f));
     }
 
+    // QA-006 teaching: World getters derive TRS from composed ancestor/local model; world setters solve corresponding parent-relative state. Root world/local values agree; arbitrary singular/sheared transforms are outside these cases.
+    // Observable (CHECK): model[3].x == doctest::Approx(world.x).
     TEST_CASE("transform extended root model-matrix translation agrees with world-position getter") {
         Salix::Transform transform;
         transform.set_position(-7.f,8.f,9.f);
@@ -907,6 +982,8 @@ TEST_SUITE("Salix::ecs::TransformAdditional20261019") {
         CHECK(model[3].z == doctest::Approx(world.z));
     }
 
+    // QA-006 teaching: Local TRS uses independently stored Vector3 fields (Euler degrees for rotation). Absolute setters replace values; translate/rotate compose relative changes without altering other fields.
+    // Observable (CHECK): transform.get_position() == Salix::Vector3(5.f,6.f,7.f).
     TEST_CASE("transform extended rotation increments change no position or scale") {
         Salix::Transform transform;
         transform.set_position(5.f,6.f,7.f);
@@ -917,6 +994,8 @@ TEST_SUITE("Salix::ecs::TransformAdditional20261019") {
         CHECK(transform.get_rotation() == Salix::Vector3(15.f,-25.f,90.f));
     }
 
+    // QA-006 teaching: Point conversion multiplies by model matrix or inverse using homogeneous w=1. Parent-relative coordinates and world position differ, and valid invertible matrices should roundtrip points.
+    // Observable (CHECK): transform.local_to_world_position(point) == point.
     TEST_CASE("transform extended identity transform converts local coordinates to identical world coordinates") {
         Salix::Transform transform;
         const Salix::Vector3 point(-3.f,2.f,8.f);
@@ -924,6 +1003,8 @@ TEST_SUITE("Salix::ecs::TransformAdditional20261019") {
         CHECK(transform.world_to_local_position(point) == point);
     }
 
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): child.get_position() == Salix::Vector3(2.f,3.f,4.f).
     TEST_CASE("transform extended translating a parent updates a child's world position but not its local position") {
         Salix::Transform parent,child;
         child.set_parent(&parent);
@@ -933,6 +1014,8 @@ TEST_SUITE("Salix::ecs::TransformAdditional20261019") {
         CHECK(child.get_world_position() == Salix::Vector3(12.f,-2.f,5.f));
     }
 
+    // QA-006 teaching: Default local position and rotation are zero, scale is unit, and parent/children are empty borrowed links; values live in the component Pimpl.
+    // Observable (CHECK_FALSE): grandparent.is_child_of(&child).
     TEST_CASE("transform extended nested hierarchy preserves identity of every parent edge") {
         Salix::Transform grandparent,parent,child;
         parent.set_parent(&grandparent);
@@ -943,6 +1026,8 @@ TEST_SUITE("Salix::ecs::TransformAdditional20261019") {
         CHECK_FALSE(grandparent.is_child_of(&child));
     }
 
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): parent.get_children().front()==&child.
     TEST_CASE("transform extended setting the same parent twice creates no duplicate child links") {
         Salix::Transform parent,child;
         child.set_parent(&parent);
@@ -952,6 +1037,8 @@ TEST_SUITE("Salix::ecs::TransformAdditional20261019") {
         CHECK(child.get_parent()==&parent);
     }
 
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): a.get_children().empty().
     TEST_CASE("transform extended reparenting a child between roots removes its stale original link") {
         Salix::Transform a,b,child;
         child.set_parent(&a);
@@ -962,6 +1049,8 @@ TEST_SUITE("Salix::ecs::TransformAdditional20261019") {
         CHECK(b.get_children().front()==&child);
     }
 
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): child.get_parent()==nullptr.
     TEST_CASE("transform extended released child preserves previous world position after translated parent") {
         Salix::Transform parent,child;
         parent.set_position(15.f,-7.f,3.f);
@@ -979,92 +1068,132 @@ TEST_SUITE("Salix::ecs::TransformAdditional20261019") {
 
 // Runtime-facing isolated contracts for the 847+ coverage batch.
 TEST_SUITE("Salix::ecs::TransformBatch847") {
+    // QA-006 teaching: Point conversion multiplies by model matrix or inverse using homogeneous w=1. Parent-relative coordinates and world position differ, and valid invertible matrices should roundtrip points.
+    // Observable (CHECK): t.get_position()==Salix::Vector3(-7.f,8.f,9.f).
     TEST_CASE("transform root set world position writes the same local coordinates") {
         Salix::Transform t; t.set_world_position(Salix::Vector3(-7.f,8.f,9.f)); CHECK(t.get_position()==Salix::Vector3(-7.f,8.f,9.f)); CHECK(t.get_world_position()==Salix::Vector3(-7.f,8.f,9.f));
     }
 
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): child.get_position()==Salix::Vector3(4.f,7.f,-4.f).
     TEST_CASE("transform child world position setter compensates for translated parent") {
         Salix::Transform parent,child; child.set_parent(&parent); parent.set_position(10.f,-5.f,3.f); child.set_world_position(Salix::Vector3(14.f,2.f,-1.f)); CHECK(child.get_position()==Salix::Vector3(4.f,7.f,-4.f)); CHECK(child.get_world_position()==Salix::Vector3(14.f,2.f,-1.f));
     }
 
+    // QA-006 teaching: Point conversion multiplies by model matrix or inverse using homogeneous w=1. Parent-relative coordinates and world position differ, and valid invertible matrices should roundtrip points.
+    // Observable (CHECK): t.get_rotation()==Salix::Vector3(15.f,-30.f,45.f).
     TEST_CASE("transform root world rotation setter matches local Euler angles") {
         Salix::Transform t; t.set_world_rotation(Salix::Vector3(15.f,-30.f,45.f)); CHECK(t.get_rotation()==Salix::Vector3(15.f,-30.f,45.f));
     }
 
+    // QA-006 teaching: Point conversion multiplies by model matrix or inverse using homogeneous w=1. Parent-relative coordinates and world position differ, and valid invertible matrices should roundtrip points.
+    // Observable (CHECK): t.get_scale()==Salix::Vector3(2.f,3.f,4.f).
     TEST_CASE("transform root world scale setter matches local scale exactly") {
         Salix::Transform t; t.set_world_scale(Salix::Vector3(2.f,3.f,4.f)); CHECK(t.get_scale()==Salix::Vector3(2.f,3.f,4.f)); CHECK(t.get_world_scale().x==doctest::Approx(2.f)); CHECK(t.get_world_scale().y==doctest::Approx(3.f)); CHECK(t.get_world_scale().z==doctest::Approx(4.f));
     }
 
+    // QA-006 teaching: Direction vectors derive from Euler rotation/quaternion orientation, not position; preserve expected axis order/signs and orthogonality for tested rotations.
+    // Observable (CHECK): f.x==doctest::Approx(0.f).
     TEST_CASE("transform default directional basis is forward negative Z up positive Y right positive X") {
         Salix::Transform t; const auto f=t.get_forward(),u=t.get_up(),r=t.get_right(); CHECK(f.x==doctest::Approx(0.f)); CHECK(f.y==doctest::Approx(0.f)); CHECK(f.z==doctest::Approx(-1.f)); CHECK(u.y==doctest::Approx(1.f)); CHECK(r.x==doctest::Approx(1.f));
     }
 
+    // QA-006 teaching: Default local position and rotation are zero, scale is unit, and parent/children are empty borrowed links; values live in the component Pimpl.
+    // Observable (CHECK): t.get_position()==Salix::Vector3(-3.f,7.f,-3.f).
     TEST_CASE("transform glm translation overload accumulates with vector translation overload") {
         Salix::Transform t; t.translate(glm::vec3(1.f,2.f,3.f)); t.translate(Salix::Vector3(-4.f,5.f,-6.f)); CHECK(t.get_position()==Salix::Vector3(-3.f,7.f,-3.f));
     }
 
+    // QA-006 teaching: Local TRS uses independently stored Vector3 fields (Euler degrees for rotation). Absolute setters replace values; translate/rotate compose relative changes without altering other fields.
+    // Observable (CHECK): t.get_rotation()==Salix::Vector3(5.f,-15.f,20.f).
     TEST_CASE("transform glm rotation overload accumulates with scalar rotation overload") {
         Salix::Transform t; t.rotate(glm::vec3(10.f,-20.f,30.f)); t.rotate(-5.f,5.f,-10.f); CHECK(t.get_rotation()==Salix::Vector3(5.f,-15.f,20.f));
     }
 
+    // QA-006 teaching: Point conversion multiplies by model matrix or inverse using homogeneous w=1. Parent-relative coordinates and world position differ, and valid invertible matrices should roundtrip points.
+    // Observable (CHECK): restored.x==doctest::Approx(local.x).
     TEST_CASE("transform local point and world point conversions invert each other under translation") {
         Salix::Transform t; t.set_position(10.f,-4.f,7.f); const Salix::Vector3 local(2.f,3.f,-5.f); const auto world=t.get_world_position_of_local_point(local); const auto restored=t.get_local_position_of_world_point(world); CHECK(restored.x==doctest::Approx(local.x)); CHECK(restored.y==doctest::Approx(local.y)); CHECK(restored.z==doctest::Approx(local.z));
     }
 
+    // QA-006 teaching: Point conversion multiplies by model matrix or inverse using homogeneous w=1. Parent-relative coordinates and world position differ, and valid invertible matrices should roundtrip points.
+    // Observable (CHECK): restored.x==doctest::Approx(local.x).
     TEST_CASE("transform translated parent local world conversion helpers are mutual inverses") {
         Salix::Transform parent,child; parent.set_position(-20.f,5.f,11.f); child.set_parent(&parent); const Salix::Vector3 local(3.f,-2.f,4.f); const auto world=child.local_to_world_position(local); const auto restored=child.world_to_local_position(world); CHECK(restored.x==doctest::Approx(local.x)); CHECK(restored.y==doctest::Approx(local.y)); CHECK(restored.z==doctest::Approx(local.z));
     }
 
+    // QA-006 teaching: World getters derive TRS from composed ancestor/local model; world setters solve corresponding parent-relative state. Root world/local values agree; arbitrary singular/sheared transforms are outside these cases.
+    // Observable (CHECK): glm::length(glm::vec3(m[0]))==doctest::Approx(2.f).
     TEST_CASE("transform model matrix preserves nonuniform root scale on its basis columns") {
         Salix::Transform t; t.set_scale(2.f,3.f,4.f); const auto m=t.get_model_matrix(); CHECK(glm::length(glm::vec3(m[0]))==doctest::Approx(2.f)); CHECK(glm::length(glm::vec3(m[1]))==doctest::Approx(3.f)); CHECK(glm::length(glm::vec3(m[2]))==doctest::Approx(4.f));
     }
 }
 
 TEST_SUITE("Salix::ecs::TransformBatch2247") {
+    // QA-006 teaching: Default local position and rotation are zero, scale is unit, and parent/children are empty borrowed links; values live in the component Pimpl.
+    // Observable (CHECK): t.get_parent()==nullptr.
     TEST_CASE("batch2247 assigning transform as its own parent is rejected without mutation") {
         Salix::Transform t; t.set_position(1.f,2.f,3.f); t.set_parent(&t);
         CHECK(t.get_parent()==nullptr); CHECK(t.get_children().empty()); CHECK(t.get_position()==Salix::Vector3(1.f,2.f,3.f));
     }
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): parent.get_parent()==nullptr.
     TEST_CASE("batch2247 circular parent assignment is rejected while original hierarchy remains intact") {
         Salix::Transform parent,child; child.set_parent(&parent); parent.set_parent(&child);
         CHECK(parent.get_parent()==nullptr); CHECK(child.get_parent()==&parent);
         REQUIRE(parent.get_children().size()==1); CHECK(parent.get_children().front()==&child);
     }
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): t.get_parent()==nullptr.
     TEST_CASE("batch2247 release from parent on root transform is a no-op") {
         Salix::Transform t; t.set_position(-3.f,4.f,5.f); t.set_rotation(10.f,20.f,30.f); t.set_scale(2.f,3.f,4.f);
         t.release_from_parent();
         CHECK(t.get_parent()==nullptr); CHECK(t.get_position()==Salix::Vector3(-3.f,4.f,5.f)); CHECK(t.get_scale()==Salix::Vector3(2.f,3.f,4.f));
     }
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): parent.get_children().empty().
     TEST_CASE("batch2247 destroying a child removes its pointer from the surviving parent") {
         Salix::Transform parent;
         { auto child=std::make_unique<Salix::Transform>(); child->set_parent(&parent); REQUIRE(parent.get_children().size()==1); }
         CHECK(parent.get_children().empty());
     }
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): child.get_parent()==nullptr.
     TEST_CASE("batch2247 destroying a parent safely orphans a surviving child") {
         Salix::Transform child;
         { auto parent=std::make_unique<Salix::Transform>(); child.set_parent(parent.get()); REQUIRE(child.get_parent()==parent.get()); }
         CHECK(child.get_parent()==nullptr);
     }
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): after.x==doctest::Approx(before.x).
     TEST_CASE("batch2247 reparenting preserves world position across translated parents") {
         Salix::Transform a,b,child; a.set_position(10.f,0.f,0.f); b.set_position(-5.f,4.f,0.f);
         child.set_parent(&a); child.set_position(2.f,3.f,1.f); const auto before=child.get_world_position();
         child.set_parent(&b); const auto after=child.get_world_position();
         CHECK(after.x==doctest::Approx(before.x)); CHECK(after.y==doctest::Approx(before.y)); CHECK(after.z==doctest::Approx(before.z));
     }
+    // QA-006 teaching: World getters derive TRS from composed ancestor/local model; world setters solve corresponding parent-relative state. Root world/local values agree; arbitrary singular/sheared transforms are outside these cases.
+    // Observable (CHECK): t.get_position()==Salix::Vector3(9.f,-8.f,7.f).
     TEST_CASE("batch2247 root world position setter leaves rotation and scale unchanged") {
         Salix::Transform t; t.set_rotation(10.f,20.f,30.f); t.set_scale(2.f,3.f,4.f);
         t.set_world_position(Salix::Vector3(9.f,-8.f,7.f));
         CHECK(t.get_position()==Salix::Vector3(9.f,-8.f,7.f)); CHECK(t.get_rotation()==Salix::Vector3(10.f,20.f,30.f)); CHECK(t.get_scale()==Salix::Vector3(2.f,3.f,4.f));
     }
+    // QA-006 teaching: World getters derive TRS from composed ancestor/local model; world setters solve corresponding parent-relative state. Root world/local values agree; arbitrary singular/sheared transforms are outside these cases.
+    // Observable (CHECK): t.get_position()==Salix::Vector3(4.f,5.f,6.f).
     TEST_CASE("batch2247 root world scale setter leaves position unchanged") {
         Salix::Transform t; t.set_position(4.f,5.f,6.f); t.set_world_scale(Salix::Vector3(7.f,8.f,9.f));
         CHECK(t.get_position()==Salix::Vector3(4.f,5.f,6.f)); CHECK(t.get_scale()==Salix::Vector3(7.f,8.f,9.f));
     }
+    // QA-006 teaching: Point conversion multiplies by model matrix or inverse using homogeneous w=1. Parent-relative coordinates and world position differ, and valid invertible matrices should roundtrip points.
+    // Observable (CHECK): restored.x==doctest::Approx(world.x).
     TEST_CASE("batch2247 translated parent world-to-local and local-to-world are inverse operations") {
         Salix::Transform parent,child; parent.set_position(20.f,-10.f,5.f); child.set_parent(&parent);
         const Salix::Vector3 world(23.f,-4.f,12.f); const auto local=child.world_to_local_position(world); const auto restored=child.local_to_world_position(local);
         CHECK(restored.x==doctest::Approx(world.x)); CHECK(restored.y==doctest::Approx(world.y)); CHECK(restored.z==doctest::Approx(world.z));
     }
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): parent.get_children()[0]==&child.
     TEST_CASE("batch2247 repeated same-parent assignment never duplicates child storage") {
         Salix::Transform parent,child; child.set_parent(&parent); child.set_parent(&parent); child.set_parent(&parent);
         REQUIRE(parent.get_children().size()==1); CHECK(parent.get_children()[0]==&child); CHECK(child.is_child_of(&parent));
@@ -1072,10 +1201,14 @@ TEST_SUITE("Salix::ecs::TransformBatch2247") {
 }
 
 TEST_SUITE("Salix::ecs::TransformBatch2847") {
+    // QA-006 teaching: Default local position and rotation are zero, scale is unit, and parent/children are empty borrowed links; values live in the component Pimpl.
+    // Observable (CHECK_FALSE): t.is_child_of(nullptr).
     TEST_CASE("batch2847 child-of null is always false") {
         Salix::Transform t;
         CHECK_FALSE(t.is_child_of(nullptr));
     }
+    // QA-006 teaching: Default local position and rotation are zero, scale is unit, and parent/children are empty borrowed links; values live in the component Pimpl.
+    // Observable (CHECK_FALSE): root.is_child_of(&child).
     TEST_CASE("batch2847 grandchild recognizes every ancestor in its chain") {
         Salix::Transform root,parent,child;
         parent.set_parent(&root); child.set_parent(&parent);
@@ -1083,23 +1216,31 @@ TEST_SUITE("Salix::ecs::TransformBatch2847") {
         CHECK(child.is_child_of(&root));
         CHECK_FALSE(root.is_child_of(&child));
     }
+    // QA-006 teaching: Point conversion multiplies by model matrix or inverse using homogeneous w=1. Parent-relative coordinates and world position differ, and valid invertible matrices should roundtrip points.
+    // Observable (CHECK): local.x==doctest::Approx(7.f).
     TEST_CASE("batch2847 calculate local position against null returns current world translation") {
         Salix::Transform t; t.set_position(7.f,-3.f,11.f);
         const auto local=t.calculate_local_pos_if_child_of(nullptr);
         CHECK(local.x==doctest::Approx(7.f)); CHECK(local.y==doctest::Approx(-3.f)); CHECK(local.z==doctest::Approx(11.f));
     }
+    // QA-006 teaching: Local TRS uses independently stored Vector3 fields (Euler degrees for rotation). Absolute setters replace values; translate/rotate compose relative changes without altering other fields.
+    // Observable (CHECK): local.x==doctest::Approx(3.f).
     TEST_CASE("batch2847 prospective translated parent produces compensating local position") {
         Salix::Transform parent,child;
         parent.set_position(10.f,20.f,30.f); child.set_position(13.f,26.f,39.f);
         const auto local=child.calculate_local_pos_if_child_of(&parent);
         CHECK(local.x==doctest::Approx(3.f)); CHECK(local.y==doctest::Approx(6.f)); CHECK(local.z==doctest::Approx(9.f));
     }
+    // QA-006 teaching: Direction vectors derive from Euler rotation/quaternion orientation, not position; preserve expected axis order/signs and orthogonality for tested rotations.
+    // Observable (CHECK): glm::length(t.get_forward())==doctest::Approx(1.f).
     TEST_CASE("batch2847 rotated direction basis remains unit length") {
         Salix::Transform t; t.set_rotation(33.f,-47.f,81.f);
         CHECK(glm::length(t.get_forward())==doctest::Approx(1.f));
         CHECK(glm::length(t.get_up())==doctest::Approx(1.f));
         CHECK(glm::length(t.get_right())==doctest::Approx(1.f));
     }
+    // QA-006 teaching: Direction vectors derive from Euler rotation/quaternion orientation, not position; preserve expected axis order/signs and orthogonality for tested rotations.
+    // Observable (CHECK): glm::dot(f,u)==doctest::Approx(0.f).epsilon(0.001).
     TEST_CASE("batch2847 direction basis remains mutually orthogonal after rotation") {
         Salix::Transform t; t.set_rotation(17.f,29.f,-43.f);
         const auto f=t.get_forward(),u=t.get_up(),r=t.get_right();
@@ -1107,6 +1248,8 @@ TEST_SUITE("Salix::ecs::TransformBatch2847") {
         CHECK(glm::dot(f,r)==doctest::Approx(0.f).epsilon(0.001));
         CHECK(glm::dot(u,r)==doctest::Approx(0.f).epsilon(0.001));
     }
+    // QA-006 teaching: Point conversion multiplies by model matrix or inverse using homogeneous w=1. Parent-relative coordinates and world position differ, and valid invertible matrices should roundtrip points.
+    // Observable (CHECK): restored.x==doctest::Approx(local.x).epsilon(0.001).
     TEST_CASE("batch2847 root point conversion roundtrip survives translation rotation and scale") {
         Salix::Transform t; t.set_position(4.f,-5.f,6.f); t.set_rotation(10.f,20.f,30.f); t.set_scale(2.f,3.f,4.f);
         const Salix::Vector3 local(1.5f,-2.f,0.25f);
@@ -1116,6 +1259,8 @@ TEST_SUITE("Salix::ecs::TransformBatch2847") {
         CHECK(restored.y==doctest::Approx(local.y).epsilon(0.001));
         CHECK(restored.z==doctest::Approx(local.z).epsilon(0.001));
     }
+    // QA-006 teaching: Point conversion multiplies by model matrix or inverse using homogeneous w=1. Parent-relative coordinates and world position differ, and valid invertible matrices should roundtrip points.
+    // Observable (CHECK): child.get_position().x==doctest::Approx(10.f).
     TEST_CASE("batch2847 translated parent world-position setter computes expected local offset") {
         Salix::Transform parent,child; parent.set_position(100.f,-50.f,25.f); child.set_parent(&parent);
         child.set_world_position(Salix::Vector3(110.f,-30.f,5.f));
@@ -1123,11 +1268,15 @@ TEST_SUITE("Salix::ecs::TransformBatch2847") {
         CHECK(child.get_position().y==doctest::Approx(20.f));
         CHECK(child.get_position().z==doctest::Approx(-20.f));
     }
+    // QA-006 teaching: World getters derive TRS from composed ancestor/local model; world setters solve corresponding parent-relative state. Root world/local values agree; arbitrary singular/sheared transforms are outside these cases.
+    // Observable (CHECK): m[3].x==doctest::Approx(-9.f).
     TEST_CASE("batch2847 root model matrix translation column matches configured position") {
         Salix::Transform t; t.set_position(-9.f,8.f,7.f); t.set_rotation(25.f,35.f,45.f); t.set_scale(2.f,2.f,2.f);
         const auto m=t.get_model_matrix();
         CHECK(m[3].x==doctest::Approx(-9.f)); CHECK(m[3].y==doctest::Approx(8.f)); CHECK(m[3].z==doctest::Approx(7.f));
     }
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): world.x==doctest::Approx(11.f).
     TEST_CASE("batch2847 child local-world helper uses parent transform rather than child local state") {
         Salix::Transform parent,child; parent.set_position(10.f,0.f,0.f); child.set_parent(&parent); child.set_position(99.f,99.f,99.f);
         const auto world=child.local_to_world_position(Salix::Vector3(1.f,2.f,3.f));
@@ -1137,6 +1286,8 @@ TEST_SUITE("Salix::ecs::TransformBatch2847") {
 
 
 TEST_SUITE("Salix::ecs::TransformBatch3047") {
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): t.get_parent() == nullptr.
     TEST_CASE("batch3047 self parenting is rejected without changing hierarchy or local state") {
         Salix::Transform t;
         t.set_position(3.f, 4.f, 5.f);
@@ -1146,6 +1297,8 @@ TEST_SUITE("Salix::ecs::TransformBatch3047") {
         CHECK(t.get_position() == Salix::Vector3(3.f, 4.f, 5.f));
     }
 
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): root.get_parent() == nullptr.
     TEST_CASE("batch3047 circular parenting through a descendant is rejected") {
         Salix::Transform root, child, grandchild;
         child.set_parent(&root);
@@ -1157,6 +1310,8 @@ TEST_SUITE("Salix::ecs::TransformBatch3047") {
         CHECK(root.get_children().size() == 1);
     }
 
+    // QA-006 teaching: Default local position and rotation are zero, scale is unit, and parent/children are empty borrowed links; values live in the component Pimpl.
+    // Observable (CHECK): root.get_parent() == nullptr.
     TEST_CASE("batch3047 releasing a root transform from parent is a complete no op") {
         Salix::Transform root;
         root.set_position(7.f, -8.f, 9.f);
@@ -1169,6 +1324,8 @@ TEST_SUITE("Salix::ecs::TransformBatch3047") {
         CHECK(root.get_scale() == Salix::Vector3(2.f, 3.f, 4.f));
     }
 
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): child.get_parent() == nullptr.
     TEST_CASE("batch3047 release from translated parent preserves child world position") {
         Salix::Transform parent, child;
         parent.set_position(50.f, -20.f, 5.f);
@@ -1183,6 +1340,8 @@ TEST_SUITE("Salix::ecs::TransformBatch3047") {
         CHECK(after.z == doctest::Approx(before.z));
     }
 
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): first.get_children().empty().
     TEST_CASE("batch3047 reparenting updates both old and new parent child collections") {
         Salix::Transform first, second, child;
         child.set_parent(&first);
@@ -1194,6 +1353,8 @@ TEST_SUITE("Salix::ecs::TransformBatch3047") {
         CHECK(child.get_parent() == &second);
     }
 
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): parent.get_children()[0] == second.get().
     TEST_CASE("batch3047 destroying one child removes only that child from a multi child parent") {
         Salix::Transform parent;
         auto first = std::make_unique<Salix::Transform>();
@@ -1207,6 +1368,8 @@ TEST_SUITE("Salix::ecs::TransformBatch3047") {
         CHECK(second->get_parent() == &parent);
     }
 
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): first.get_parent() == nullptr.
     TEST_CASE("batch3047 destroying a parent orphans every surviving child") {
         Salix::Transform first, second, third;
         {
@@ -1221,6 +1384,8 @@ TEST_SUITE("Salix::ecs::TransformBatch3047") {
         CHECK(third.get_parent() == nullptr);
     }
 
+    // QA-006 teaching: Local TRS uses independently stored Vector3 fields (Euler degrees for rotation). Absolute setters replace values; translate/rotate compose relative changes without altering other fields.
+    // Observable (CHECK): t.get_position().x == doctest::Approx(3.f).
     TEST_CASE("batch3047 translate overloads accumulate into one local position") {
         Salix::Transform t;
         t.translate(Salix::Vector3(1.f, 2.f, 3.f));
@@ -1231,6 +1396,8 @@ TEST_SUITE("Salix::ecs::TransformBatch3047") {
         CHECK(t.get_position().z == doctest::Approx(5.f));
     }
 
+    // QA-006 teaching: Local TRS uses independently stored Vector3 fields (Euler degrees for rotation). Absolute setters replace values; translate/rotate compose relative changes without altering other fields.
+    // Observable (CHECK): t.get_rotation().x == doctest::Approx(3.f).
     TEST_CASE("batch3047 rotate overloads accumulate into one local rotation") {
         Salix::Transform t;
         t.rotate(Salix::Vector3(1.f, 2.f, 3.f));
@@ -1241,6 +1408,8 @@ TEST_SUITE("Salix::ecs::TransformBatch3047") {
         CHECK(t.get_rotation().z == doctest::Approx(5.f));
     }
 
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): world.x == doctest::Approx(10.f).
     TEST_CASE("batch3047 nonuniform parent scale contributes componentwise to child world scale") {
         Salix::Transform parent, child;
         parent.set_scale(2.f, 3.f, 4.f);
@@ -1253,6 +1422,8 @@ TEST_SUITE("Salix::ecs::TransformBatch3047") {
     }
 }
 TEST_SUITE("Salix::ecs::TransformBatch3447") {
+    // QA-006 teaching: World getters derive TRS from composed ancestor/local model; world setters solve corresponding parent-relative state. Root world/local values agree; arbitrary singular/sheared transforms are outside these cases.
+    // Observable (CHECK): after.x == doctest::Approx(before.x).
     TEST_CASE("batch3447 parenting under a translated parent preserves existing world position") {
         Salix::Transform parent, child;
         parent.set_position(25.f, -10.f, 5.f);
@@ -1267,6 +1438,8 @@ TEST_SUITE("Salix::ecs::TransformBatch3447") {
         CHECK(parent.get_children()[0] == &child);
     }
 
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): after.x == doctest::Approx(before.x).
     TEST_CASE("batch3447 reparenting between translated parents preserves child world position") {
         Salix::Transform first, second, child;
         first.set_position(10.f, 0.f, 0.f);
@@ -1283,6 +1456,8 @@ TEST_SUITE("Salix::ecs::TransformBatch3447") {
         REQUIRE(second.get_children().size() == 1);
     }
 
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): parent.get_children()[0] == &child.
     TEST_CASE("batch3447 assigning the same parent twice never duplicates child membership") {
         Salix::Transform parent, child;
         child.set_parent(&parent);
@@ -1292,6 +1467,8 @@ TEST_SUITE("Salix::ecs::TransformBatch3447") {
         CHECK(child.get_parent() == &parent);
     }
 
+    // QA-006 teaching: Point conversion multiplies by model matrix or inverse using homogeneous w=1. Parent-relative coordinates and world position differ, and valid invertible matrices should roundtrip points.
+    // Observable (CHECK): root.get_position() == Salix::Vector3(-7.f, 11.f, 13.f).
     TEST_CASE("batch3447 root world position setter writes the identical local position") {
         Salix::Transform root;
         root.set_world_position(Salix::Vector3(-7.f, 11.f, 13.f));
@@ -1299,6 +1476,8 @@ TEST_SUITE("Salix::ecs::TransformBatch3447") {
         CHECK(root.get_world_position() == Salix::Vector3(-7.f, 11.f, 13.f));
     }
 
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): child.get_position().x == doctest::Approx(5.f).
     TEST_CASE("batch3447 child world position setter compensates for translated parent") {
         Salix::Transform parent, child;
         parent.set_position(10.f, 20.f, 30.f);
@@ -1312,12 +1491,16 @@ TEST_SUITE("Salix::ecs::TransformBatch3447") {
         CHECK(child.get_world_position().z == doctest::Approx(39.f));
     }
 
+    // QA-006 teaching: Point conversion multiplies by model matrix or inverse using homogeneous w=1. Parent-relative coordinates and world position differ, and valid invertible matrices should roundtrip points.
+    // Observable (CHECK): root.get_rotation() == Salix::Vector3(12.f, -23.f, 34.f).
     TEST_CASE("batch3447 root world rotation setter mirrors local rotation storage") {
         Salix::Transform root;
         root.set_world_rotation(Salix::Vector3(12.f, -23.f, 34.f));
         CHECK(root.get_rotation() == Salix::Vector3(12.f, -23.f, 34.f));
     }
 
+    // QA-006 teaching: Point conversion multiplies by model matrix or inverse using homogeneous w=1. Parent-relative coordinates and world position differ, and valid invertible matrices should roundtrip points.
+    // Observable (CHECK): root.get_scale() == Salix::Vector3(2.f, 3.f, 4.f).
     TEST_CASE("batch3447 root world scale setter mirrors local nonuniform scale") {
         Salix::Transform root;
         root.set_world_scale(Salix::Vector3(2.f, 3.f, 4.f));
@@ -1328,6 +1511,8 @@ TEST_SUITE("Salix::ecs::TransformBatch3447") {
         CHECK(world.z == doctest::Approx(4.f));
     }
 
+    // QA-006 teaching: Point conversion multiplies by model matrix or inverse using homogeneous w=1. Parent-relative coordinates and world position differ, and valid invertible matrices should roundtrip points.
+    // Observable (CHECK): restored.x == doctest::Approx(local.x).
     TEST_CASE("batch3447 translated parent local world conversion roundtrips an arbitrary point") {
         Salix::Transform parent, child;
         parent.set_position(100.f, -50.f, 25.f);
@@ -1340,6 +1525,8 @@ TEST_SUITE("Salix::ecs::TransformBatch3447") {
         CHECK(restored.z == doctest::Approx(local.z));
     }
 
+    // QA-006 teaching: Point conversion multiplies by model matrix or inverse using homogeneous w=1. Parent-relative coordinates and world position differ, and valid invertible matrices should roundtrip points.
+    // Observable (CHECK): root.local_to_world_position(point) == point.
     TEST_CASE("batch3447 root local and world position conversion helpers are identity transforms") {
         Salix::Transform root;
         const Salix::Vector3 point(8.f, -9.f, 10.f);
@@ -1347,6 +1534,8 @@ TEST_SUITE("Salix::ecs::TransformBatch3447") {
         CHECK(root.world_to_local_position(point) == point);
     }
 
+    // QA-006 teaching: Transform update currently ignores delta_time; no simulation step modifies stored local TRS.
+    // Observable (CHECK): transform.get_position() == Salix::Vector3(1.f, 2.f, 3.f).
     TEST_CASE("batch3447 update leaves configured transform state unchanged") {
         Salix::Transform transform;
         transform.set_position(1.f, 2.f, 3.f);
@@ -1359,6 +1548,8 @@ TEST_SUITE("Salix::ecs::TransformBatch3447") {
     }
 }
 TEST_SUITE("Salix::ecs::TransformBatch3847") {
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): after.x == doctest::Approx(before.x).
     TEST_CASE("batch3847 direct orphaning preserves translated world position") {
         Salix::Transform parent, child;
         parent.set_position(10.f, -20.f, 30.f);
@@ -1374,6 +1565,8 @@ TEST_SUITE("Salix::ecs::TransformBatch3847") {
         CHECK(parent.get_children().empty());
     }
 
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): after.x == doctest::Approx(before.x).
     TEST_CASE("batch3847 direct orphaning preserves nonuniform world scale") {
         Salix::Transform parent, child;
         parent.set_scale(2.f, 3.f, 4.f);
@@ -1387,6 +1580,8 @@ TEST_SUITE("Salix::ecs::TransformBatch3847") {
         CHECK(after.z == doctest::Approx(before.z));
     }
 
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): after_forward.x == doctest::Approx(before_forward.x).epsilon(0.0001).
     TEST_CASE("batch3847 direct orphaning preserves world orientation under rotated parent") {
         Salix::Transform parent, child;
         parent.set_rotation(0.f, 70.f, 0.f);
@@ -1402,6 +1597,8 @@ TEST_SUITE("Salix::ecs::TransformBatch3847") {
         CHECK(after_forward.z == doctest::Approx(before_forward.z).epsilon(0.0001));
     }
 
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): position_after.x == doctest::Approx(position_before.x).epsilon(0.0001).
     TEST_CASE("batch3847 direct orphaning preserves combined position rotation and scale") {
         Salix::Transform parent, child;
         parent.set_position(17.f, -9.f, 4.f);
@@ -1431,6 +1628,8 @@ TEST_SUITE("Salix::ecs::TransformBatch3847") {
         CHECK(up_after.z == doctest::Approx(up_before.z).epsilon(0.0001));
     }
 
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): child.get_parent() == nullptr.
     TEST_CASE("batch3847 destroying translated parent preserves surviving child world position") {
         Salix::Transform child;
         Salix::Vector3 before;
@@ -1448,6 +1647,8 @@ TEST_SUITE("Salix::ecs::TransformBatch3847") {
         CHECK(after.z == doctest::Approx(before.z));
     }
 
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): after.x == doctest::Approx(before.x).
     TEST_CASE("batch3847 destroying scaled parent preserves surviving child world scale") {
         Salix::Transform child;
         Salix::Vector3 before;
@@ -1464,6 +1665,8 @@ TEST_SUITE("Salix::ecs::TransformBatch3847") {
         CHECK(after.z == doctest::Approx(before.z));
     }
 
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): after.x == doctest::Approx(before.x).
     TEST_CASE("batch3847 orphaning from a three level hierarchy preserves absolute position") {
         Salix::Transform grandparent, parent, child;
         grandparent.set_position(100.f, 0.f, 0.f);
@@ -1481,6 +1684,8 @@ TEST_SUITE("Salix::ecs::TransformBatch3847") {
         CHECK(grandparent.get_children().size() == 1);
     }
 
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): root.get_position() == Salix::Vector3(-8.f, 9.f, 10.f).
     TEST_CASE("batch3847 orphaning an already root transform is idempotent") {
         Salix::Transform root;
         root.set_position(-8.f, 9.f, 10.f);
@@ -1493,6 +1698,8 @@ TEST_SUITE("Salix::ecs::TransformBatch3847") {
         CHECK(root.get_scale() == Salix::Vector3(2.f, 3.f, 4.f));
     }
 
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): after_reparent.x == doctest::Approx(before.x).
     TEST_CASE("batch3847 reparent then orphan preserves the same world position across both operations") {
         Salix::Transform first, second, child;
         first.set_position(25.f, 0.f, 0.f);
@@ -1512,6 +1719,8 @@ TEST_SUITE("Salix::ecs::TransformBatch3847") {
         CHECK(after_orphan.z == doctest::Approx(before.z));
     }
 
+    // QA-006 teaching: Reparent captures old world model, changes both non-owning hierarchy lists, rejects self/ancestor cycles, and derives new local TRS from inverse parent model. Detachment/destruction preserves world state for the valid tested transforms.
+    // Observable (CHECK): direct_child.get_world_position().x == doctest::Approx(released_child.get_world_position().x).
     TEST_CASE("batch3847 release_from_parent and direct orphaning agree on translated hierarchy result") {
         Salix::Transform parent_a, parent_b, direct_child, released_child;
         parent_a.set_position(12.f, -4.f, 9.f);
