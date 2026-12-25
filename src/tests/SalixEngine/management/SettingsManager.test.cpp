@@ -1,3 +1,4 @@
+// QA-006 suite contract: YAML supplies named settings, with omitted or unknown enum values retaining caller state. A valid current binary cache can bypass YAML parsing; failed cache decoding falls back to YAML. String decoding checks length against remaining bytes and commits complete payload only. Fixture-local file paths and test-only failure bridges exercise branches; no production preference changes or universal transactional-write claim.
 // src/Tests/SalixEngine/management/SettingsManager.test.cpp
 
 #include <doctest.h>
@@ -38,6 +39,8 @@ struct CerrRedirect {
 
 TEST_SUITE("Salix::management::SettingsManager") {
 
+	// QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+	// Observable (CHECK): config.window_config.title == "Test Game".
 	TEST_CASE("load_settings successfully parses a valid YAML file") {
         // ARRANGE
         Salix::SettingsManager settings_manager;
@@ -85,6 +88,8 @@ Timer:
         std::filesystem::remove("doctest_temp_config.cache");
     }
 
+	// QA-006 teaching: Missing YAML is a successful defaults-preserving path; partial YAML updates only recognized supplied fields. Caller configuration is intentionally not blanket-reset.
+	// Observable (CHECK): success == true.
 	TEST_CASE("load_settings handles missing file by using defaults") {
 		// ARRANGE
 		Salix::SettingsManager settings_manager;
@@ -105,6 +110,8 @@ Timer:
 		CHECK(config.renderer_type == Salix::RendererType::SDL); // Should remain default
     }
 
+	// QA-006 teaching: Malformed input or an unwritable destination exercises a guarded failure result. The fixture checks its own output/cache state; this does not establish transactional behavior for every filesystem failure.
+	// Observable (CHECK): save_result == false.
 	TEST_CASE("save_settings handles file opening failure") {
         // ARRANGE
         Salix::SettingsManager settings_manager;
@@ -145,6 +152,8 @@ Timer:
         std::filesystem::remove_all(invalid_dir_path); // Clean up the created directory
     }
 
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): loaded_config.window_config.title == "Saved Game".
     TEST_CASE("save_settings writes a correct YAML and covers all enum branches") {
         // ARRANGE
         Salix::SettingsManager settings_manager;
@@ -180,6 +189,8 @@ Timer:
         std::filesystem::remove("temp_save_config.cache");
     }
 	
+	// QA-006 teaching: Malformed input or an unwritable destination exercises a guarded failure result. The fixture checks its own output/cache state; this does not establish transactional behavior for every filesystem failure.
+	// Observable (CHECK): settings_manager.save_settings(invalid_path, config) == false.
 	TEST_CASE("save_settings fails when writing to an invalid path") {
 		// ARRANGE
 		Salix::SettingsManager settings_manager;
@@ -192,6 +203,8 @@ Timer:
 		CHECK(settings_manager.save_settings(invalid_path, config) == false);
 	}
     
+	// QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+	// Observable (CHECK): settings_manager.save_settings(test_file, config) == true.
 	TEST_CASE("save_settings correctly saves all enum types") {
 		Salix::SettingsManager settings_manager;
 		Salix::ApplicationConfig config;
@@ -229,6 +242,8 @@ Timer:
 		std::filesystem::remove(test_file);
 	}
 
+	// QA-006 teaching: Malformed input or an unwritable destination exercises a guarded failure result. The fixture checks its own output/cache state; this does not establish transactional behavior for every filesystem failure.
+	// Observable (CHECK): settings_manager.load_settings(malformed_file, config) == false.
 	TEST_CASE("load_settings handles malformed YAML file") {
 		// ARRANGE
 		Salix::SettingsManager settings_manager;
@@ -246,6 +261,8 @@ Timer:
 		std::filesystem::remove(malformed_file);
 	}
 
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): final_config.window_config.title == "Original YAML".
     TEST_CASE("load_settings correctly reads from a newer binary cache") {
 		// ARRANGE
 		Salix::SettingsManager settings_manager;
@@ -341,6 +358,8 @@ Timer:
 		std::filesystem::remove(cache_file);
       }
 
+      // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+      // Observable (CHECK): settings_manager.save_settings("", config) == false.
       TEST_CASE("covers remaining parsing branches and error handling") {
         // ARRANGE
 		Salix::SettingsManager settings_manager;
@@ -377,72 +396,102 @@ Timer:
 
 // Integration boundaries for the 847+ coverage batch.
 TEST_SUITE("Salix::management::SettingsManagerBatch847") {
+    // QA-006 teaching: Missing YAML is a successful defaults-preserving path; partial YAML updates only recognized supplied fields. Caller configuration is intentionally not blanket-reset.
+    // Observable (CHECK): c.window_config.title=="Keep".
     TEST_CASE("missing settings file preserves a caller's preconfigured values") {
         Salix::SettingsManager m; Salix::ApplicationConfig c; c.window_config.title="Keep"; c.window_config.width=321; c.target_fps=144; c.renderer_type=Salix::RendererType::OpenGL; const std::string p="settings_batch847_missing.yaml"; std::filesystem::remove(p); std::filesystem::remove("settings_batch847_missing.cache"); REQUIRE(m.load_settings(p,c)); CHECK(c.window_config.title=="Keep"); CHECK(c.window_config.width==321); CHECK(c.target_fps==144); CHECK(c.renderer_type==Salix::RendererType::OpenGL);
     }
 
+    // QA-006 teaching: Missing YAML is a successful defaults-preserving path; partial YAML updates only recognized supplied fields. Caller configuration is intentionally not blanket-reset.
+    // Observable (CHECK): c.window_config.title=="Original".
     TEST_CASE("partial YAML changes only the fields explicitly present") {
         Salix::SettingsManager m; Salix::ApplicationConfig c; c.window_config.title="Original"; c.window_config.width=111; c.window_config.height=222; c.target_fps=75; const std::string p="settings_batch847_partial.yaml"; std::filesystem::remove("settings_batch847_partial.cache"); create_temp_config(p,"Window:\n  width: 900\n"); REQUIRE(m.load_settings(p,c)); CHECK(c.window_config.title=="Original"); CHECK(c.window_config.width==900); CHECK(c.window_config.height==222); CHECK(c.target_fps==75); std::filesystem::remove(p); std::filesystem::remove("settings_batch847_partial.cache");
     }
 
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): c.initial_state==Salix::AppStateType::Options.
     TEST_CASE("unknown enum strings leave the caller's existing selections intact") {
         Salix::SettingsManager m; Salix::ApplicationConfig c; c.initial_state=Salix::AppStateType::Options; c.renderer_type=Salix::RendererType::OpenGL; c.gui_type=Salix::GuiType::None; c.timer_type=Salix::TimerType::Chrono; const std::string p="settings_batch847_unknown.yaml"; std::filesystem::remove("settings_batch847_unknown.cache"); create_temp_config(p,"Engine:\n  initial_state: Unknown\nRenderer:\n  type: Unknown\nGUI:\n  type: Unknown\nTimer:\n  type: Unknown\n"); REQUIRE(m.load_settings(p,c)); CHECK(c.initial_state==Salix::AppStateType::Options); CHECK(c.renderer_type==Salix::RendererType::OpenGL); CHECK(c.gui_type==Salix::GuiType::None); CHECK(c.timer_type==Salix::TimerType::Chrono); std::filesystem::remove(p); std::filesystem::remove("settings_batch847_unknown.cache");
     }
 
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK): dst.gui_settings.dialog_width_ratio==doctest::Approx(0.33f).
     TEST_CASE("save and load roundtrip preserves every GUI scaling field") {
         Salix::SettingsManager m; Salix::ApplicationConfig src; src.gui_settings.dialog_width_ratio=0.33f; src.gui_settings.dialog_height_ratio=0.44f; src.gui_settings.font_scaling=1.75f; src.gui_settings.global_dpi_scaling=2.25f; const std::string p="settings_batch847_gui.yaml"; std::filesystem::remove("settings_batch847_gui.cache"); REQUIRE(m.save_settings(p,src)); Salix::ApplicationConfig dst; REQUIRE(m.load_settings(p,dst)); CHECK(dst.gui_settings.dialog_width_ratio==doctest::Approx(0.33f)); CHECK(dst.gui_settings.dialog_height_ratio==doctest::Approx(0.44f)); CHECK(dst.gui_settings.font_scaling==doctest::Approx(1.75f)); CHECK(dst.gui_settings.global_dpi_scaling==doctest::Approx(2.25f)); std::filesystem::remove(p); std::filesystem::remove("settings_batch847_gui.cache");
     }
 
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK): dst.window_config.width==-640.
     TEST_CASE("save and load roundtrip preserves signed window dimensions and target FPS") {
         Salix::SettingsManager m; Salix::ApplicationConfig src; src.window_config.width=-640; src.window_config.height=0; src.target_fps=-1; const std::string p="settings_batch847_numbers.yaml"; std::filesystem::remove("settings_batch847_numbers.cache"); REQUIRE(m.save_settings(p,src)); Salix::ApplicationConfig dst; REQUIRE(m.load_settings(p,dst)); CHECK(dst.window_config.width==-640); CHECK(dst.window_config.height==0); CHECK(dst.target_fps==-1); std::filesystem::remove(p); std::filesystem::remove("settings_batch847_numbers.cache");
     }
 
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK): dst.window_config.title==src.window_config.title.
     TEST_CASE("quoted punctuation in the window title survives YAML persistence") {
         Salix::SettingsManager m; Salix::ApplicationConfig src; src.window_config.title="Salix: \"Editor\" #1 / Test"; const std::string p="settings_batch847_title.yaml"; std::filesystem::remove("settings_batch847_title.cache"); REQUIRE(m.save_settings(p,src)); Salix::ApplicationConfig dst; REQUIRE(m.load_settings(p,dst)); CHECK(dst.window_config.title==src.window_config.title); std::filesystem::remove(p); std::filesystem::remove("settings_batch847_title.cache");
     }
 
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK): text.find("Window:")!=std::string::npos.
     TEST_CASE("saved settings document contains every expected top level section") {
         Salix::SettingsManager m; Salix::ApplicationConfig c; const std::string p="settings_batch847_sections.yaml"; REQUIRE(m.save_settings(p,c)); std::ifstream in(p); REQUIRE(in.is_open()); const std::string text((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>()); CHECK(text.find("Window:")!=std::string::npos); CHECK(text.find("Engine:")!=std::string::npos); CHECK(text.find("Renderer:")!=std::string::npos); CHECK(text.find("GUI:")!=std::string::npos); CHECK(text.find("Timer:")!=std::string::npos); in.close(); std::filesystem::remove(p); std::filesystem::remove("settings_batch847_sections.cache");
     }
 
+    // QA-006 teaching: YAML serialization maps enum values to their documented names/fallbacks; verify the emitted representation rather than a live subsystem change.
+    // Observable (CHECK): dst.renderer_type==Salix::RendererType::SDL.
     TEST_CASE("unsupported renderer selection serializes through the documented SDL fallback") {
         Salix::SettingsManager m; Salix::ApplicationConfig src; src.renderer_type=Salix::RendererType::DirectX; const std::string p="settings_batch847_renderer_fallback.yaml"; std::filesystem::remove("settings_batch847_renderer_fallback.cache"); REQUIRE(m.save_settings(p,src)); Salix::ApplicationConfig dst; dst.renderer_type=Salix::RendererType::OpenGL; REQUIRE(m.load_settings(p,dst)); CHECK(dst.renderer_type==Salix::RendererType::SDL); std::filesystem::remove(p); std::filesystem::remove("settings_batch847_renderer_fallback.cache");
     }
 
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK_FALSE): m.load_settings(p,c).
     TEST_CASE("malformed YAML returns false and does not create a binary cache") {
         Salix::SettingsManager m; Salix::ApplicationConfig c; const std::string p="settings_batch847_bad.yaml"; const std::string cache="settings_batch847_bad.cache"; std::filesystem::remove(cache); create_temp_config(p,"Window: [unterminated"); CHECK_FALSE(m.load_settings(p,c)); CHECK_FALSE(std::filesystem::exists(cache)); std::filesystem::remove(p);
     }
 
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): first.window_config.title=="Cached Title".
     TEST_CASE("a successful YAML load creates a reusable cache with the loaded title") {
         Salix::SettingsManager m; Salix::ApplicationConfig first; const std::string p="settings_batch847_cache.yaml"; const std::string cache="settings_batch847_cache.cache"; std::filesystem::remove(cache); create_temp_config(p,"Window:\n  title: Cached Title\n"); REQUIRE(m.load_settings(p,first)); REQUIRE(std::filesystem::is_regular_file(cache)); CHECK(first.window_config.title=="Cached Title"); Salix::ApplicationConfig second; REQUIRE(m.load_settings(p,second)); CHECK(second.window_config.title=="Cached Title"); std::filesystem::remove(p); std::filesystem::remove(cache);
     }
 }
 
 TEST_SUITE("Salix::management::SettingsManagerBatch2247") {
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK): c.initial_state==Salix::AppStateType::Launch.
     TEST_CASE("batch2247 YAML parser accepts Launch SDL None and SDL selections together") {
         Salix::SettingsManager m; Salix::ApplicationConfig c; const std::string p="settings_batch2247_launch.yaml",cache="settings_batch2247_launch.cache"; std::filesystem::remove(cache);
         create_temp_config(p,"Engine:\n  initial_state: Launch\nRenderer:\n  type: SDL\nGUI:\n  type: None\nTimer:\n  type: SDL\n");
         REQUIRE(m.load_settings(p,c)); CHECK(c.initial_state==Salix::AppStateType::Launch); CHECK(c.renderer_type==Salix::RendererType::SDL); CHECK(c.gui_type==Salix::GuiType::None); CHECK(c.timer_type==Salix::TimerType::SDL);
         std::filesystem::remove(p); std::filesystem::remove(cache);
     }
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK): c.initial_state==Salix::AppStateType::Game.
     TEST_CASE("batch2247 YAML parser accepts Game OpenGL ImGui and Chrono selections together") {
         Salix::SettingsManager m; Salix::ApplicationConfig c; const std::string p="settings_batch2247_game.yaml",cache="settings_batch2247_game.cache"; std::filesystem::remove(cache);
         create_temp_config(p,"Engine:\n  initial_state: Game\nRenderer:\n  type: OpenGL\nGUI:\n  type: ImGui\nTimer:\n  type: Chrono\n");
         REQUIRE(m.load_settings(p,c)); CHECK(c.initial_state==Salix::AppStateType::Game); CHECK(c.renderer_type==Salix::RendererType::OpenGL); CHECK(c.gui_type==Salix::GuiType::ImGui); CHECK(c.timer_type==Salix::TimerType::Chrono);
         std::filesystem::remove(p); std::filesystem::remove(cache);
     }
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): c.initial_state==Salix::AppStateType::Options.
     TEST_CASE("batch2247 YAML parser accepts Options initial state") {
         Salix::SettingsManager m; Salix::ApplicationConfig c; const std::string p="settings_batch2247_options.yaml",cache="settings_batch2247_options.cache"; std::filesystem::remove(cache);
         create_temp_config(p,"Engine:\n  initial_state: Options\n");
         REQUIRE(m.load_settings(p,c)); CHECK(c.initial_state==Salix::AppStateType::Options);
         std::filesystem::remove(p); std::filesystem::remove(cache);
     }
+    // QA-006 teaching: Missing YAML is a successful defaults-preserving path; partial YAML updates only recognized supplied fields. Caller configuration is intentionally not blanket-reset.
+    // Observable (CHECK): c.window_config.title=="KeepTitle".
     TEST_CASE("batch2247 partial window YAML updates supplied field while preserving omitted fields") {
         Salix::SettingsManager m; Salix::ApplicationConfig c; c.window_config.title="KeepTitle"; c.window_config.width=111; c.window_config.height=222;
         const std::string p="settings_batch2247_partial.yaml",cache="settings_batch2247_partial.cache"; std::filesystem::remove(cache); create_temp_config(p,"Window:\n  width: 640\n");
         REQUIRE(m.load_settings(p,c)); CHECK(c.window_config.title=="KeepTitle"); CHECK(c.window_config.width==640); CHECK(c.window_config.height==222);
         std::filesystem::remove(p); std::filesystem::remove(cache);
     }
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): c.initial_state==Salix::AppStateType::Editor.
     TEST_CASE("batch2247 unknown enum strings preserve existing configuration selections") {
         Salix::SettingsManager m; Salix::ApplicationConfig c; c.initial_state=Salix::AppStateType::Editor; c.renderer_type=Salix::RendererType::OpenGL; c.gui_type=Salix::GuiType::ImGui; c.timer_type=Salix::TimerType::Chrono;
         const std::string p="settings_batch2247_unknown.yaml",cache="settings_batch2247_unknown.cache"; std::filesystem::remove(cache);
@@ -450,28 +499,38 @@ TEST_SUITE("Salix::management::SettingsManagerBatch2247") {
         REQUIRE(m.load_settings(p,c)); CHECK(c.initial_state==Salix::AppStateType::Editor); CHECK(c.renderer_type==Salix::RendererType::OpenGL); CHECK(c.gui_type==Salix::GuiType::ImGui); CHECK(c.timer_type==Salix::TimerType::Chrono);
         std::filesystem::remove(p); std::filesystem::remove(cache);
     }
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK): c.gui_settings.dialog_width_ratio==doctest::Approx(0.33f).
     TEST_CASE("batch2247 GUI numeric settings parse independently from YAML") {
         Salix::SettingsManager m; Salix::ApplicationConfig c; const std::string p="settings_batch2247_gui.yaml",cache="settings_batch2247_gui.cache"; std::filesystem::remove(cache);
         create_temp_config(p,"GUI:\n  dialog_width_ratio: 0.33\n  dialog_height_ratio: 0.66\n  font_scaling: 1.25\n  global_dpi_scaling: 1.5\n");
         REQUIRE(m.load_settings(p,c)); CHECK(c.gui_settings.dialog_width_ratio==doctest::Approx(0.33f)); CHECK(c.gui_settings.dialog_height_ratio==doctest::Approx(0.66f)); CHECK(c.gui_settings.font_scaling==doctest::Approx(1.25f)); CHECK(c.gui_settings.global_dpi_scaling==doctest::Approx(1.5f));
         std::filesystem::remove(p); std::filesystem::remove(cache);
     }
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK): dst.window_config.title==src.window_config.title.
     TEST_CASE("batch2247 save then load roundtrip preserves core window and engine settings") {
         Salix::SettingsManager m; Salix::ApplicationConfig src; src.window_config.title="Roundtrip2247"; src.window_config.width=1234; src.window_config.height=777; src.initial_state=Salix::AppStateType::Game; src.target_fps=165;
         const std::string p="settings_batch2247_roundtrip.yaml",cache="settings_batch2247_roundtrip.cache"; std::filesystem::remove(cache); REQUIRE(m.save_settings(p,src));
         Salix::ApplicationConfig dst; REQUIRE(m.load_settings(p,dst)); CHECK(dst.window_config.title==src.window_config.title); CHECK(dst.window_config.width==1234); CHECK(dst.window_config.height==777); CHECK(dst.initial_state==Salix::AppStateType::Game); CHECK(dst.target_fps==165);
         std::filesystem::remove(p); std::filesystem::remove(cache);
     }
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): text.find("type: None")!=std::string::npos.
     TEST_CASE("batch2247 saved settings text contains explicit None GUI and SDL timer choices") {
         Salix::SettingsManager m; Salix::ApplicationConfig c; c.gui_type=Salix::GuiType::None; c.timer_type=Salix::TimerType::SDL; const std::string p="settings_batch2247_text.yaml";
         REQUIRE(m.save_settings(p,c)); std::ifstream in(p); REQUIRE(in.is_open()); const std::string text((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());
         CHECK(text.find("type: None")!=std::string::npos); CHECK(text.find("type: SDL")!=std::string::npos); in.close(); std::filesystem::remove(p); std::filesystem::remove("settings_batch2247_text.cache");
     }
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK_FALSE): m.load_settings(p,c).
     TEST_CASE("batch2247 invalid integer scalar returns false and does not create cache") {
         Salix::SettingsManager m; Salix::ApplicationConfig c; const std::string p="settings_batch2247_badint.yaml",cache="settings_batch2247_badint.cache"; std::filesystem::remove(cache);
         create_temp_config(p,"Window:\n  width: not-an-integer\n"); CHECK_FALSE(m.load_settings(p,c)); CHECK_FALSE(std::filesystem::exists(cache));
         std::filesystem::remove(p);
     }
+    // QA-006 teaching: Missing YAML is a successful defaults-preserving path; partial YAML updates only recognized supplied fields. Caller configuration is intentionally not blanket-reset.
+    // Observable (CHECK): c.window_config.title=="Preserve".
     TEST_CASE("batch2247 missing YAML returns success while preserving preconfigured values") {
         Salix::SettingsManager m; Salix::ApplicationConfig c; c.window_config.title="Preserve"; c.target_fps=77; c.renderer_type=Salix::RendererType::OpenGL;
         const std::string p="settings_batch2247_missing.yaml"; std::filesystem::remove(p); std::filesystem::remove("settings_batch2247_missing.cache");
@@ -480,10 +539,14 @@ TEST_SUITE("Salix::management::SettingsManagerBatch2247") {
 }
 
 TEST_SUITE("Salix::management::SettingsManagerBatch2847") {
+    // QA-006 teaching: Malformed input or an unwritable destination exercises a guarded failure result. The fixture checks its own output/cache state; this does not establish transactional behavior for every filesystem failure.
+    // Observable (CHECK_FALSE): manager.save_settings("",config).
     TEST_CASE("batch2847 saving to an empty path fails without creating output") {
         Salix::SettingsManager manager; Salix::ApplicationConfig config;
         CHECK_FALSE(manager.save_settings("",config));
     }
+    // QA-006 teaching: Malformed input or an unwritable destination exercises a guarded failure result. The fixture checks its own output/cache state; this does not establish transactional behavior for every filesystem failure.
+    // Observable (CHECK): text.find("initial_state: Launch")!=std::string::npos.
     TEST_CASE("batch2847 invalid application state serializes through Launch fallback") {
         Salix::SettingsManager manager; Salix::ApplicationConfig config;
         config.initial_state=static_cast<Salix::AppStateType>(999);
@@ -493,6 +556,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch2847") {
         CHECK(text.find("initial_state: Launch")!=std::string::npos);
         in.close(); std::filesystem::remove(path);
     }
+    // QA-006 teaching: YAML serialization maps enum values to their documented names/fallbacks; verify the emitted representation rather than a live subsystem change.
+    // Observable (CHECK): text.find("Renderer:")!=std::string::npos.
     TEST_CASE("batch2847 invalid renderer serializes through SDL fallback") {
         Salix::SettingsManager manager; Salix::ApplicationConfig config;
         config.renderer_type=static_cast<Salix::RendererType>(999);
@@ -502,6 +567,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch2847") {
         CHECK(text.find("Renderer:")!=std::string::npos); CHECK(text.find("type: SDL")!=std::string::npos);
         in.close(); std::filesystem::remove(path);
     }
+    // QA-006 teaching: YAML serialization maps enum values to their documented names/fallbacks; verify the emitted representation rather than a live subsystem change.
+    // Observable (CHECK): text.find("GUI:")!=std::string::npos.
     TEST_CASE("batch2847 invalid GUI selection serializes through ImGui fallback") {
         Salix::SettingsManager manager; Salix::ApplicationConfig config;
         config.gui_type=static_cast<Salix::GuiType>(999);
@@ -511,6 +578,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch2847") {
         CHECK(text.find("GUI:")!=std::string::npos); CHECK(text.find("type: ImGui")!=std::string::npos);
         in.close(); std::filesystem::remove(path);
     }
+    // QA-006 teaching: YAML serialization maps enum values to their documented names/fallbacks; verify the emitted representation rather than a live subsystem change.
+    // Observable (CHECK): text.find("Timer:")!=std::string::npos.
     TEST_CASE("batch2847 invalid timer selection serializes through SDL fallback") {
         Salix::SettingsManager manager; Salix::ApplicationConfig config;
         config.timer_type=static_cast<Salix::TimerType>(999);
@@ -520,6 +589,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch2847") {
         CHECK(text.find("Timer:")!=std::string::npos); CHECK(text.find("type: SDL")!=std::string::npos);
         in.close(); std::filesystem::remove(path);
     }
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK): loaded.window_config.title=="Roundtrip 2847".
     TEST_CASE("batch2847 full OpenGL ImGui Chrono Game configuration roundtrips through YAML") {
         Salix::SettingsManager manager; Salix::ApplicationConfig source;
         source.window_config.title="Roundtrip 2847"; source.window_config.width=1600; source.window_config.height=900;
@@ -531,6 +602,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch2847") {
         CHECK(loaded.initial_state==Salix::AppStateType::Game); CHECK(loaded.renderer_type==Salix::RendererType::OpenGL); CHECK(loaded.gui_type==Salix::GuiType::ImGui); CHECK(loaded.timer_type==Salix::TimerType::Chrono); CHECK(loaded.target_fps==144);
         std::filesystem::remove(path); std::filesystem::remove(cache);
     }
+    // QA-006 teaching: Missing YAML is a successful defaults-preserving path; partial YAML updates only recognized supplied fields. Caller configuration is intentionally not blanket-reset.
+    // Observable (CHECK): config.window_config.title=="Keep 2847".
     TEST_CASE("batch2847 missing YAML preserves caller supplied configuration") {
         Salix::SettingsManager manager; Salix::ApplicationConfig config;
         config.window_config.title="Keep 2847"; config.window_config.width=321; config.target_fps=77;
@@ -538,6 +611,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch2847") {
         REQUIRE(manager.load_settings(path,config));
         CHECK(config.window_config.title=="Keep 2847"); CHECK(config.window_config.width==321); CHECK(config.target_fps==77);
     }
+    // QA-006 teaching: Missing YAML is a successful defaults-preserving path; partial YAML updates only recognized supplied fields. Caller configuration is intentionally not blanket-reset.
+    // Observable (CHECK): config.window_config.title=="KeepTitle2847".
     TEST_CASE("batch2847 partial YAML changes only supplied fields") {
         Salix::SettingsManager manager; Salix::ApplicationConfig config;
         config.window_config.title="KeepTitle2847"; config.window_config.width=111; config.window_config.height=222; config.target_fps=30;
@@ -547,6 +622,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch2847") {
         CHECK(config.window_config.title=="KeepTitle2847"); CHECK(config.window_config.width==111); CHECK(config.window_config.height==720); CHECK(config.target_fps==120);
         std::filesystem::remove(path); std::filesystem::remove(cache);
     }
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK_FALSE): manager.load_settings(path,config).
     TEST_CASE("batch2847 malformed YAML returns false and leaves cache absent") {
         Salix::SettingsManager manager; Salix::ApplicationConfig config;
         const std::string path="settings_batch2847_malformed.yaml",cache="settings_batch2847_malformed.cache"; std::filesystem::remove(cache);
@@ -554,6 +631,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch2847") {
         CHECK_FALSE(manager.load_settings(path,config)); CHECK_FALSE(std::filesystem::exists(cache));
         std::filesystem::remove(path);
     }
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): second.window_config.title=="Cached2847".
     TEST_CASE("batch2847 second load can restore values from fresh binary cache") {
         Salix::SettingsManager manager; Salix::ApplicationConfig first;
         const std::string path="settings_batch2847_cache.yaml",cache="settings_batch2847_cache.cache"; std::filesystem::remove(cache);
@@ -568,6 +647,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch2847") {
 
 
 TEST_SUITE("Salix::management::SettingsManagerBatch3047") {
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): config.initial_state == Salix::AppStateType::Game.
     TEST_CASE("batch3047 unknown application state text preserves caller supplied state") {
         const std::string path = "settings_batch3047_state.yaml";
         std::filesystem::remove(path); std::filesystem::remove("settings_batch3047_state.cache");
@@ -578,6 +659,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3047") {
         std::filesystem::remove(path); std::filesystem::remove("settings_batch3047_state.cache");
     }
 
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): config.renderer_type == Salix::RendererType::OpenGL.
     TEST_CASE("batch3047 unknown renderer text preserves caller supplied renderer") {
         const std::string path = "settings_batch3047_renderer.yaml";
         std::filesystem::remove(path); std::filesystem::remove("settings_batch3047_renderer.cache");
@@ -588,6 +671,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3047") {
         std::filesystem::remove(path); std::filesystem::remove("settings_batch3047_renderer.cache");
     }
 
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): config.gui_type == Salix::GuiType::None.
     TEST_CASE("batch3047 unknown GUI text preserves caller supplied GUI selection") {
         const std::string path = "settings_batch3047_gui.yaml";
         std::filesystem::remove(path); std::filesystem::remove("settings_batch3047_gui.cache");
@@ -598,6 +683,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3047") {
         std::filesystem::remove(path); std::filesystem::remove("settings_batch3047_gui.cache");
     }
 
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): config.timer_type == Salix::TimerType::Chrono.
     TEST_CASE("batch3047 unknown timer text preserves caller supplied timer selection") {
         const std::string path = "settings_batch3047_timer.yaml";
         std::filesystem::remove(path); std::filesystem::remove("settings_batch3047_timer.cache");
@@ -608,6 +695,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3047") {
         std::filesystem::remove(path); std::filesystem::remove("settings_batch3047_timer.cache");
     }
 
+    // QA-006 teaching: Missing YAML is a successful defaults-preserving path; partial YAML updates only recognized supplied fields. Caller configuration is intentionally not blanket-reset.
+    // Observable (CHECK): config.window_config.title == "Partial3047".
     TEST_CASE("batch3047 partial window YAML changes title without resetting caller dimensions") {
         const std::string path = "settings_batch3047_window.yaml";
         std::filesystem::remove(path); std::filesystem::remove("settings_batch3047_window.cache");
@@ -621,6 +710,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3047") {
         std::filesystem::remove(path); std::filesystem::remove("settings_batch3047_window.cache");
     }
 
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK): config.gui_settings.dialog_width_ratio == doctest::Approx(0.0f).
     TEST_CASE("batch3047 GUI numeric fields accept zero negative and fractional values independently") {
         const std::string path = "settings_batch3047_gui_numbers.yaml";
         std::filesystem::remove(path); std::filesystem::remove("settings_batch3047_gui_numbers.cache");
@@ -639,6 +730,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3047") {
         std::filesystem::remove(path); std::filesystem::remove("settings_batch3047_gui_numbers.cache");
     }
 
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK): loaded.window_config.width == 0.
     TEST_CASE("batch3047 save and load preserve empty title zero dimensions and zero target FPS") {
         const std::string path = "settings_batch3047_zero.yaml";
         std::filesystem::remove(path); std::filesystem::remove("settings_batch3047_zero.cache");
@@ -653,6 +746,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3047") {
         std::filesystem::remove(path); std::filesystem::remove("settings_batch3047_zero.cache");
     }
 
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK): loaded.target_fps == -144.
     TEST_CASE("batch3047 save and load preserve negative diagnostic numeric configuration") {
         const std::string path = "settings_batch3047_negative.yaml";
         std::filesystem::remove(path); std::filesystem::remove("settings_batch3047_negative.cache");
@@ -672,6 +767,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3047") {
         std::filesystem::remove(path); std::filesystem::remove("settings_batch3047_negative.cache");
     }
 
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): config.target_fps == 75.
     TEST_CASE("batch3047 loading multi extension YAML creates cache by replacing only final extension") {
         const std::string path = "settings.batch3047.profile.yaml";
         const std::string cache = "settings.batch3047.profile.cache";
@@ -684,6 +781,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3047") {
         std::filesystem::remove(path); std::filesystem::remove(cache);
     }
 
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK): config.window_config.title == "Keep3047".
     TEST_CASE("batch3047 YAML containing no recognized sections leaves preconfigured values untouched") {
         const std::string path = "settings_batch3047_unknown_section.yaml";
         std::filesystem::remove(path); std::filesystem::remove("settings_batch3047_unknown_section.cache");
@@ -722,6 +821,8 @@ struct Batch3447SettingsFiles {
 }
 
 TEST_SUITE("Salix::management::SettingsManagerBatch3447") {
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): config.window_config.title == "Keep3447".
     TEST_CASE("batch3447 missing YAML preserves caller supplied configuration and creates no cache") {
         Batch3447SettingsFiles files("Batch3447_Missing");
         std::filesystem::remove(files.yaml);
@@ -737,6 +838,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3447") {
         CHECK_FALSE(std::filesystem::exists(files.cache));
     }
 
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): config.target_fps == 93.
     TEST_CASE("batch3447 orphan cache is ignored when YAML source is missing") {
         Batch3447SettingsFiles files("Batch3447_OrphanCache");
         { std::ofstream out(files.cache, std::ios::binary); out << "not-a-valid-cache"; }
@@ -749,6 +852,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3447") {
         CHECK(config.timer_type == Salix::TimerType::Chrono);
     }
 
+    // QA-006 teaching: Missing YAML is a successful defaults-preserving path; partial YAML updates only recognized supplied fields. Caller configuration is intentionally not blanket-reset.
+    // Observable (CHECK): config.window_config.width == 1234.
     TEST_CASE("batch3447 partial Window width preserves caller title and height") {
         Batch3447SettingsFiles files("Batch3447_WindowPartial");
         files.write_yaml("Window:\n  width: 1234\n");
@@ -762,6 +867,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3447") {
         CHECK(config.window_config.height == 777);
     }
 
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): config.initial_state == Salix::AppStateType::Options.
     TEST_CASE("batch3447 Options initial state parses while absent target FPS is preserved") {
         Batch3447SettingsFiles files("Batch3447_Options");
         files.write_yaml("Engine:\n  initial_state: Options\n");
@@ -773,6 +880,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3447") {
         CHECK(config.target_fps == 165);
     }
 
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): config.renderer_type == Salix::RendererType::OpenGL.
     TEST_CASE("batch3447 OpenGL renderer parses without changing unrelated timer selection") {
         Batch3447SettingsFiles files("Batch3447_Renderer");
         files.write_yaml("Renderer:\n  type: OpenGL\n");
@@ -784,6 +893,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3447") {
         CHECK(config.timer_type == Salix::TimerType::Chrono);
     }
 
+    // QA-006 teaching: Missing YAML is a successful defaults-preserving path; partial YAML updates only recognized supplied fields. Caller configuration is intentionally not blanket-reset.
+    // Observable (CHECK): config.gui_type == Salix::GuiType::None.
     TEST_CASE("batch3447 GUI None parses while absent numeric GUI fields remain caller supplied") {
         Batch3447SettingsFiles files("Batch3447_Gui");
         files.write_yaml("GUI:\n  type: None\n");
@@ -797,6 +908,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3447") {
         CHECK(config.gui_settings.font_scaling == doctest::Approx(2.5f));
     }
 
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): config.timer_type == Salix::TimerType::Chrono.
     TEST_CASE("batch3447 Chrono timer parses without changing unrelated renderer selection") {
         Batch3447SettingsFiles files("Batch3447_Timer");
         files.write_yaml("Timer:\n  type: Chrono\n");
@@ -808,6 +921,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3447") {
         CHECK(config.renderer_type == Salix::RendererType::OpenGL);
     }
 
+    // QA-006 teaching: Malformed input or an unwritable destination exercises a guarded failure result. The fixture checks its own output/cache state; this does not establish transactional behavior for every filesystem failure.
+    // Observable (CHECK_FALSE): manager.save_settings(missing.string(), config).
     TEST_CASE("batch3447 save to missing parent directory fails without creating output") {
         Batch3447SettingsFiles files("Batch3447_SaveMissingParent");
         const auto missing = files.root / "missing" / "nested" / "settings.yaml";
@@ -818,6 +933,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3447") {
         CHECK_FALSE(std::filesystem::exists(missing.parent_path()));
     }
 
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK): loaded.window_config.title == source.window_config.title.
     TEST_CASE("batch3447 save and load preserve whitespace colon and newline in window title") {
         Batch3447SettingsFiles files("Batch3447_Title");
         Salix::ApplicationConfig source;
@@ -829,6 +946,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3447") {
         CHECK(loaded.window_config.title == source.window_config.title);
     }
 
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): config.target_fps == 147.
     TEST_CASE("batch3447 extensionless YAML path creates sibling cache with cache extension") {
         Batch3447SettingsFiles files("Batch3447_Extensionless");
         const auto extensionless = files.root / "settings3447";
@@ -842,6 +961,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3447") {
     }
 }
 TEST_SUITE("Salix::management::SettingsManagerBatch3847") {
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): config.window_config.title == "YAML3847".
     TEST_CASE("batch3847 newer truncated cache falls back to YAML instead of accepting partial data") {
         Batch3447SettingsFiles files("Batch3847_TruncatedCache");
         files.write_yaml("Window:\n  title: YAML3847\n  width: 1384\nEngine:\n  target_fps: 147\n");
@@ -859,6 +980,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3847") {
         CHECK(config.target_fps == 147);
     }
 
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): second.window_config.title == "Complete3847".
     TEST_CASE("batch3847 cache truncated only in title bytes falls back to YAML safely") {
         Batch3447SettingsFiles files("Batch3847_TitleTruncated");
         files.write_yaml("Window:\n  title: Complete3847\n  width: 900\n");
@@ -877,6 +1000,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3847") {
         CHECK(second.window_config.width == 900);
     }
 
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): config.target_fps == 3847.
     TEST_CASE("batch3847 zero byte newer cache falls back to YAML without mutating from garbage") {
         Batch3447SettingsFiles files("Batch3847_ZeroCache");
         files.write_yaml("Engine:\n  target_fps: 3847\n");
@@ -890,6 +1015,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3847") {
         CHECK(config.target_fps == 3847);
     }
 
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): second.window_config.title == "Cached3847".
     TEST_CASE("batch3847 valid newer cache restores full cached values over caller defaults") {
         Batch3447SettingsFiles files("Batch3847_ValidCache");
         files.write_yaml(
@@ -915,6 +1042,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3847") {
         CHECK(second.timer_type == Salix::TimerType::Chrono);
     }
 
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): second.target_fps == 144.
     TEST_CASE("batch3847 older cache is ignored when YAML has newer target FPS") {
         Batch3447SettingsFiles files("Batch3847_OlderCache");
         files.write_yaml("Engine:\n  target_fps: 60\n");
@@ -930,6 +1059,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3847") {
         CHECK(second.target_fps == 144);
     }
 
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): config.target_fps == 240.
     TEST_CASE("batch3847 corrupt cache fallback preserves caller values for YAML fields that are absent") {
         Batch3447SettingsFiles files("Batch3847_PartialFallback");
         files.write_yaml("Engine:\n  target_fps: 240\n");
@@ -948,6 +1079,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3847") {
         CHECK(config.renderer_type == Salix::RendererType::OpenGL);
     }
 
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): config.window_config.title == "BeforeMalformed3847".
     TEST_CASE("batch3847 malformed YAML returns false and does not create a replacement cache") {
         Batch3447SettingsFiles files("Batch3847_Malformed");
         files.write_yaml("Window: [unterminated\n");
@@ -959,6 +1092,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3847") {
         CHECK_FALSE(std::filesystem::exists(files.cache));
     }
 
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK): loaded.window_config.title == "S".
     TEST_CASE("batch3847 saving shorter content fully truncates an existing longer YAML file") {
         Batch3447SettingsFiles files("Batch3847_TruncateSave");
         Salix::SettingsManager manager;
@@ -976,6 +1111,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3847") {
         CHECK(loaded.window_config.title == "S");
     }
 
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): second.target_fps == 75.
     TEST_CASE("batch3847 valid cache preserves empty window title exactly") {
         Batch3447SettingsFiles files("Batch3847_EmptyTitle");
         Salix::ApplicationConfig source;
@@ -995,6 +1132,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3847") {
         CHECK(second.target_fps == 75);
     }
 
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): config.gui_settings.font_scaling == doctest::Approx(1.75f).
     TEST_CASE("batch3847 extensionless path recovers from corrupt sibling cache via source YAML") {
         Batch3447SettingsFiles files("Batch3847_ExtensionlessCorrupt");
         const auto yaml = files.root / "settings3847";
@@ -1013,6 +1152,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch3847") {
 }
 
 TEST_SUITE("Salix::management::SettingsManagerBatch4447") {
+    // QA-006 teaching: Missing YAML is a successful defaults-preserving path; partial YAML updates only recognized supplied fields. Caller configuration is intentionally not blanket-reset.
+    // Observable (CHECK): config.window_config.title == "Keep4447".
     TEST_CASE("batch4447 partial Window height updates only height") {
         Batch3447SettingsFiles files("Batch4447_WindowHeight");
         files.write_yaml("Window:\n  height: 1447\n");
@@ -1027,6 +1168,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch4447") {
         CHECK(config.window_config.height == 1447);
     }
 
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): config.initial_state == Salix::AppStateType::Game.
     TEST_CASE("batch4447 unknown application state leaves caller value unchanged") {
         Batch3447SettingsFiles files("Batch4447_UnknownState");
         files.write_yaml("Engine:\n  initial_state: FutureState4447\n");
@@ -1037,6 +1180,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch4447") {
         CHECK(config.initial_state == Salix::AppStateType::Game);
     }
 
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): config.renderer_type == Salix::RendererType::OpenGL.
     TEST_CASE("batch4447 unknown renderer type leaves caller value unchanged") {
         Batch3447SettingsFiles files("Batch4447_UnknownRenderer");
         files.write_yaml("Renderer:\n  type: FutureRenderer4447\n");
@@ -1047,6 +1192,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch4447") {
         CHECK(config.renderer_type == Salix::RendererType::OpenGL);
     }
 
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): config.timer_type == Salix::TimerType::Chrono.
     TEST_CASE("batch4447 unknown timer type leaves caller value unchanged") {
         Batch3447SettingsFiles files("Batch4447_UnknownTimer");
         files.write_yaml("Timer:\n  type: FutureTimer4447\n");
@@ -1057,6 +1204,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch4447") {
         CHECK(config.timer_type == Salix::TimerType::Chrono);
     }
 
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): config.gui_type == Salix::GuiType::ImGui.
     TEST_CASE("batch4447 unknown GUI type leaves caller value unchanged") {
         Batch3447SettingsFiles files("Batch4447_UnknownGui");
         files.write_yaml("GUI:\n  type: FutureGui4447\n");
@@ -1067,6 +1216,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch4447") {
         CHECK(config.gui_type == Salix::GuiType::ImGui);
     }
 
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK): loaded.window_config.title == source.window_config.title.
     TEST_CASE("batch4447 save and load preserves quoted slash rich window title") {
         Batch3447SettingsFiles files("Batch4447_TitleEscapes");
         Salix::ApplicationConfig source;
@@ -1078,6 +1229,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch4447") {
         CHECK(loaded.window_config.title == source.window_config.title);
     }
 
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK): loaded.target_fps == -4447.
     TEST_CASE("batch4447 save and load preserves negative target FPS") {
         Batch3447SettingsFiles files("Batch4447_NegativeFps");
         Salix::ApplicationConfig source;
@@ -1089,6 +1242,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch4447") {
         CHECK(loaded.target_fps == -4447);
     }
 
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK): loaded.window_config.width == 0.
     TEST_CASE("batch4447 save and load preserves zero window dimensions") {
         Batch3447SettingsFiles files("Batch4447_ZeroWindow");
         Salix::ApplicationConfig source;
@@ -1102,6 +1257,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch4447") {
         CHECK(loaded.window_config.height == 0);
     }
 
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): second.target_fps == 447.
     TEST_CASE("batch4447 deleting generated cache forces source YAML to recreate it") {
         Batch3447SettingsFiles files("Batch4447_RecreateCache");
         files.write_yaml("Engine:\n  target_fps: 447\n");
@@ -1117,6 +1274,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch4447") {
         CHECK(std::filesystem::is_regular_file(files.cache));
     }
 
+    // QA-006 teaching: Malformed input or an unwritable destination exercises a guarded failure result. The fixture checks its own output/cache state; this does not establish transactional behavior for every filesystem failure.
+    // Observable (CHECK_FALSE): manager.save_settings(target.string(), config).
     TEST_CASE("batch4447 save into missing parent directory fails without creating parent") {
         Batch3447SettingsFiles files("Batch4447_MissingParent");
         const auto parent = files.root / "missing" / "nested";
@@ -1130,12 +1289,16 @@ TEST_SUITE("Salix::management::SettingsManagerBatch4447") {
 }
 
 TEST_SUITE("Salix::management::SettingsManagerBatch4947") {
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK_FALSE): manager.save_settings("", config).
     TEST_CASE("batch4947 empty save path fails without creating cache side effects") {
         Salix::SettingsManager manager;
         Salix::ApplicationConfig config;
         CHECK_FALSE(manager.save_settings("", config));
     }
 
+    // QA-006 teaching: Missing YAML is a successful defaults-preserving path; partial YAML updates only recognized supplied fields. Caller configuration is intentionally not blanket-reset.
+    // Observable (CHECK): config.gui_type == Salix::GuiType::None.
     TEST_CASE("batch4947 partial GUI section updates all numeric GUI fields together") {
         Batch3447SettingsFiles files("Batch4947_GuiNumbers");
         files.write_yaml(
@@ -1155,6 +1318,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch4947") {
         CHECK(config.gui_settings.global_dpi_scaling == doctest::Approx(2.4947f));
     }
 
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): config.initial_state == Salix::AppStateType::Game.
     TEST_CASE("batch4947 unknown enum strings preserve caller enums while target FPS still updates") {
         Batch3447SettingsFiles files("Batch4947_UnknownEnums");
         files.write_yaml(
@@ -1176,6 +1341,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch4947") {
         CHECK(config.target_fps == 4947);
     }
 
+    // QA-006 teaching: YAML serialization maps enum values to their documented names/fallbacks; verify the emitted representation rather than a live subsystem change.
+    // Observable (CHECK): loaded.initial_state == Salix::AppStateType::Launch.
     TEST_CASE("batch4947 saving invalid enum values serializes documented fallback enum defaults") {
         Batch3447SettingsFiles files("Batch4947_InvalidEnums");
         Salix::ApplicationConfig source;
@@ -1193,6 +1360,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch4947") {
         CHECK(loaded.timer_type == Salix::TimerType::SDL);
     }
 
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK): loaded.gui_settings.dialog_width_ratio == doctest::Approx(-0.5f).
     TEST_CASE("batch4947 save and load preserves negative and zero GUI scaling diagnostics") {
         Batch3447SettingsFiles files("Batch4947_GuiDiagnostics");
         Salix::ApplicationConfig source;
@@ -1210,6 +1379,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch4947") {
         CHECK(loaded.gui_settings.global_dpi_scaling == doctest::Approx(0.0f));
     }
 
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): config.target_fps == 149.
     TEST_CASE("batch4947 multi dot YAML filename creates cache by replacing only final extension") {
         Batch3447SettingsFiles files("Batch4947_MultiDot");
         const auto yaml = files.root / "settings.dev.local.yaml";
@@ -1222,6 +1393,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch4947") {
         CHECK(std::filesystem::is_regular_file(cache));
     }
 
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): second.target_fps == 60.
     TEST_CASE("batch4947 cache with same timestamp as YAML wins fast path by greater equal rule") {
         Batch3447SettingsFiles files("Batch4947_EqualTimestamp");
         files.write_yaml("Engine:\n  target_fps: 60\n");
@@ -1239,6 +1412,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch4947") {
         CHECK(second.target_fps == 60);
     }
 
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): second.gui_settings.dialog_width_ratio == doctest::Approx(0.11f).
     TEST_CASE("batch4947 newer valid cache restores all GUI numeric fields together") {
         Batch3447SettingsFiles files("Batch4947_GuiCache");
         Salix::ApplicationConfig source;
@@ -1264,6 +1439,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch4947") {
         CHECK(second.gui_settings.global_dpi_scaling == doctest::Approx(2.44f));
     }
 
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK): config.window_config.title == "Keep4947".
     TEST_CASE("batch4947 empty recognized YAML sections preserve complete caller configuration") {
         Batch3447SettingsFiles files("Batch4947_EmptySections");
         files.write_yaml("Window: {}\nEngine: {}\nRenderer: {}\nGUI: {}\nTimer: {}\n");
@@ -1288,6 +1465,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch4947") {
         CHECK(config.timer_type == Salix::TimerType::Chrono);
     }
 
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): text.find("Fresh4947") != std::string::npos.
     TEST_CASE("batch4947 save replaces existing YAML content without leaving stale unknown section") {
         Batch3447SettingsFiles files("Batch4947_ReplaceContent");
         files.write_yaml("Unknown4947:\n  stale: true\nThisIsExtra: 123\n");
@@ -1304,6 +1483,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch4947") {
 }
 
 TEST_SUITE("Salix::management::SettingsManagerBatch5347") {
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): config.window_config.title == "Keep5347".
     TEST_CASE("batch5347 missing YAML preserves supplied configuration and creates no cache") {
         Batch3447SettingsFiles files("Batch5347_Missing");
         Salix::ApplicationConfig config;
@@ -1316,6 +1497,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch5347") {
         CHECK_FALSE(std::filesystem::exists(files.cache));
     }
 
+    // QA-006 teaching: Missing YAML is a successful defaults-preserving path; partial YAML updates only recognized supplied fields. Caller configuration is intentionally not blanket-reset.
+    // Observable (CHECK): config.window_config.title == "Loaded5347".
     TEST_CASE("batch5347 partial Window title leaves dimensions untouched") {
         Batch3447SettingsFiles files("Batch5347_WindowTitle");
         files.write_yaml("Window:\n  title: Loaded5347\n");
@@ -1329,6 +1512,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch5347") {
         CHECK(config.window_config.height == 734);
     }
 
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): config.target_fps == -5347.
     TEST_CASE("batch5347 negative target FPS parses exactly without changing initial state") {
         Batch3447SettingsFiles files("Batch5347_NegativeFps");
         files.write_yaml("Engine:\n  target_fps: -5347\n");
@@ -1340,6 +1525,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch5347") {
         CHECK(config.initial_state == Salix::AppStateType::Game);
     }
 
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): config.initial_state == Salix::AppStateType::Options.
     TEST_CASE("batch5347 unknown enum strings preserve all caller enum selections") {
         Batch3447SettingsFiles files("Batch5347_UnknownEnums");
         files.write_yaml(
@@ -1360,6 +1547,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch5347") {
         CHECK(config.timer_type == Salix::TimerType::Chrono);
     }
 
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK): loaded.window_config.title == source.window_config.title.
     TEST_CASE("batch5347 save and load preserve whitespace rich window title") {
         Batch3447SettingsFiles files("Batch5347_Title");
         Salix::ApplicationConfig source;
@@ -1371,6 +1560,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch5347") {
         CHECK(loaded.window_config.title == source.window_config.title);
     }
 
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK): loaded.window_config.width == -5347.
     TEST_CASE("batch5347 save and load preserve signed window dimensions") {
         Batch3447SettingsFiles files("Batch5347_Dimensions");
         Salix::ApplicationConfig source;
@@ -1384,6 +1575,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch5347") {
         CHECK(loaded.window_config.height == 0);
     }
 
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): loaded.initial_state == Salix::AppStateType::Options.
     TEST_CASE("batch5347 save and load preserve explicit nondefault enum selections") {
         Batch3447SettingsFiles files("Batch5347_Enums");
         Salix::ApplicationConfig source;
@@ -1401,6 +1594,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch5347") {
         CHECK(loaded.timer_type == Salix::TimerType::Chrono);
     }
 
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK_FALSE): manager.load_settings(files.yaml.string(), config).
     TEST_CASE("batch5347 malformed YAML returns false without creating cache") {
         Batch3447SettingsFiles files("Batch5347_Malformed");
         files.write_yaml("Window: [unterminated\n");
@@ -1410,12 +1605,16 @@ TEST_SUITE("Salix::management::SettingsManagerBatch5347") {
         CHECK_FALSE(std::filesystem::exists(files.cache));
     }
 
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK_FALSE): manager.save_settings("", config).
     TEST_CASE("batch5347 empty save path is rejected") {
         Salix::ApplicationConfig config;
         Salix::SettingsManager manager;
         CHECK_FALSE(manager.save_settings("", config));
     }
 
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): config.target_fps == 347.
     TEST_CASE("batch5347 extensionless settings source creates sibling cache") {
         Batch3447SettingsFiles files("Batch5347_Extensionless");
         const auto source = files.root / "settings5347";
@@ -1430,6 +1629,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch5347") {
 }
 
 TEST_SUITE("Salix::management::SettingsManagerBatch5747") {
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): config.window_config.title == "Keep5747".
     TEST_CASE("batch5747 missing YAML preserves caller configuration and creates no cache") {
         Batch3447SettingsFiles files("Batch5747_Missing");
         std::filesystem::remove(files.yaml);
@@ -1445,6 +1646,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch5747") {
         CHECK_FALSE(std::filesystem::exists(files.cache));
     }
 
+    // QA-006 teaching: Missing YAML is a successful defaults-preserving path; partial YAML updates only recognized supplied fields. Caller configuration is intentionally not blanket-reset.
+    // Observable (CHECK): config.window_config.title == "Loaded5747".
     TEST_CASE("batch5747 partial Window title preserves caller dimensions") {
         Batch3447SettingsFiles files("Batch5747_Window");
         files.write_yaml("Window:\n  title: \"Loaded5747\"\n");
@@ -1458,6 +1661,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch5747") {
         CHECK(config.window_config.height == 747);
     }
 
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): config.target_fps == 347.
     TEST_CASE("batch5747 partial Engine target fps preserves initial state") {
         Batch3447SettingsFiles files("Batch5747_Engine");
         files.write_yaml("Engine:\n  target_fps: 347\n");
@@ -1469,6 +1674,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch5747") {
         CHECK(config.initial_state == Salix::AppStateType::Options);
     }
 
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): config.renderer_type == Salix::RendererType::OpenGL.
     TEST_CASE("batch5747 OpenGL renderer load preserves unrelated timer choice") {
         Batch3447SettingsFiles files("Batch5747_Renderer");
         files.write_yaml("Renderer:\n  type: OpenGL\n");
@@ -1480,6 +1687,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch5747") {
         CHECK(config.timer_type == Salix::TimerType::Chrono);
     }
 
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK): config.gui_type == Salix::GuiType::None.
     TEST_CASE("batch5747 GUI None load preserves caller numeric GUI settings") {
         Batch3447SettingsFiles files("Batch5747_Gui");
         files.write_yaml("GUI:\n  type: None\n");
@@ -1493,6 +1702,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch5747") {
         CHECK(config.gui_settings.font_scaling == doctest::Approx(1.747f));
     }
 
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): config.timer_type == Salix::TimerType::Chrono.
     TEST_CASE("batch5747 Chrono timer load preserves unrelated renderer choice") {
         Batch3447SettingsFiles files("Batch5747_Timer");
         files.write_yaml("Timer:\n  type: Chrono\n");
@@ -1504,6 +1715,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch5747") {
         CHECK(config.renderer_type == Salix::RendererType::OpenGL);
     }
 
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK): loaded.window_config.title == source.window_config.title.
     TEST_CASE("batch5747 save and load preserve whitespace rich window title") {
         Batch3447SettingsFiles files("Batch5747_Title");
         Salix::ApplicationConfig source;
@@ -1515,6 +1728,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch5747") {
         CHECK(loaded.window_config.title == source.window_config.title);
     }
 
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): loaded.initial_state == Salix::AppStateType::Options.
     TEST_CASE("batch5747 save and load preserve explicit enum selections") {
         Batch3447SettingsFiles files("Batch5747_Enums");
         Salix::ApplicationConfig source;
@@ -1534,6 +1749,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch5747") {
         CHECK(loaded.target_fps == 5747);
     }
 
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK_FALSE): manager.load_settings(files.yaml.string(), config).
     TEST_CASE("batch5747 malformed YAML returns false without creating cache") {
         Batch3447SettingsFiles files("Batch5747_Malformed");
         files.write_yaml("Window: [unterminated\n");
@@ -1543,6 +1760,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch5747") {
         CHECK_FALSE(std::filesystem::exists(files.cache));
     }
 
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK_FALSE): manager.save_settings("", config).
     TEST_CASE("batch5747 empty settings save path is rejected") {
         Salix::ApplicationConfig config;
         Salix::SettingsManager manager;
@@ -1574,6 +1793,8 @@ std::string batch6947_fixed_cache_prefix(const Salix::ApplicationConfig& config)
 }
 
 TEST_SUITE("Salix::management::SettingsManagerBatch6947") {
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): loaded.target_fps == 947.
     TEST_CASE("batch6947 cache missing string length falls back to YAML safely") {
         Batch3447SettingsFiles files("Batch6947_NoLength");
         files.write_yaml("Engine:\n  target_fps: 947\n");
@@ -1586,6 +1807,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch6947") {
         CHECK(loaded.target_fps == 947);
     }
 
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): loaded.window_config.title == "YAML6947".
     TEST_CASE("batch6947 cache oversized string length falls back to YAML safely") {
         Batch3447SettingsFiles files("Batch6947_Oversize");
         files.write_yaml("Window:\n  title: YAML6947\n");
@@ -1601,6 +1824,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch6947") {
         CHECK(loaded.window_config.title == "YAML6947");
     }
 
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): loaded.window_config.title == "Recovered6947".
     TEST_CASE("batch6947 cache one byte title payload shorter than declared falls back to YAML") {
         Batch3447SettingsFiles files("Batch6947_ShortTitle");
         files.write_yaml("Window:\n  title: Recovered6947\n");
@@ -1617,6 +1842,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch6947") {
         CHECK(loaded.window_config.title == "Recovered6947");
     }
 
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): loaded.target_fps == 694.
     TEST_CASE("batch6947 totally truncated cache falls back to YAML and replaces target fps") {
         Batch3447SettingsFiles files("Batch6947_Truncated");
         files.write_yaml("Engine:\n  target_fps: 694\n");
@@ -1629,6 +1856,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch6947") {
         CHECK(loaded.target_fps == 694);
     }
 
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): loaded.window_config.width == 6947.
     TEST_CASE("batch6947 corrupt cache never partially overwrites caller before YAML recovery") {
         Batch3447SettingsFiles files("Batch6947_NoPartial");
         files.write_yaml("Window:\n  title: Final6947\n  width: 6947\n");
@@ -1645,6 +1874,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch6947") {
         CHECK(loaded.window_config.title == "Final6947");
     }
 
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): primed.target_fps == 6947.
     TEST_CASE("batch6947 valid cache preserves empty title and saved target FPS on fast path") {
         Batch3447SettingsFiles files("Batch6947_EmptyTitle");
         Salix::ApplicationConfig source;
@@ -1670,6 +1901,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch6947") {
         CHECK(cached.window_config.title.empty());
     }
 
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): config.initial_state == Salix::AppStateType::Options.
     TEST_CASE("batch6947 unknown enum strings preserve caller enum values") {
         Batch3447SettingsFiles files("Batch6947_UnknownEnums");
         files.write_yaml(
@@ -1690,6 +1923,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch6947") {
         CHECK(config.timer_type == Salix::TimerType::Chrono);
     }
 
+    // QA-006 teaching: Missing YAML is a successful defaults-preserving path; partial YAML updates only recognized supplied fields. Caller configuration is intentionally not blanket-reset.
+    // Observable (CHECK): config.gui_settings.dialog_height_ratio == doctest::Approx(0.6947f).
     TEST_CASE("batch6947 partial GUI block updates one field while preserving peers") {
         Batch3447SettingsFiles files("Batch6947_PartialGui");
         files.write_yaml("GUI:\n  dialog_height_ratio: 0.6947\n");
@@ -1703,6 +1938,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch6947") {
         CHECK(config.gui_settings.font_scaling == doctest::Approx(1.5f));
     }
 
+    // QA-006 teaching: YAML serialization maps enum values to their documented names/fallbacks; verify the emitted representation rather than a live subsystem change.
+    // Observable (CHECK): text.find("initial_state: Launch") != std::string::npos.
     TEST_CASE("batch6947 save default enum fallbacks serialize canonical defaults") {
         Batch3447SettingsFiles files("Batch6947_DefaultEnums");
         Salix::ApplicationConfig config;
@@ -1718,6 +1955,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch6947") {
         CHECK(text.find("type: ImGui") != std::string::npos);
     }
 
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK): restored.gui_settings.dialog_width_ratio == doctest::Approx(0.61f).
     TEST_CASE("batch6947 save and reload preserves all four GUI numeric values") {
         Batch3447SettingsFiles files("Batch6947_GuiRoundtrip");
         Salix::ApplicationConfig source;
@@ -1738,53 +1977,73 @@ TEST_SUITE("Salix::management::SettingsManagerBatch6947") {
 }
 
 TEST_SUITE("Salix::management::SettingsManagerBatch7478") {
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): loaded.target_fps==748.
     TEST_CASE("batch7478 cache without string length falls back to YAML") {
         Batch3447SettingsFiles files("Batch7478_NoLength"); files.write_yaml("Engine:\n  target_fps: 748\n");
         Salix::ApplicationConfig seed; batch6947_write_bytes(files.cache,batch6947_fixed_cache_prefix(seed)); batch6947_make_cache_newer(files.yaml,files.cache);
         Salix::ApplicationConfig loaded; Salix::SettingsManager manager; REQUIRE(manager.load_settings(files.yaml.string(),loaded)); CHECK(loaded.target_fps==748);
     }
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): loaded.window_config.title=="Recovered7478".
     TEST_CASE("batch7478 cache oversized title length falls back to YAML") {
         Batch3447SettingsFiles files("Batch7478_Oversize"); files.write_yaml("Window:\n  title: Recovered7478\n");
         Salix::ApplicationConfig seed; std::string bytes=batch6947_fixed_cache_prefix(seed); const std::size_t length=7478;
         bytes.append(reinterpret_cast<const char*>(&length),sizeof(length)); batch6947_write_bytes(files.cache,bytes); batch6947_make_cache_newer(files.yaml,files.cache);
         Salix::ApplicationConfig loaded; Salix::SettingsManager manager; REQUIRE(manager.load_settings(files.yaml.string(),loaded)); CHECK(loaded.window_config.title=="Recovered7478");
     }
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): loaded.window_config.title=="Payload7478".
     TEST_CASE("batch7478 cache declared one byte title without payload falls back to YAML") {
         Batch3447SettingsFiles files("Batch7478_NoPayload"); files.write_yaml("Window:\n  title: Payload7478\n");
         Salix::ApplicationConfig seed; std::string bytes=batch6947_fixed_cache_prefix(seed); const std::size_t length=1;
         bytes.append(reinterpret_cast<const char*>(&length),sizeof(length)); batch6947_write_bytes(files.cache,bytes); batch6947_make_cache_newer(files.yaml,files.cache);
         Salix::ApplicationConfig loaded; Salix::SettingsManager manager; REQUIRE(manager.load_settings(files.yaml.string(),loaded)); CHECK(loaded.window_config.title=="Payload7478");
     }
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): loaded.target_fps==478.
     TEST_CASE("batch7478 empty cache falls back to YAML target fps") {
         Batch3447SettingsFiles files("Batch7478_EmptyCache"); files.write_yaml("Engine:\n  target_fps: 478\n");
         batch6947_write_bytes(files.cache,""); batch6947_make_cache_newer(files.yaml,files.cache);
         Salix::ApplicationConfig loaded; Salix::SettingsManager manager; REQUIRE(manager.load_settings(files.yaml.string(),loaded)); CHECK(loaded.target_fps==478);
     }
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): loaded.window_config.width==7478.
     TEST_CASE("batch7478 one byte cache falls back to YAML dimensions") {
         Batch3447SettingsFiles files("Batch7478_OneByte"); files.write_yaml("Window:\n  width: 7478\n  height: 4787\n");
         batch6947_write_bytes(files.cache,std::string(1,'\0')); batch6947_make_cache_newer(files.yaml,files.cache);
         Salix::ApplicationConfig loaded; Salix::SettingsManager manager; REQUIRE(manager.load_settings(files.yaml.string(),loaded));
         CHECK(loaded.window_config.width==7478); CHECK(loaded.window_config.height==4787);
     }
+    // QA-006 teaching: Malformed input or an unwritable destination exercises a guarded failure result. The fixture checks its own output/cache state; this does not establish transactional behavior for every filesystem failure.
+    // Observable (CHECK_FALSE): manager.load_settings(files.yaml.string(),loaded).
     TEST_CASE("batch7478 malformed YAML remains a controlled false result") {
         Batch3447SettingsFiles files("Batch7478_Malformed"); files.write_yaml("Window: [unterminated\n");
         Salix::ApplicationConfig loaded; Salix::SettingsManager manager; CHECK_FALSE(manager.load_settings(files.yaml.string(),loaded));
     }
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK): loaded.target_fps==-7478.
     TEST_CASE("batch7478 save and load preserve negative target fps") {
         Batch3447SettingsFiles files("Batch7478_NegativeFps"); Salix::ApplicationConfig source; source.target_fps=-7478;
         Salix::SettingsManager manager; REQUIRE(manager.save_settings(files.yaml.string(),source)); std::filesystem::remove(files.cache);
         Salix::ApplicationConfig loaded; REQUIRE(manager.load_settings(files.yaml.string(),loaded)); CHECK(loaded.target_fps==-7478);
     }
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK): loaded.window_config.title.empty().
     TEST_CASE("batch7478 save and load preserve empty window title") {
         Batch3447SettingsFiles files("Batch7478_EmptyTitle"); Salix::ApplicationConfig source; source.window_config.title.clear();
         Salix::SettingsManager manager; REQUIRE(manager.save_settings(files.yaml.string(),source)); std::filesystem::remove(files.cache);
         Salix::ApplicationConfig loaded; REQUIRE(manager.load_settings(files.yaml.string(),loaded)); CHECK(loaded.window_config.title.empty());
     }
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): loaded.renderer_type==Salix::RendererType::OpenGL.
     TEST_CASE("batch7478 unknown renderer token preserves caller renderer") {
         Batch3447SettingsFiles files("Batch7478_UnknownRenderer"); files.write_yaml("Renderer:\n  type: Future7478\n");
         Salix::ApplicationConfig loaded; loaded.renderer_type=Salix::RendererType::OpenGL; Salix::SettingsManager manager;
         REQUIRE(manager.load_settings(files.yaml.string(),loaded)); CHECK(loaded.renderer_type==Salix::RendererType::OpenGL);
     }
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): loaded.target_fps==7478.
     TEST_CASE("batch7478 missing YAML preserves caller values without cache") {
         Batch3447SettingsFiles files("Batch7478_MissingYaml"); std::filesystem::remove(files.yaml);
         Salix::ApplicationConfig loaded; loaded.target_fps=7478; loaded.window_config.title="Keep7478"; Salix::SettingsManager manager;
@@ -1810,59 +2069,141 @@ void batch7978_expect_corrupt_title_cache_fallback(const std::string& suffix, st
 }
 
 TEST_SUITE("Salix::management::SettingsManagerBatch7978") {
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (shared helper): Helper gives a newer cache a length prefix exceeding its payload, requires load_settings success and verifies the YAML title is recovered.
     TEST_CASE("batch7978 declared two byte title with zero payload falls back to YAML") { batch7978_expect_corrupt_title_cache_fallback("A",2,""); }
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (shared helper): Helper gives a newer cache a length prefix exceeding its payload, requires load_settings success and verifies the YAML title is recovered.
     TEST_CASE("batch7978 declared three byte title with one byte payload falls back to YAML") { batch7978_expect_corrupt_title_cache_fallback("B",3,"X"); }
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (shared helper): Helper gives a newer cache a length prefix exceeding its payload, requires load_settings success and verifies the YAML title is recovered.
     TEST_CASE("batch7978 declared four byte title with two byte payload falls back to YAML") { batch7978_expect_corrupt_title_cache_fallback("C",4,"XY"); }
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (shared helper): Helper gives a newer cache a length prefix exceeding its payload, requires load_settings success and verifies the YAML title is recovered.
     TEST_CASE("batch7978 declared five byte title with three byte payload falls back to YAML") { batch7978_expect_corrupt_title_cache_fallback("D",5,"XYZ"); }
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (shared helper): Helper gives a newer cache a length prefix exceeding its payload, requires load_settings success and verifies the YAML title is recovered.
     TEST_CASE("batch7978 declared eight byte title with one byte payload falls back to YAML") { batch7978_expect_corrupt_title_cache_fallback("E",8,"Q"); }
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (shared helper): Helper gives a newer cache a length prefix exceeding its payload, requires load_settings success and verifies the YAML title is recovered.
     TEST_CASE("batch7978 declared sixteen byte title with four byte payload falls back to YAML") { batch7978_expect_corrupt_title_cache_fallback("F",16,"ABCD"); }
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (shared helper): Helper gives a newer cache a length prefix exceeding its payload, requires load_settings success and verifies the YAML title is recovered.
     TEST_CASE("batch7978 declared thirty two byte title with empty payload falls back to YAML") { batch7978_expect_corrupt_title_cache_fallback("G",32,""); }
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (shared helper): Helper gives a newer cache a length prefix exceeding its payload, requires load_settings success and verifies the YAML title is recovered.
     TEST_CASE("batch7978 declared sixty four byte title with short payload falls back to YAML") { batch7978_expect_corrupt_title_cache_fallback("H",64,"7978"); }
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (shared helper): Helper gives a newer cache a length prefix exceeding its payload, requires load_settings success and verifies the YAML title is recovered.
     TEST_CASE("batch7978 declared 255 byte title with short payload falls back to YAML") { batch7978_expect_corrupt_title_cache_fallback("I",255,"short"); }
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (shared helper): Helper gives a newer cache a length prefix exceeding its payload, requires load_settings success and verifies the YAML title is recovered.
     TEST_CASE("batch7978 declared 7978 byte title with short payload falls back to YAML") { batch7978_expect_corrupt_title_cache_fallback("J",7978,"tiny"); }
 }
 
 TEST_SUITE("Salix::management::SettingsManagerBatch8178") {
+    // QA-006 teaching: Malformed input or an unwritable destination exercises a guarded failure result. The fixture checks its own output/cache state; this does not establish transactional behavior for every filesystem failure.
+    // Observable (CHECK_FALSE): m.load_settings(f.yaml.string(),c).
     TEST_CASE("batch8178 malformed YAML map remains false") { Batch3447SettingsFiles f("Batch8178A");f.write_yaml("Window: [bad\n");Salix::ApplicationConfig c;Salix::SettingsManager m;CHECK_FALSE(m.load_settings(f.yaml.string(),c)); }
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): c.initial_state==Salix::AppStateType::Options.
     TEST_CASE("batch8178 unknown initial state preserves caller value") { Batch3447SettingsFiles f("Batch8178B");f.write_yaml("Engine:\n  initial_state: Future8178\n");Salix::ApplicationConfig c;c.initial_state=Salix::AppStateType::Options;Salix::SettingsManager m;REQUIRE(m.load_settings(f.yaml.string(),c));CHECK(c.initial_state==Salix::AppStateType::Options); }
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): c.timer_type==Salix::TimerType::Chrono.
     TEST_CASE("batch8178 unknown timer preserves caller value") { Batch3447SettingsFiles f("Batch8178C");f.write_yaml("Timer:\n  type: Future8178\n");Salix::ApplicationConfig c;c.timer_type=Salix::TimerType::Chrono;Salix::SettingsManager m;REQUIRE(m.load_settings(f.yaml.string(),c));CHECK(c.timer_type==Salix::TimerType::Chrono); }
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): c.gui_type==Salix::GuiType::None.
     TEST_CASE("batch8178 unknown GUI preserves caller value") { Batch3447SettingsFiles f("Batch8178D");f.write_yaml("GUI:\n  type: Future8178\n");Salix::ApplicationConfig c;c.gui_type=Salix::GuiType::None;Salix::SettingsManager m;REQUIRE(m.load_settings(f.yaml.string(),c));CHECK(c.gui_type==Salix::GuiType::None); }
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): c.renderer_type==Salix::RendererType::OpenGL.
     TEST_CASE("batch8178 unknown renderer preserves caller value") { Batch3447SettingsFiles f("Batch8178E");f.write_yaml("Renderer:\n  type: Future8178\n");Salix::ApplicationConfig c;c.renderer_type=Salix::RendererType::OpenGL;Salix::SettingsManager m;REQUIRE(m.load_settings(f.yaml.string(),c));CHECK(c.renderer_type==Salix::RendererType::OpenGL); }
+    // QA-006 teaching: Malformed input or an unwritable destination exercises a guarded failure result. The fixture checks its own output/cache state; this does not establish transactional behavior for every filesystem failure.
+    // Observable (CHECK_FALSE): m.save_settings("",c).
     TEST_CASE("batch8178 save empty path remains false") { Salix::SettingsManager m;Salix::ApplicationConfig c;CHECK_FALSE(m.save_settings("",c)); }
+    // QA-006 teaching: Malformed input or an unwritable destination exercises a guarded failure result. The fixture checks its own output/cache state; this does not establish transactional behavior for every filesystem failure.
+    // Observable (CHECK_FALSE): m.save_settings(d.string(),c).
     TEST_CASE("batch8178 save directory path remains false") { auto d=std::filesystem::temp_directory_path()/"Settings8178Dir";std::error_code ec;std::filesystem::create_directories(d,ec);Salix::SettingsManager m;Salix::ApplicationConfig c;CHECK_FALSE(m.save_settings(d.string(),c));std::filesystem::remove_all(d,ec); }
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): f.cache.extension()==".cache".
     TEST_CASE("batch8178 YAML load creates sibling cache with cache extension") { Batch3447SettingsFiles f("Batch8178H");f.write_yaml("Engine:\n  target_fps: 8178\n");std::filesystem::remove(f.cache);Salix::ApplicationConfig c;Salix::SettingsManager m;REQUIRE(m.load_settings(f.yaml.string(),c));CHECK(std::filesystem::exists(f.cache));CHECK(f.cache.extension()==".cache"); }
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): b.timer_type==Salix::TimerType::Chrono.
     TEST_CASE("batch8178 save load preserves chrono timer") { Batch3447SettingsFiles f("Batch8178I");Salix::ApplicationConfig a;a.timer_type=Salix::TimerType::Chrono;Salix::SettingsManager m;REQUIRE(m.save_settings(f.yaml.string(),a));std::filesystem::remove(f.cache);Salix::ApplicationConfig b;REQUIRE(m.load_settings(f.yaml.string(),b));CHECK(b.timer_type==Salix::TimerType::Chrono); }
+    // QA-006 teaching: Persist the selected Window/Engine/GUI fields as named YAML values in fixture-local storage, then verify the exact fields or textual output. This tests serialization, not applying settings to a running application.
+    // Observable (CHECK): b.gui_type==Salix::GuiType::None.
     TEST_CASE("batch8178 save load preserves none GUI") { Batch3447SettingsFiles f("Batch8178J");Salix::ApplicationConfig a;a.gui_type=Salix::GuiType::None;Salix::SettingsManager m;REQUIRE(m.save_settings(f.yaml.string(),a));std::filesystem::remove(f.cache);Salix::ApplicationConfig b;REQUIRE(m.load_settings(f.yaml.string(),b));CHECK(b.gui_type==Salix::GuiType::None); }
 }
 
 TEST_SUITE("Salix::management::SettingsManagerBatch8278") {
+    // QA-006 teaching: Missing YAML is a successful defaults-preserving path; partial YAML updates only recognized supplied fields. Caller configuration is intentionally not blanket-reset.
+    // Observable (CHECK): c.target_fps==8278.
     TEST_CASE("batch8278 missing YAML preserves target fps") { Batch3447SettingsFiles f("Batch8278A");std::filesystem::remove(f.yaml);Salix::ApplicationConfig c;c.target_fps=8278;Salix::SettingsManager m;REQUIRE(m.load_settings(f.yaml.string(),c));CHECK(c.target_fps==8278); }
+    // QA-006 teaching: Malformed input or an unwritable destination exercises a guarded failure result. The fixture checks its own output/cache state; this does not establish transactional behavior for every filesystem failure.
+    // Observable (CHECK_FALSE): m.load_settings(f.yaml.string(),c).
     TEST_CASE("batch8278 malformed YAML remains false") { Batch3447SettingsFiles f("Batch8278B");f.write_yaml("GUI: [bad\n");Salix::ApplicationConfig c;Salix::SettingsManager m;CHECK_FALSE(m.load_settings(f.yaml.string(),c)); }
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): c.timer_type==Salix::TimerType::SDL.
     TEST_CASE("batch8278 unknown timer preserves SDL caller") { Batch3447SettingsFiles f("Batch8278C");f.write_yaml("Timer:\n  type: Future8278\n");Salix::ApplicationConfig c;c.timer_type=Salix::TimerType::SDL;Salix::SettingsManager m;REQUIRE(m.load_settings(f.yaml.string(),c));CHECK(c.timer_type==Salix::TimerType::SDL); }
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): c.gui_type==Salix::GuiType::None.
     TEST_CASE("batch8278 unknown GUI preserves None caller") { Batch3447SettingsFiles f("Batch8278D");f.write_yaml("GUI:\n  type: Future8278\n");Salix::ApplicationConfig c;c.gui_type=Salix::GuiType::None;Salix::SettingsManager m;REQUIRE(m.load_settings(f.yaml.string(),c));CHECK(c.gui_type==Salix::GuiType::None); }
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): c.renderer_type==Salix::RendererType::OpenGL.
     TEST_CASE("batch8278 unknown renderer preserves OpenGL caller") { Batch3447SettingsFiles f("Batch8278E");f.write_yaml("Renderer:\n  type: Future8278\n");Salix::ApplicationConfig c;c.renderer_type=Salix::RendererType::OpenGL;Salix::SettingsManager m;REQUIRE(m.load_settings(f.yaml.string(),c));CHECK(c.renderer_type==Salix::RendererType::OpenGL); }
+    // QA-006 teaching: Malformed input or an unwritable destination exercises a guarded failure result. The fixture checks its own output/cache state; this does not establish transactional behavior for every filesystem failure.
+    // Observable (CHECK_FALSE): m.save_settings("",c).
     TEST_CASE("batch8278 save empty path remains false") { Salix::SettingsManager m;Salix::ApplicationConfig c;CHECK_FALSE(m.save_settings("",c)); }
+    // QA-006 teaching: Malformed input or an unwritable destination exercises a guarded failure result. The fixture checks its own output/cache state; this does not establish transactional behavior for every filesystem failure.
+    // Observable (CHECK_FALSE): m.save_settings(d.string(),c).
     TEST_CASE("batch8278 save directory remains false") { auto d=std::filesystem::temp_directory_path()/"Settings8278Dir";std::error_code ec;std::filesystem::create_directories(d,ec);Salix::SettingsManager m;Salix::ApplicationConfig c;CHECK_FALSE(m.save_settings(d.string(),c));std::filesystem::remove_all(d,ec); }
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): c.target_fps==278.
     TEST_CASE("batch8278 valid YAML creates sibling cache") { Batch3447SettingsFiles f("Batch8278H");f.write_yaml("Engine:\n  target_fps: 278\n");std::filesystem::remove(f.cache);Salix::ApplicationConfig c;Salix::SettingsManager m;REQUIRE(m.load_settings(f.yaml.string(),c));CHECK(c.target_fps==278);CHECK(std::filesystem::is_regular_file(f.cache)); }
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): b.renderer_type==Salix::RendererType::OpenGL.
     TEST_CASE("batch8278 save load preserves OpenGL renderer") { Batch3447SettingsFiles f("Batch8278I");Salix::ApplicationConfig a;a.renderer_type=Salix::RendererType::OpenGL;Salix::SettingsManager m;REQUIRE(m.save_settings(f.yaml.string(),a));std::filesystem::remove(f.cache);Salix::ApplicationConfig b;REQUIRE(m.load_settings(f.yaml.string(),b));CHECK(b.renderer_type==Salix::RendererType::OpenGL); }
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): b.initial_state==Salix::AppStateType::Options.
     TEST_CASE("batch8278 save load preserves options initial state") { Batch3447SettingsFiles f("Batch8278J");Salix::ApplicationConfig a;a.initial_state=Salix::AppStateType::Options;Salix::SettingsManager m;REQUIRE(m.save_settings(f.yaml.string(),a));std::filesystem::remove(f.cache);Salix::ApplicationConfig b;REQUIRE(m.load_settings(f.yaml.string(),b));CHECK(b.initial_state==Salix::AppStateType::Options); }
 }
 
 TEST_SUITE("Salix::management::SettingsManagerBatch8378") {
+    // QA-006 teaching: Malformed input or an unwritable destination exercises a guarded failure result. The fixture checks its own output/cache state; this does not establish transactional behavior for every filesystem failure.
+    // Observable (CHECK_FALSE): m.load_settings(f.yaml.string(),c).
     TEST_CASE("batch8378 malformed YAML remains false") { Batch3447SettingsFiles f("Batch8378A");f.write_yaml("Window: [bad\n");Salix::ApplicationConfig c;Salix::SettingsManager m;CHECK_FALSE(m.load_settings(f.yaml.string(),c)); }
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): c.initial_state==Salix::AppStateType::Launch.
     TEST_CASE("batch8378 unknown initial state preserves launch") { Batch3447SettingsFiles f("Batch8378B");f.write_yaml("Engine:\n  initial_state: Future8378\n");Salix::ApplicationConfig c;c.initial_state=Salix::AppStateType::Launch;Salix::SettingsManager m;REQUIRE(m.load_settings(f.yaml.string(),c));CHECK(c.initial_state==Salix::AppStateType::Launch); }
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): c.timer_type==Salix::TimerType::Chrono.
     TEST_CASE("batch8378 unknown timer preserves chrono") { Batch3447SettingsFiles f("Batch8378C");f.write_yaml("Timer:\n  type: Future8378\n");Salix::ApplicationConfig c;c.timer_type=Salix::TimerType::Chrono;Salix::SettingsManager m;REQUIRE(m.load_settings(f.yaml.string(),c));CHECK(c.timer_type==Salix::TimerType::Chrono); }
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): c.gui_type==Salix::GuiType::ImGui.
     TEST_CASE("batch8378 unknown GUI preserves ImGui") { Batch3447SettingsFiles f("Batch8378D");f.write_yaml("GUI:\n  type: Future8378\n");Salix::ApplicationConfig c;c.gui_type=Salix::GuiType::ImGui;Salix::SettingsManager m;REQUIRE(m.load_settings(f.yaml.string(),c));CHECK(c.gui_type==Salix::GuiType::ImGui); }
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): c.renderer_type==Salix::RendererType::SDL.
     TEST_CASE("batch8378 unknown renderer preserves SDL") { Batch3447SettingsFiles f("Batch8378E");f.write_yaml("Renderer:\n  type: Future8378\n");Salix::ApplicationConfig c;c.renderer_type=Salix::RendererType::SDL;Salix::SettingsManager m;REQUIRE(m.load_settings(f.yaml.string(),c));CHECK(c.renderer_type==Salix::RendererType::SDL); }
+    // QA-006 teaching: Malformed input or an unwritable destination exercises a guarded failure result. The fixture checks its own output/cache state; this does not establish transactional behavior for every filesystem failure.
+    // Observable (CHECK_FALSE): m.save_settings("",c).
     TEST_CASE("batch8378 save empty path remains false") { Salix::SettingsManager m;Salix::ApplicationConfig c;CHECK_FALSE(m.save_settings("",c)); }
+    // QA-006 teaching: Malformed input or an unwritable destination exercises a guarded failure result. The fixture checks its own output/cache state; this does not establish transactional behavior for every filesystem failure.
+    // Observable (CHECK_FALSE): m.save_settings(d.string(),c).
     TEST_CASE("batch8378 save directory remains false") { auto d=std::filesystem::temp_directory_path()/"Settings8378";std::error_code ec;std::filesystem::create_directories(d,ec);Salix::SettingsManager m;Salix::ApplicationConfig c;CHECK_FALSE(m.save_settings(d.string(),c));std::filesystem::remove_all(d,ec); }
+    // QA-006 teaching: Cache validity depends on file availability, timestamp and successful decoding; failed binary decoding falls back to YAML. The fixture controls the cache files and any corruption or freshness setup.
+    // Observable (CHECK): c.target_fps==378.
     TEST_CASE("batch8378 valid YAML creates cache") { Batch3447SettingsFiles f("Batch8378H");f.write_yaml("Engine:\n  target_fps: 378\n");std::filesystem::remove(f.cache);Salix::ApplicationConfig c;Salix::SettingsManager m;REQUIRE(m.load_settings(f.yaml.string(),c));CHECK(c.target_fps==378);CHECK(std::filesystem::exists(f.cache)); }
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): b.timer_type==Salix::TimerType::Chrono.
     TEST_CASE("batch8378 save load preserves chrono timer") { Batch3447SettingsFiles f("Batch8378I");Salix::ApplicationConfig a;a.timer_type=Salix::TimerType::Chrono;Salix::SettingsManager m;REQUIRE(m.save_settings(f.yaml.string(),a));std::filesystem::remove(f.cache);Salix::ApplicationConfig b;REQUIRE(m.load_settings(f.yaml.string(),b));CHECK(b.timer_type==Salix::TimerType::Chrono); }
+    // QA-006 teaching: YAML parsing recognizes supported enum spellings; missing or unknown values preserve caller configuration. Roundtrip checks observe the loaded value, not live renderer or timer selection.
+    // Observable (CHECK): b.initial_state==Salix::AppStateType::Editor.
     TEST_CASE("batch8378 save load preserves editor initial state") { Batch3447SettingsFiles f("Batch8378J");Salix::ApplicationConfig a;a.initial_state=Salix::AppStateType::Editor;Salix::SettingsManager m;REQUIRE(m.save_settings(f.yaml.string(),a));std::filesystem::remove(f.cache);Salix::ApplicationConfig b;REQUIRE(m.load_settings(f.yaml.string(),b));CHECK(b.initial_state==Salix::AppStateType::Editor); }
 }
 
 
 TEST_SUITE("Salix::management::SettingsManagerBatch9178") {
+    // QA-006 teaching: Malformed input or an unwritable destination exercises a guarded failure result. The fixture checks its own output/cache state; this does not establish transactional behavior for every filesystem failure.
+    // Observable (CHECK_FALSE): manager.save_settings(files.yaml.string(), config).
     TEST_CASE("batch9178 forced YAML save exception reaches original catch body") {
         Batch3447SettingsFiles files("Batch9178_ForcedYamlSave");
         Salix::SettingsManager::set_force_yaml_save_exception_for_testing(true);
@@ -1877,6 +2218,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch9178") {
 }
 
 TEST_SUITE("Salix::management::SettingsManagerBatch9278") {
+    // QA-006 teaching: The binary string reader checks declared length against remaining input, reads into temporary storage and only commits a complete value. A test bridge can inject read failure to observe the defensive branch.
+    // Observable (CHECK): value == "unchanged".
     TEST_CASE("batch9278 missing bridge file follows explicit open failure") {
         const auto path = std::filesystem::temp_directory_path() / "SalixGameStudio_Batch9278_Missing.cache";
         std::error_code ec;
@@ -1888,6 +2231,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch9278") {
     }
 
 
+    // QA-006 teaching: The binary string reader checks declared length against remaining input, reads into temporary storage and only commits a complete value. A test bridge can inject read failure to observe the defensive branch.
+    // Observable (CHECK): value == "unchanged".
     TEST_CASE("batch9278 forced invalid read string bounds reaches defensive return") {
         const auto path = std::filesystem::temp_directory_path() / "SalixGameStudio_Batch9278_InvalidBounds.cache";
         {
@@ -1911,6 +2256,8 @@ TEST_SUITE("Salix::management::SettingsManagerBatch9278") {
         std::filesystem::remove(path, ec);
     }
 
+    // QA-006 teaching: The binary string reader checks declared length against remaining input, reads into temporary storage and only commits a complete value. A test bridge can inject read failure to observe the defensive branch.
+    // Observable (CHECK): value == "unchanged".
     TEST_CASE("batch9278 forced read string payload failure reaches defensive return") {
         const auto path = std::filesystem::temp_directory_path() / "SalixGameStudio_Batch9278_PayloadFailure.cache";
         {
