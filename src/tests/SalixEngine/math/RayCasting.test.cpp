@@ -1,3 +1,4 @@
+// QA-006 suite contract: Screen-to-ray unprojects viewport-relative NDC near/far points with inverse projection*view; origin comes from inverse view, direction is normalized. AABB uses slab intervals, selecting forward exit for inside origins and preserving distance on miss. OBB transforms into model-local space and normalizes direction; scaled-model distance is a local ray parameter. Camera fixture matrices, not physical input or native pixels.
 // =================================================================================
 // Filename:    src/Tests/SalixEngine/math/RayCasting.test.cpp
 // Description: Contains unit tests for the RayCasting functions.
@@ -19,6 +20,8 @@ void check_vec3_approx(const glm::vec3& result, const glm::vec3& expected) {
 
 TEST_SUITE("Salix::math::RayCasting") {
 
+    // QA-006 teaching: Screen picking subtracts viewport origin, inverts Y into NDC, unprojects using inverse projection*view and normalizes direction; camera origin comes from inverse view. ImVec2 overload forwards values.
+    // Observable (CHECK): ray.direction.x < 0.0f.
     TEST_CASE("CreateRayFromScreen generates a correct world-space ray") {
         // ARRANGE
         MockICamera camera;
@@ -69,6 +72,8 @@ TEST_SUITE("Salix::math::RayCasting") {
         }
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. Miss leaves caller's distance untouched.
+    // Observable (CHECK): hit == true.
     TEST_CASE("IntersectsAABB correctly detects hits and misses") {
         // ARRANGE: A 2x2x2 cube centered at the origin.
         Salix::Vector3 box_min(-1.0f, -1.0f, -1.0f);
@@ -93,6 +98,8 @@ TEST_SUITE("Salix::math::RayCasting") {
         }
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): hit == true.
     TEST_CASE("IntersectsOBB correctly detects hits on a transformed box") {
         // ARRANGE: A 2x2x2 cube (half-extents of 1) moved and rotated.
         glm::vec3 half_extents = {1.0f, 1.0f, 1.0f};
@@ -128,6 +135,8 @@ TEST_SUITE("Salix::math::RayCasting") {
 #include <glm/gtc/matrix_transform.hpp>
 
 TEST_SUITE("Salix::math::RayCastingRegression") {
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(4.f).
     TEST_CASE("raycasting forward ray hits nearest axis aligned face at expected distance") {
         const Salix::Ray ray{{0.f, 0.f, -5.f}, {0.f, 0.f, 1.f}};
         float distance = -1.f;
@@ -135,6 +144,8 @@ TEST_SUITE("Salix::math::RayCastingRegression") {
         CHECK(distance == doctest::Approx(4.f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. Miss leaves caller's distance untouched.
+    // Observable (CHECK): distance == 123.f.
     TEST_CASE("raycasting ray pointed away from box reports miss without mutating output") {
         const Salix::Ray ray{{0.f, 0.f, -5.f}, {0.f, 0.f, -1.f}};
         float distance = 123.f;
@@ -142,6 +153,8 @@ TEST_SUITE("Salix::math::RayCastingRegression") {
         CHECK(distance == 123.f);
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. An inside origin selects forward exit.
+    // Observable (CHECK): distance == doctest::Approx(1.f).
     TEST_CASE("raycasting ray starting inside box returns forward exit distance") {
         const Salix::Ray ray{{0.f, 0.f, 0.f}, {0.f, 0.f, 1.f}};
         float distance = -1.f;
@@ -149,6 +162,8 @@ TEST_SUITE("Salix::math::RayCastingRegression") {
         CHECK(distance == doctest::Approx(1.f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. Miss leaves caller's distance untouched.
+    // Observable (CHECK): distance == 77.f.
     TEST_CASE("raycasting parallel off axis ray misses and retains sentinel distance") {
         const Salix::Ray ray{{3.f, 0.f, -4.f}, {0.f, 0.f, 1.f}};
         float distance = 77.f;
@@ -156,6 +171,8 @@ TEST_SUITE("Salix::math::RayCastingRegression") {
         CHECK(distance == 77.f);
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): Salix::Raycast::IntersectsAABB(ray, glm::vec3(-1.f), glm::vec3(1.f), distance).
     TEST_CASE("raycasting diagonal normalized ray intersects the front face at a longer path") {
         const Salix::Ray ray{{0.f, 0.f, -5.f}, glm::normalize(glm::vec3(0.1f, 0.f, 1.f))};
         float distance = -1.f;
@@ -164,6 +181,8 @@ TEST_SUITE("Salix::math::RayCastingRegression") {
         CHECK(distance < 4.1f);
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): glm_hit == vector_hit.
     TEST_CASE("raycasting Vector3 overload agrees with GLM overload on hit and distance") {
         const Salix::Ray ray{{0.f, 0.f, -5.f}, {0.f, 0.f, 1.f}};
         float glm_distance = -1.f;
@@ -175,6 +194,8 @@ TEST_SUITE("Salix::math::RayCastingRegression") {
         CHECK(glm_distance == doctest::Approx(vector_distance));
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): obb == doctest::Approx(aabb).
     TEST_CASE("raycasting identity oriented box matches axis aligned box distance") {
         const Salix::Ray ray{{0.f, 0.f, -5.f}, {0.f, 0.f, 1.f}};
         float obb = -1.f;
@@ -184,6 +205,8 @@ TEST_SUITE("Salix::math::RayCastingRegression") {
         CHECK(obb == doctest::Approx(aabb));
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(14.f).
     TEST_CASE("raycasting translated oriented box is intersected at its translated near face") {
         const Salix::Ray ray{{0.f, 0.f, -5.f}, {0.f, 0.f, 1.f}};
         const glm::mat4 model = glm::translate(glm::mat4(1.f), glm::vec3(0.f, 0.f, 10.f));
@@ -192,6 +215,8 @@ TEST_SUITE("Salix::math::RayCastingRegression") {
         CHECK(distance == doctest::Approx(14.f));
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(8.f).epsilon(0.001).
     TEST_CASE("raycasting rotating anisotropic oriented box changes its ray entry distance") {
         const Salix::Ray ray{{0.f, 0.f, -10.f}, {0.f, 0.f, 1.f}};
         const auto model = glm::rotate(glm::mat4(1.f), glm::radians(90.f), glm::vec3(0.f, 1.f, 0.f));
@@ -200,6 +225,8 @@ TEST_SUITE("Salix::math::RayCastingRegression") {
         CHECK(distance == doctest::Approx(8.f).epsilon(0.001));
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. Miss leaves caller's distance untouched.
+    // Observable (CHECK): distance == 99.f.
     TEST_CASE("raycasting oriented box miss behind the ray leaves distance unchanged") {
         const Salix::Ray ray{{0.f, 0.f, 5.f}, {0.f, 0.f, 1.f}};
         const glm::mat4 model = glm::mat4(1.f);
@@ -211,6 +238,8 @@ TEST_SUITE("Salix::math::RayCastingRegression") {
 
 // Signed axis slabs, inside-origin exit faces and offset viewport equivalence.
 TEST_SUITE("Salix::math::RayCastingAdditional") {
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(5.f).
     TEST_CASE("ray positive X ray reaches first X slab at predicted distance") {
         const Salix::Ray ray{{-7.f, 0.f, 0.f}, {1.f, 0.f, 0.f}};
         float distance = -1.f;
@@ -218,6 +247,8 @@ TEST_SUITE("Salix::math::RayCastingAdditional") {
         CHECK(distance == doctest::Approx(5.f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(5.f).
     TEST_CASE("ray negative X ray reaches far-side X slab from the right") {
         const Salix::Ray ray{{7.f, 0.f, 0.f}, {-1.f, 0.f, 0.f}};
         float distance = -1.f;
@@ -225,6 +256,8 @@ TEST_SUITE("Salix::math::RayCastingAdditional") {
         CHECK(distance == doctest::Approx(5.f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(5.f).
     TEST_CASE("ray positive Y ray intersects an elongated vertical box at lower face") {
         const Salix::Ray ray{{0.f, -8.f, 0.f}, {0.f, 1.f, 0.f}};
         float distance = -1.f;
@@ -232,6 +265,8 @@ TEST_SUITE("Salix::math::RayCastingAdditional") {
         CHECK(distance == doctest::Approx(5.f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(5.f).
     TEST_CASE("ray negative Y ray intersects at the upper face from above") {
         const Salix::Ray ray{{0.f, 8.f, 0.f}, {0.f, -1.f, 0.f}};
         float distance = -1.f;
@@ -239,6 +274,8 @@ TEST_SUITE("Salix::math::RayCastingAdditional") {
         CHECK(distance == doctest::Approx(5.f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(5.f).
     TEST_CASE("ray positive Z ray encounters a box whose near face is negative") {
         const Salix::Ray ray{{0.f, 0.f, -9.f}, {0.f, 0.f, 1.f}};
         float distance = -1.f;
@@ -246,6 +283,8 @@ TEST_SUITE("Salix::math::RayCastingAdditional") {
         CHECK(distance == doctest::Approx(5.f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(7.f).
     TEST_CASE("ray negative Z ray encounters a box whose near face is positive") {
         const Salix::Ray ray{{0.f, 0.f, 9.f}, {0.f, 0.f, -1.f}};
         float distance = -1.f;
@@ -253,6 +292,8 @@ TEST_SUITE("Salix::math::RayCastingAdditional") {
         CHECK(distance == doctest::Approx(7.f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. An inside origin selects forward exit.
+    // Observable (CHECK): x == doctest::Approx(5.f).
     TEST_CASE("ray rays originating within asymmetric box use forward exit face") {
         const Salix::Ray ray_x{{0.f, 0.f, 0.f}, {1.f, 0.f, 0.f}};
         const Salix::Ray ray_y{{0.f, 0.f, 0.f}, {0.f, -1.f, 0.f}};
@@ -263,6 +304,8 @@ TEST_SUITE("Salix::math::RayCastingAdditional") {
         CHECK(y == doctest::Approx(3.f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. Miss leaves caller's distance untouched.
+    // Observable (CHECK): distance == 314.f.
     TEST_CASE("ray ray with parallel axis outside slab is rejected without altering output") {
         const Salix::Ray ray{{0.f, 8.f, -5.f}, {0.f, 0.f, 1.f}};
         float distance = 314.f;
@@ -270,6 +313,8 @@ TEST_SUITE("Salix::math::RayCastingAdditional") {
         CHECK(distance == 314.f);
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(13.f).
     TEST_CASE("ray translated oriented box along X reports correct near face") {
         const Salix::Ray ray{{-5.f, 0.f, 0.f}, {1.f, 0.f, 0.f}};
         const glm::mat4 transform = glm::translate(glm::mat4(1.f), glm::vec3(10.f, 0.f, 0.f));
@@ -278,6 +323,8 @@ TEST_SUITE("Salix::math::RayCastingAdditional") {
         CHECK(distance == doctest::Approx(13.f));
     }
 
+    // QA-006 teaching: Screen picking subtracts viewport origin, inverts Y into NDC, unprojects using inverse projection*view and normalizes direction; camera origin comes from inverse view. ImVec2 overload forwards values.
+    // Observable (CHECK): vector_ray.origin.z == doctest::Approx(5.f).
     TEST_CASE("ray viewport offset produces identical center ray in both coordinate overloads") {
         MockICamera camera;
         const glm::mat4 view = glm::lookAt(glm::vec3(0.f, 0.f, 5.f), glm::vec3(0.f, 0.f, 0.f), glm::vec3(0.f, 1.f, 0.f));
@@ -298,6 +345,8 @@ TEST_SUITE("Salix::math::RayCastingAdditional") {
 
 // Regression coverage for additional system invariants; original tests retained.
 TEST_SUITE("Salix::math::RayCastingBatch647") {
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance==doctest::Approx(4.f*glm::sqrt(3.f)).
     TEST_CASE("a diagonal normalized ray enters a cube through its shared corner") {
         const Salix::Ray ray{{-5.f,-5.f,-5.f},glm::normalize(glm::vec3(1.f,1.f,1.f))};
         float distance=-1.f;
@@ -305,6 +354,8 @@ TEST_SUITE("Salix::math::RayCastingBatch647") {
         CHECK(distance==doctest::Approx(4.f*glm::sqrt(3.f)));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. Miss leaves caller's distance untouched.
+    // Observable (CHECK): distance==314.f.
     TEST_CASE("a parallel off-axis ray never alters the distance sentinel") {
         const Salix::Ray ray{{-10.f,4.f,0.f},{1.f,0.f,0.f}};
         float distance=314.f;
@@ -312,6 +363,8 @@ TEST_SUITE("Salix::math::RayCastingBatch647") {
         CHECK(distance==314.f);
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. Miss leaves caller's distance untouched.
+    // Observable (CHECK): distance==28.f.
     TEST_CASE("a ray pointing away from a displaced AABB misses") {
         const Salix::Ray ray{{0.f,0.f,0.f},{0.f,0.f,-1.f}};
         float distance=28.f;
@@ -319,6 +372,8 @@ TEST_SUITE("Salix::math::RayCastingBatch647") {
         CHECK(distance==28.f);
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): near_distance==doctest::Approx(5.f).
     TEST_CASE("two boxes along a ray yield increasing pick distances") {
         const Salix::Ray ray{{0.f,0.f,-10.f},{0.f,0.f,1.f}};
         float near_distance=-1.f,far_distance=-1.f;
@@ -329,6 +384,8 @@ TEST_SUITE("Salix::math::RayCastingBatch647") {
         CHECK(near_distance<far_distance);
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): first==doctest::Approx(4.f).
     TEST_CASE("opposing normalized rays hit opposing faces at equal distances") {
         const Salix::Ray a{{0.f,0.f,-6.f},{0.f,0.f,1.f}};
         const Salix::Ray b{{0.f,0.f,6.f},{0.f,0.f,-1.f}};
@@ -339,6 +396,8 @@ TEST_SUITE("Salix::math::RayCastingBatch647") {
         CHECK(second==doctest::Approx(first));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): first==doctest::Approx(9.f).
     TEST_CASE("moving the AABB closer by two units shifts the entry distance by two") {
         const Salix::Ray ray{{0.f,0.f,-10.f},{0.f,0.f,1.f}};
         float first=-1.f,second=-1.f;
@@ -348,6 +407,8 @@ TEST_SUITE("Salix::math::RayCastingBatch647") {
         CHECK(second==doctest::Approx(7.f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): a==b.
     TEST_CASE("Salix Vector3 bounds agree with GLM bounds for an asymmetric box") {
         const Salix::Ray ray{{3.f,-1.f,-8.f},{0.f,0.f,1.f}};
         float native=-1.f,glm_value=-1.f;
@@ -360,6 +421,8 @@ TEST_SUITE("Salix::math::RayCastingBatch647") {
         CHECK(glm_value==doctest::Approx(native));
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): first==doctest::Approx(11.f).
     TEST_CASE("translation of an OBB along Z changes its entry distance") {
         const Salix::Ray ray{{0.f,0.f,-12.f},{0.f,0.f,1.f}};
         float first=-1.f,second=-1.f;
@@ -371,6 +434,8 @@ TEST_SUITE("Salix::math::RayCastingBatch647") {
         CHECK(second==doctest::Approx(15.f));
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. Miss leaves caller's distance untouched.
+    // Observable (CHECK): distance==777.f.
     TEST_CASE("a ray offset outside a translated OBB misses without corrupting output") {
         const Salix::Ray ray{{8.f,0.f,-10.f},{0.f,0.f,1.f}};
         const auto transform=glm::translate(glm::mat4(1.f),glm::vec3(0.f,0.f,2.f));
@@ -379,6 +444,8 @@ TEST_SUITE("Salix::math::RayCastingBatch647") {
         CHECK(distance==777.f);
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): obb==doctest::Approx(aabb).
     TEST_CASE("an unrotated OBB and equivalent AABB agree on the front-face hit") {
         const Salix::Ray ray{{0.f,0.f,-8.f},{0.f,0.f,1.f}};
         const auto transform=glm::translate(glm::mat4(1.f),glm::vec3(0.f,0.f,2.f));
@@ -391,6 +458,8 @@ TEST_SUITE("Salix::math::RayCastingBatch647") {
 }
 
 TEST_SUITE("Salix::math::RayCastingBatch947") {
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. An inside origin selects forward exit.
+    // Observable (CHECK): distance == doctest::Approx(4.0f).
     TEST_CASE("parallel ray inside the other two slabs reaches the X face") {
         const Salix::Ray ray{{-5.0f, 0.5f, 0.25f}, {1.0f, 0.0f, 0.0f}};
         float distance = -1.0f;
@@ -398,6 +467,8 @@ TEST_SUITE("Salix::math::RayCastingBatch947") {
         CHECK(distance == doctest::Approx(4.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. An inside origin selects forward exit.
+    // Observable (CHECK): distance == doctest::Approx(2.0f).
     TEST_CASE("ray beginning at box center reports forward exit distance") {
         const Salix::Ray ray{{0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}};
         float distance = -1.0f;
@@ -405,6 +476,8 @@ TEST_SUITE("Salix::math::RayCastingBatch947") {
         CHECK(distance == doctest::Approx(2.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(2.0f).
     TEST_CASE("non-normalized double-speed ray reports ray parameter rather than world distance") {
         const Salix::Ray ray{{0.0f, 0.0f, -5.0f}, {0.0f, 0.0f, 2.0f}};
         float distance = -1.0f;
@@ -412,6 +485,8 @@ TEST_SUITE("Salix::math::RayCastingBatch947") {
         CHECK(distance == doctest::Approx(2.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(8.0f).
     TEST_CASE("non-normalized half-speed ray reports correspondingly larger ray parameter") {
         const Salix::Ray ray{{0.0f, 0.0f, -5.0f}, {0.0f, 0.0f, 0.5f}};
         float distance = -1.0f;
@@ -419,6 +494,8 @@ TEST_SUITE("Salix::math::RayCastingBatch947") {
         CHECK(distance == doctest::Approx(8.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. An inside origin selects forward exit.
+    // Observable (CHECK): distance == doctest::Approx(5.0f).
     TEST_CASE("inside asymmetric AABB exits through positive Y face at expected distance") {
         const Salix::Ray ray{{0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}};
         float distance = -1.0f;
@@ -427,6 +504,8 @@ TEST_SUITE("Salix::math::RayCastingBatch947") {
         CHECK(distance == doctest::Approx(5.0f));
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(8.0f).
     TEST_CASE("identity OBB with nonuniform half extents reports X-face entry distance") {
         const Salix::Ray ray{{-10.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}};
         float distance = -1.0f;
@@ -435,6 +514,8 @@ TEST_SUITE("Salix::math::RayCastingBatch947") {
         CHECK(distance == doctest::Approx(8.0f));
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(11.0f).
     TEST_CASE("translated nonuniform OBB reports translated near X face") {
         const Salix::Ray ray{{-10.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}};
         const auto model = glm::translate(glm::mat4(1.0f), glm::vec3(3.0f, 0.0f, 0.0f));
@@ -443,6 +524,8 @@ TEST_SUITE("Salix::math::RayCastingBatch947") {
         CHECK(distance == doctest::Approx(11.0f));
     }
 
+    // QA-006 teaching: Screen picking subtracts viewport origin, inverts Y into NDC, unprojects using inverse projection*view and normalizes direction; camera origin comes from inverse view. ImVec2 overload forwards values.
+    // Observable (check_vec3_approx): ray.origin, glm::vec3(2.0f, -3.0f, 7.0f).
     TEST_CASE("center screen ray origin follows translated camera while direction stays forward") {
         MockICamera camera;
         camera.get_transform()->set_position(2.0f, -3.0f, 7.0f);
@@ -456,6 +539,8 @@ TEST_SUITE("Salix::math::RayCastingBatch947") {
         check_vec3_approx(ray.direction, glm::vec3(0.0f, 0.0f, -1.0f));
     }
 
+    // QA-006 teaching: Screen picking subtracts viewport origin, inverts Y into NDC, unprojects using inverse projection*view and normalizes direction; camera origin comes from inverse view. ImVec2 overload forwards values.
+    // Observable (CHECK): top_right.direction.x == doctest::Approx(-bottom_left.direction.x).epsilon(0.001).
     TEST_CASE("opposite viewport corners produce mirrored X and Y ray components") {
         MockICamera camera;
         camera.get_transform()->set_position(0.0f, 0.0f, 5.0f);
@@ -472,6 +557,8 @@ TEST_SUITE("Salix::math::RayCastingBatch947") {
         CHECK(top_right.direction.z == doctest::Approx(bottom_left.direction.z).epsilon(0.001));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. An inside origin selects forward exit.
+    // Observable (CHECK): salix_hit == glm_hit.
     TEST_CASE("Vector3 and GLM overloads agree for a ray originating inside asymmetric bounds") {
         const Salix::Ray ray{{1.0f, 2.0f, 3.0f}, {0.0f, 0.0f, -1.0f}};
         const Salix::Vector3 lower(-2.0f, -3.0f, -4.0f);
@@ -487,47 +574,65 @@ TEST_SUITE("Salix::math::RayCastingBatch947") {
 }
 
 TEST_SUITE("Salix::math::RayCastingBatch2247") {
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): d==doctest::Approx(4.f).
     TEST_CASE("batch2247 positive X ray hits symmetric AABB at near face") {
         const Salix::Ray ray{{-5.f,0.f,0.f},{1.f,0.f,0.f}}; float d=-1.f;
         REQUIRE(Salix::Raycast::IntersectsAABB(ray,glm::vec3(-1.f),glm::vec3(1.f),d));
         CHECK(d==doctest::Approx(4.f));
     }
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): d==doctest::Approx(4.f).
     TEST_CASE("batch2247 negative X ray hits symmetric AABB at near face") {
         const Salix::Ray ray{{5.f,0.f,0.f},{-1.f,0.f,0.f}}; float d=-1.f;
         REQUIRE(Salix::Raycast::IntersectsAABB(ray,glm::vec3(-1.f),glm::vec3(1.f),d));
         CHECK(d==doctest::Approx(4.f));
     }
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. Miss leaves caller's distance untouched.
+    // Observable (CHECK): d==123.f.
     TEST_CASE("batch2247 parallel ray outside slab misses without overwriting distance") {
         const Salix::Ray ray{{2.f,0.f,-5.f},{0.f,0.f,1.f}}; float d=123.f;
         CHECK_FALSE(Salix::Raycast::IntersectsAABB(ray,glm::vec3(-1.f),glm::vec3(1.f),d));
         CHECK(d==123.f);
     }
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. Miss leaves caller's distance untouched.
+    // Observable (CHECK): d==55.f.
     TEST_CASE("batch2247 ray directed away from box entirely behind origin misses") {
         const Salix::Ray ray{{0.f,0.f,5.f},{0.f,0.f,1.f}}; float d=55.f;
         CHECK_FALSE(Salix::Raycast::IntersectsAABB(ray,glm::vec3(-1.f),glm::vec3(1.f),d));
         CHECK(d==55.f);
     }
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. An inside origin selects forward exit.
+    // Observable (CHECK): d==doctest::Approx(1.f).
     TEST_CASE("batch2247 ray starting inside box reports forward exit face") {
         const Salix::Ray ray{{0.25f,-0.5f,0.f},{0.f,0.f,1.f}}; float d=-1.f;
         REQUIRE(Salix::Raycast::IntersectsAABB(ray,glm::vec3(-1.f),glm::vec3(1.f),d));
         CHECK(d==doctest::Approx(1.f));
     }
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. Miss leaves caller's distance untouched.
+    // Observable (CHECK): ra==rb.
     TEST_CASE("batch2247 Vector3 AABB overload matches GLM overload for miss result and output preservation") {
         const Salix::Ray ray{{10.f,10.f,10.f},{1.f,0.f,0.f}}; const Salix::Vector3 lo(-1.f),hi(1.f);
         float a=7.f,b=7.f; const bool ra=Salix::Raycast::IntersectsAABB(ray,lo,hi,a); const bool rb=Salix::Raycast::IntersectsAABB(ray,lo.to_glm(),hi.to_glm(),b);
         CHECK(ra==rb); CHECK_FALSE(ra); CHECK(a==7.f); CHECK(b==7.f);
     }
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): a==doctest::Approx(b).
     TEST_CASE("batch2247 identity OBB agrees with equivalent AABB for centered hit") {
         const Salix::Ray ray{{0.f,0.f,-10.f},{0.f,0.f,1.f}}; float a=-1.f,b=-1.f;
         REQUIRE(Salix::Raycast::IntersectsAABB(ray,glm::vec3(-2.f,-3.f,-4.f),glm::vec3(2.f,3.f,4.f),a));
         REQUIRE(Salix::Raycast::IntersectsOBB(ray,glm::mat4(1.f),glm::vec3(2.f,3.f,4.f),b));
         CHECK(a==doctest::Approx(b)); CHECK(b==doctest::Approx(6.f));
     }
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): d==doctest::Approx(14.f).
     TEST_CASE("batch2247 translated OBB hit distance follows translated front face") {
         const Salix::Ray ray{{0.f,0.f,-10.f},{0.f,0.f,1.f}};
         const auto model=glm::translate(glm::mat4(1.f),glm::vec3(0.f,0.f,5.f)); float d=-1.f;
         REQUIRE(Salix::Raycast::IntersectsOBB(ray,model,glm::vec3(1.f),d)); CHECK(d==doctest::Approx(14.f));
     }
+    // QA-006 teaching: Screen picking subtracts viewport origin, inverts Y into NDC, unprojects using inverse projection*view and normalizes direction; camera origin comes from inverse view. ImVec2 overload forwards values.
+    // Observable (check_vec3_approx): a.origin,b.origin.
     TEST_CASE("batch2247 ImVec2 screen-ray wrapper exactly matches Vector2 core overload") {
         MockICamera camera; glm::mat4& view=const_cast<glm::mat4&>(camera.get_view_matrix()); view=glm::mat4(1.f);
         glm::mat4& proj=const_cast<glm::mat4&>(camera.get_projection_matrix()); proj=glm::mat4(1.f);
@@ -535,6 +640,8 @@ TEST_SUITE("Salix::math::RayCastingBatch2247") {
         const auto b=Salix::Raycast::CreateRayFromScreen(&camera,ImVec2(25.f,75.f),ImVec2(10.f,20.f),ImVec2(200.f,100.f));
         check_vec3_approx(a.origin,b.origin); check_vec3_approx(a.direction,b.direction);
     }
+    // QA-006 teaching: Screen picking subtracts viewport origin, inverts Y into NDC, unprojects using inverse projection*view and normalizes direction; camera origin comes from inverse view. ImVec2 overload forwards values.
+    // Observable (CHECK): glm::length(ray.direction)==doctest::Approx(1.f).
     TEST_CASE("batch2247 generated screen ray direction remains normalized") {
         MockICamera camera; glm::mat4& view=const_cast<glm::mat4&>(camera.get_view_matrix()); view=glm::mat4(1.f);
         glm::mat4& proj=const_cast<glm::mat4&>(camera.get_projection_matrix()); proj=glm::mat4(1.f);
@@ -544,36 +651,50 @@ TEST_SUITE("Salix::math::RayCastingBatch2247") {
 }
 
 TEST_SUITE("Salix::math::RayCastingBatch2847") {
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance==doctest::Approx(4.f).
     TEST_CASE("batch2847 positive Y ray hits lower face at expected parameter") {
         const Salix::Ray ray{{0.f,-5.f,0.f},{0.f,1.f,0.f}}; float distance=-1.f;
         REQUIRE(Salix::Raycast::IntersectsAABB(ray,glm::vec3(-1.f),glm::vec3(1.f),distance));
         CHECK(distance==doctest::Approx(4.f));
     }
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance==doctest::Approx(4.f).
     TEST_CASE("batch2847 negative Y ray hits upper face at expected parameter") {
         const Salix::Ray ray{{0.f,5.f,0.f},{0.f,-1.f,0.f}}; float distance=-1.f;
         REQUIRE(Salix::Raycast::IntersectsAABB(ray,glm::vec3(-1.f),glm::vec3(1.f),distance));
         CHECK(distance==doctest::Approx(4.f));
     }
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance==doctest::Approx(6.f).
     TEST_CASE("batch2847 positive Z ray hits near face at expected parameter") {
         const Salix::Ray ray{{0.f,0.f,-8.f},{0.f,0.f,1.f}}; float distance=-1.f;
         REQUIRE(Salix::Raycast::IntersectsAABB(ray,glm::vec3(-2.f),glm::vec3(2.f),distance));
         CHECK(distance==doctest::Approx(6.f));
     }
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance==doctest::Approx(6.f).
     TEST_CASE("batch2847 negative Z ray hits far side from positive origin") {
         const Salix::Ray ray{{0.f,0.f,8.f},{0.f,0.f,-1.f}}; float distance=-1.f;
         REQUIRE(Salix::Raycast::IntersectsAABB(ray,glm::vec3(-2.f),glm::vec3(2.f),distance));
         CHECK(distance==doctest::Approx(6.f));
     }
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. Miss leaves caller's distance untouched.
+    // Observable (CHECK): distance==2847.f.
     TEST_CASE("batch2847 parallel ray outside X slab misses and preserves output distance") {
         const Salix::Ray ray{{3.f,0.f,-5.f},{0.f,0.f,1.f}}; float distance=2847.f;
         CHECK_FALSE(Salix::Raycast::IntersectsAABB(ray,glm::vec3(-1.f),glm::vec3(1.f),distance));
         CHECK(distance==2847.f);
     }
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. An inside origin selects forward exit.
+    // Observable (CHECK): distance==doctest::Approx(6.f).
     TEST_CASE("batch2847 ray starting inside asymmetric box exits through positive X face") {
         const Salix::Ray ray{{1.f,2.f,3.f},{1.f,0.f,0.f}}; float distance=-1.f;
         REQUIRE(Salix::Raycast::IntersectsAABB(ray,glm::vec3(-4.f,-5.f,-6.f),glm::vec3(7.f,8.f,9.f),distance));
         CHECK(distance==doctest::Approx(6.f));
     }
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): a==doctest::Approx(b).
     TEST_CASE("batch2847 Vector3 and GLM AABB overloads agree on asymmetric hit") {
         const Salix::Ray ray{{-10.f,1.f,2.f},{1.f,0.f,0.f}};
         const Salix::Vector3 lower(-3.f,-2.f,-1.f),upper(4.f,5.f,6.f);
@@ -582,18 +703,24 @@ TEST_SUITE("Salix::math::RayCastingBatch2847") {
         REQUIRE(Salix::Raycast::IntersectsAABB(ray,lower.to_glm(),upper.to_glm(),b));
         CHECK(a==doctest::Approx(b)); CHECK(a==doctest::Approx(7.f));
     }
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance==doctest::Approx(13.f).
     TEST_CASE("batch2847 translated OBB along X reports translated entry distance") {
         const Salix::Ray ray{{-10.f,0.f,0.f},{1.f,0.f,0.f}};
         const auto model=glm::translate(glm::mat4(1.f),glm::vec3(5.f,0.f,0.f)); float distance=-1.f;
         REQUIRE(Salix::Raycast::IntersectsOBB(ray,model,glm::vec3(2.f,1.f,1.f),distance));
         CHECK(distance==doctest::Approx(13.f));
     }
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. Miss leaves caller's distance untouched.
+    // Observable (CHECK): distance==123.f.
     TEST_CASE("batch2847 translated OBB miss leaves caller distance untouched") {
         const Salix::Ray ray{{-10.f,10.f,0.f},{1.f,0.f,0.f}};
         const auto model=glm::translate(glm::mat4(1.f),glm::vec3(5.f,0.f,0.f)); float distance=123.f;
         CHECK_FALSE(Salix::Raycast::IntersectsOBB(ray,model,glm::vec3(2.f,1.f,1.f),distance));
         CHECK(distance==123.f);
     }
+    // QA-006 teaching: Screen picking subtracts viewport origin, inverts Y into NDC, unprojects using inverse projection*view and normalizes direction; camera origin comes from inverse view. ImVec2 overload forwards values.
+    // Observable (CHECK): glm::length(a.direction)==doctest::Approx(1.f).
     TEST_CASE("batch2847 Vector2 and ImVec2 screen wrappers agree away from viewport origin") {
         MockICamera camera;
         glm::mat4& view=const_cast<glm::mat4&>(camera.get_view_matrix()); view=glm::mat4(1.f);
@@ -607,18 +734,40 @@ TEST_SUITE("Salix::math::RayCastingBatch2847") {
 }
 
 TEST_SUITE("Salix::math::RayCastingBatch3247") {
+ // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+ // Observable (CHECK): d==doctest::Approx(7.f).
  TEST_CASE("batch3247 positive X ray hits asymmetric box at expected near face") { const Salix::Ray ray{{-10.f,1.f,2.f},{1.f,0.f,0.f}}; float d=-1.f; REQUIRE(Salix::Raycast::IntersectsAABB(ray,glm::vec3(-3.f,-2.f,-1.f),glm::vec3(4.f,5.f,6.f),d)); CHECK(d==doctest::Approx(7.f)); }
+ // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+ // Observable (CHECK): d==doctest::Approx(6.f).
  TEST_CASE("batch3247 negative X ray hits asymmetric box at expected near face") { const Salix::Ray ray{{10.f,1.f,2.f},{-1.f,0.f,0.f}}; float d=-1.f; REQUIRE(Salix::Raycast::IntersectsAABB(ray,glm::vec3(-3.f,-2.f,-1.f),glm::vec3(4.f,5.f,6.f),d)); CHECK(d==doctest::Approx(6.f)); }
+ // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. An inside origin selects forward exit.
+ // Observable (CHECK): d==doctest::Approx(8.f).
  TEST_CASE("batch3247 positive Y ray from inside XZ slabs hits lower face") { const Salix::Ray ray{{1.f,-10.f,2.f},{0.f,1.f,0.f}}; float d=-1.f; REQUIRE(Salix::Raycast::IntersectsAABB(ray,glm::vec3(-3.f,-2.f,-1.f),glm::vec3(4.f,5.f,6.f),d)); CHECK(d==doctest::Approx(8.f)); }
+ // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+ // Observable (CHECK): d==doctest::Approx(4.f).
  TEST_CASE("batch3247 negative Z ray from positive side hits upper Z face") { const Salix::Ray ray{{1.f,2.f,10.f},{0.f,0.f,-1.f}}; float d=-1.f; REQUIRE(Salix::Raycast::IntersectsAABB(ray,glm::vec3(-3.f,-2.f,-1.f),glm::vec3(4.f,5.f,6.f),d)); CHECK(d==doctest::Approx(4.f)); }
+ // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. An inside origin selects forward exit.
+ // Observable (CHECK): d==doctest::Approx(2.f).
  TEST_CASE("batch3247 ray starting at box center reports forward exit distance") { const Salix::Ray ray{{0.f,0.f,0.f},{0.f,1.f,0.f}}; float d=-1.f; REQUIRE(Salix::Raycast::IntersectsAABB(ray,glm::vec3(-2.f),glm::vec3(2.f),d)); CHECK(d==doctest::Approx(2.f)); }
+ // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. Miss leaves caller's distance untouched.
+ // Observable (CHECK): d==3247.f.
  TEST_CASE("batch3247 parallel outside Y slab misses without touching caller distance") { const Salix::Ray ray{{0.f,3.f,-5.f},{0.f,0.f,1.f}}; float d=3247.f; CHECK_FALSE(Salix::Raycast::IntersectsAABB(ray,glm::vec3(-1.f),glm::vec3(1.f),d)); CHECK(d==3247.f); }
+ // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. An inside origin selects forward exit.
+ // Observable (CHECK): a==doctest::Approx(b).
  TEST_CASE("batch3247 Vector3 overload matches GLM overload for inside-origin exit") { const Salix::Ray ray{{0.f,0.f,0.f},{1.f,0.f,0.f}}; const Salix::Vector3 lo(-2.f,-3.f,-4.f),hi(5.f,6.f,7.f); float a=-1.f,b=-1.f; REQUIRE(Salix::Raycast::IntersectsAABB(ray,lo,hi,a)); REQUIRE(Salix::Raycast::IntersectsAABB(ray,lo.to_glm(),hi.to_glm(),b)); CHECK(a==doctest::Approx(b)); CHECK(a==doctest::Approx(5.f)); }
+ // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+ // Observable (CHECK): a==doctest::Approx(b).
  TEST_CASE("batch3247 identity OBB agrees with equivalent asymmetric AABB") { const Salix::Ray ray{{-10.f,0.f,0.f},{1.f,0.f,0.f}}; float a=-1.f,b=-1.f; REQUIRE(Salix::Raycast::IntersectsAABB(ray,glm::vec3(-2.f,-1.f,-3.f),glm::vec3(2.f,1.f,3.f),a)); REQUIRE(Salix::Raycast::IntersectsOBB(ray,glm::mat4(1.f),glm::vec3(2.f,1.f,3.f),b)); CHECK(a==doctest::Approx(b)); }
+ // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. Miss leaves caller's distance untouched.
+ // Observable (CHECK): d==88.f.
  TEST_CASE("batch3247 translated OBB miss preserves supplied distance") { const Salix::Ray ray{{0.f,10.f,0.f},{1.f,0.f,0.f}}; const auto model=glm::translate(glm::mat4(1.f),glm::vec3(5.f,0.f,0.f)); float d=88.f; CHECK_FALSE(Salix::Raycast::IntersectsOBB(ray,model,glm::vec3(1.f),d)); CHECK(d==88.f); }
+ // QA-006 teaching: Screen picking subtracts viewport origin, inverts Y into NDC, unprojects using inverse projection*view and normalizes direction; camera origin comes from inverse view. ImVec2 overload forwards values.
+ // Observable (CHECK): glm::length(a.direction)==doctest::Approx(1.f).
  TEST_CASE("batch3247 screen ray wrappers remain identical at viewport center offset") { MockICamera camera; auto& view=const_cast<glm::mat4&>(camera.get_view_matrix()); auto& proj=const_cast<glm::mat4&>(camera.get_projection_matrix()); view=glm::mat4(1.f); proj=glm::mat4(1.f); const auto a=Salix::Raycast::CreateRayFromScreen(&camera,Salix::Vector2(150.f,100.f),Salix::Vector2(50.f,50.f),Salix::Vector2(200.f,100.f)); const auto b=Salix::Raycast::CreateRayFromScreen(&camera,ImVec2(150.f,100.f),ImVec2(50.f,50.f),ImVec2(200.f,100.f)); check_vec3_approx(a.origin,b.origin); check_vec3_approx(a.direction,b.direction); CHECK(glm::length(a.direction)==doctest::Approx(1.f)); }
 }
 TEST_SUITE("Salix::math::RayCastingBatch3647") {
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(2.0f).
     TEST_CASE("batch3647 nonunit positive X direction reports scaled ray parameter") {
         const Salix::Ray ray{{-5.0f, 0.0f, 0.0f}, {2.0f, 0.0f, 0.0f}};
         float distance = -1.0f;
@@ -626,6 +775,8 @@ TEST_SUITE("Salix::math::RayCastingBatch3647") {
         CHECK(distance == doctest::Approx(2.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(2.0f).
     TEST_CASE("batch3647 nonunit negative X direction reports scaled ray parameter") {
         const Salix::Ray ray{{5.0f, 0.0f, 0.0f}, {-2.0f, 0.0f, 0.0f}};
         float distance = -1.0f;
@@ -633,6 +784,8 @@ TEST_SUITE("Salix::math::RayCastingBatch3647") {
         CHECK(distance == doctest::Approx(2.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(4.0f).
     TEST_CASE("batch3647 diagonal ray enters symmetric AABB when all slabs overlap") {
         const Salix::Ray ray{{-5.0f, -5.0f, -5.0f}, {1.0f, 1.0f, 1.0f}};
         float distance = -1.0f;
@@ -640,6 +793,8 @@ TEST_SUITE("Salix::math::RayCastingBatch3647") {
         CHECK(distance == doctest::Approx(4.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): a == doctest::Approx(b).
     TEST_CASE("batch3647 Vector3 and GLM overloads agree for nonunit asymmetric hit") {
         const Salix::Ray ray{{-10.0f, 1.0f, 2.0f}, {2.0f, 0.0f, 0.0f}};
         const Salix::Vector3 lower(-3.0f, -2.0f, -1.0f);
@@ -651,6 +806,8 @@ TEST_SUITE("Salix::math::RayCastingBatch3647") {
         CHECK(a == doctest::Approx(3.5f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. Miss leaves caller's distance untouched.
+    // Observable (CHECK): distance == 3647.0f.
     TEST_CASE("batch3647 ray with box entirely behind origin preserves caller distance") {
         const Salix::Ray ray{{10.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}};
         float distance = 3647.0f;
@@ -658,6 +815,8 @@ TEST_SUITE("Salix::math::RayCastingBatch3647") {
         CHECK(distance == 3647.0f);
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. An inside origin selects forward exit.
+    // Observable (CHECK): distance == doctest::Approx(1.5f).
     TEST_CASE("batch3647 inside ray with nonunit direction reports scaled forward exit") {
         const Salix::Ray ray{{1.0f, 0.0f, 0.0f}, {2.0f, 0.0f, 0.0f}};
         float distance = -1.0f;
@@ -666,6 +825,8 @@ TEST_SUITE("Salix::math::RayCastingBatch3647") {
         CHECK(distance == doctest::Approx(1.5f));
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. An inside origin selects forward exit.
+    // Observable (CHECK): distance == doctest::Approx(4.0f).
     TEST_CASE("batch3647 identity OBB from inside reports forward local exit distance") {
         const Salix::Ray ray{{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}};
         float distance = -1.0f;
@@ -673,6 +834,8 @@ TEST_SUITE("Salix::math::RayCastingBatch3647") {
         CHECK(distance == doctest::Approx(4.0f));
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(8.0f).epsilon(0.001).
     TEST_CASE("batch3647 ninety degree Y rotated OBB uses rotated long axis for entry distance") {
         const Salix::Ray ray{{0.0f, 0.0f, -10.0f}, {0.0f, 0.0f, 1.0f}};
         const auto model = glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
@@ -681,6 +844,8 @@ TEST_SUITE("Salix::math::RayCastingBatch3647") {
         CHECK(distance == doctest::Approx(8.0f).epsilon(0.001));
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. Miss leaves caller's distance untouched.
+    // Observable (CHECK): distance == 73.0f.
     TEST_CASE("batch3647 identity OBB miss preserves caller supplied distance") {
         const Salix::Ray ray{{0.0f, 5.0f, -10.0f}, {0.0f, 0.0f, 1.0f}};
         float distance = 73.0f;
@@ -688,6 +853,8 @@ TEST_SUITE("Salix::math::RayCastingBatch3647") {
         CHECK(distance == 73.0f);
     }
 
+    // QA-006 teaching: Screen picking subtracts viewport origin, inverts Y into NDC, unprojects using inverse projection*view and normalizes direction; camera origin comes from inverse view. ImVec2 overload forwards values.
+    // Observable (check_vec3_approx): offset.origin, origin.origin.
     TEST_CASE("batch3647 equivalent viewport center coordinates produce identical core screen ray") {
         MockICamera camera;
         auto& view = const_cast<glm::mat4&>(camera.get_view_matrix());
@@ -704,6 +871,8 @@ TEST_SUITE("Salix::math::RayCastingBatch3647") {
 }
 
 TEST_SUITE("Salix::math::RayCastingBatch4047") {
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(8.0f).
     TEST_CASE("batch4047 positive Y ray reaches asymmetric lower face at expected parameter") {
         const Salix::Ray ray{{1.0f, -10.0f, 2.0f}, {0.0f, 1.0f, 0.0f}};
         float distance = -1.0f;
@@ -712,6 +881,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4047") {
         CHECK(distance == doctest::Approx(8.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(5.0f).
     TEST_CASE("batch4047 negative Y ray reaches asymmetric upper face at expected parameter") {
         const Salix::Ray ray{{1.0f, 10.0f, 2.0f}, {0.0f, -1.0f, 0.0f}};
         float distance = -1.0f;
@@ -720,6 +891,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4047") {
         CHECK(distance == doctest::Approx(5.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(9.0f).
     TEST_CASE("batch4047 positive Z ray reaches asymmetric lower face at expected parameter") {
         const Salix::Ray ray{{1.0f, 2.0f, -10.0f}, {0.0f, 0.0f, 1.0f}};
         float distance = -1.0f;
@@ -728,6 +901,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4047") {
         CHECK(distance == doctest::Approx(9.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(2.0f).
     TEST_CASE("batch4047 nonunit positive Y direction reports scaled ray parameter") {
         const Salix::Ray ray{{0.0f, -5.0f, 0.0f}, {0.0f, 2.0f, 0.0f}};
         float distance = -1.0f;
@@ -735,6 +910,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4047") {
         CHECK(distance == doctest::Approx(2.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. Miss leaves caller's distance untouched.
+    // Observable (CHECK): distance == 4047.0f.
     TEST_CASE("batch4047 parallel ray outside Z slab misses without changing distance") {
         const Salix::Ray ray{{0.0f, -5.0f, 3.0f}, {0.0f, 1.0f, 0.0f}};
         float distance = 4047.0f;
@@ -742,6 +919,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4047") {
         CHECK(distance == 4047.0f);
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. An inside origin selects forward exit.
+    // Observable (CHECK): distance == doctest::Approx(5.0f).
     TEST_CASE("batch4047 inside ray moving negative Y reports forward exit parameter") {
         const Salix::Ray ray{{0.0f, 1.0f, 0.0f}, {0.0f, -1.0f, 0.0f}};
         float distance = -1.0f;
@@ -750,6 +929,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4047") {
         CHECK(distance == doctest::Approx(5.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): a == doctest::Approx(b).
     TEST_CASE("batch4047 Vector3 and GLM AABB overloads agree for positive Z hit") {
         const Salix::Ray ray{{0.5f, -0.5f, -8.0f}, {0.0f, 0.0f, 2.0f}};
         const Salix::Vector3 lower(-1.0f, -2.0f, -3.0f);
@@ -761,6 +942,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4047") {
         CHECK(a == doctest::Approx(2.5f));
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(7.0f).
     TEST_CASE("batch4047 identity OBB respects nonuniform half extents on Y axis") {
         const Salix::Ray ray{{0.0f, -10.0f, 0.0f}, {0.0f, 1.0f, 0.0f}};
         float distance = -1.0f;
@@ -769,6 +952,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4047") {
         CHECK(distance == doctest::Approx(7.0f));
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(13.0f).
     TEST_CASE("batch4047 translated OBB along Y reports translated entry distance") {
         const Salix::Ray ray{{0.0f, -10.0f, 0.0f}, {0.0f, 1.0f, 0.0f}};
         const auto model = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 5.0f, 0.0f));
@@ -777,6 +962,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4047") {
         CHECK(distance == doctest::Approx(13.0f));
     }
 
+    // QA-006 teaching: Screen picking subtracts viewport origin, inverts Y into NDC, unprojects using inverse projection*view and normalizes direction; camera origin comes from inverse view. ImVec2 overload forwards values.
+    // Observable (CHECK): glm::length(a.direction) == doctest::Approx(1.0f).
     TEST_CASE("batch4047 Vector2 and ImVec2 screen wrappers agree at off center sample") {
         MockICamera camera;
         auto& view = const_cast<glm::mat4&>(camera.get_view_matrix());
@@ -794,6 +981,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4047") {
 }
 
 TEST_SUITE("Salix::math::RayCastingBatch4347") {
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(4.0f).
     TEST_CASE("batch4347 diagonal unit ray hits symmetric AABB at common slab entry") {
         const Salix::Ray ray{{-5.0f, -5.0f, -5.0f}, {1.0f, 1.0f, 1.0f}};
         float distance = -1.0f;
@@ -801,6 +990,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4347") {
         CHECK(distance == doctest::Approx(4.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(2.0f).
     TEST_CASE("batch4347 nonunit diagonal ray reports scaled parameter") {
         const Salix::Ray ray{{-5.0f, -5.0f, -5.0f}, {2.0f, 2.0f, 2.0f}};
         float distance = -1.0f;
@@ -808,6 +999,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4347") {
         CHECK(distance == doctest::Approx(2.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. An inside origin selects forward exit.
+    // Observable (CHECK): distance == doctest::Approx(2.0f).
     TEST_CASE("batch4347 ray starting on minimum X face reports forward exit") {
         const Salix::Ray ray{{-1.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}};
         float distance = -1.0f;
@@ -815,6 +1008,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4347") {
         CHECK(distance == doctest::Approx(2.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. An inside origin selects forward exit.
+    // Observable (CHECK): distance == doctest::Approx(2.0f).
     TEST_CASE("batch4347 ray starting on maximum X face and moving inward reports opposite exit") {
         const Salix::Ray ray{{1.0f, 0.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}};
         float distance = -1.0f;
@@ -822,6 +1017,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4347") {
         CHECK(distance == doctest::Approx(2.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. An inside origin selects forward exit.
+    // Observable (CHECK): distance == doctest::Approx(4.0f).
     TEST_CASE("batch4347 parallel ray inside fixed slabs still intersects along moving axis") {
         const Salix::Ray ray{{0.25f, 0.5f, -10.0f}, {0.0f, 0.0f, 2.0f}};
         float distance = -1.0f;
@@ -830,6 +1027,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4347") {
         CHECK(distance == doctest::Approx(4.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. Miss leaves caller's distance untouched.
+    // Observable (CHECK): distance == 4347.0f.
     TEST_CASE("batch4347 Vector3 AABB miss preserves caller supplied distance") {
         const Salix::Ray ray{{5.0f, 5.0f, -10.0f}, {0.0f, 0.0f, 1.0f}};
         float distance = 4347.0f;
@@ -838,6 +1037,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4347") {
         CHECK(distance == 4347.0f);
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(13.0f).
     TEST_CASE("batch4347 translated OBB along Z reports translated entry distance") {
         const Salix::Ray ray{{0.0f, 0.0f, -10.0f}, {0.0f, 0.0f, 1.0f}};
         const auto model = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, 5.0f));
@@ -846,6 +1047,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4347") {
         CHECK(distance == doctest::Approx(13.0f));
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(8.0f).epsilon(0.001).
     TEST_CASE("batch4347 Z rotated rectangular OBB still reports X axis hit distance") {
         const Salix::Ray ray{{-10.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}};
         const auto model = glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(0.0f, 0.0f, 1.0f));
@@ -854,6 +1057,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4347") {
         CHECK(distance == doctest::Approx(8.0f).epsilon(0.001));
     }
 
+    // QA-006 teaching: Screen picking subtracts viewport origin, inverts Y into NDC, unprojects using inverse projection*view and normalizes direction; camera origin comes from inverse view. ImVec2 overload forwards values.
+    // Observable (check_vec3_approx): ray.origin, glm::vec3(0.0f).
     TEST_CASE("batch4347 identity screen ray at viewport center points positive Z") {
         MockICamera camera;
         auto& view = const_cast<glm::mat4&>(camera.get_view_matrix());
@@ -866,6 +1071,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4347") {
         check_vec3_approx(ray.direction, glm::vec3(0.0f, 0.0f, 1.0f));
     }
 
+    // QA-006 teaching: Screen picking subtracts viewport origin, inverts Y into NDC, unprojects using inverse projection*view and normalizes direction; camera origin comes from inverse view. ImVec2 overload forwards values.
+    // Observable (CHECK): glm::length(a.direction) == doctest::Approx(1.0f).
     TEST_CASE("batch4347 Vector2 and ImVec2 wrappers agree at lower right sample") {
         MockICamera camera;
         auto& view = const_cast<glm::mat4&>(camera.get_view_matrix());
@@ -883,6 +1090,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4347") {
 }
 
 TEST_SUITE("Salix::math::RayCastingBatch4847") {
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(5.0f).
     TEST_CASE("batch4847 ray through zero thickness X plane AABB reports exact plane parameter") {
         const Salix::Ray ray{{-5.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}};
         float distance = -1.0f;
@@ -891,6 +1100,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4847") {
         CHECK(distance == doctest::Approx(5.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(4.0f).
     TEST_CASE("batch4847 ray through flat Z plane AABB reports plane parameter") {
         const Salix::Ray ray{{0.5f, -0.5f, -8.0f}, {0.0f, 0.0f, 2.0f}};
         float distance = -1.0f;
@@ -899,6 +1110,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4847") {
         CHECK(distance == doctest::Approx(4.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. Miss leaves caller's distance untouched.
+    // Observable (CHECK): distance == 4847.0f.
     TEST_CASE("batch4847 ray pointing away from box misses and preserves supplied distance") {
         const Salix::Ray ray{{0.0f, 0.0f, -5.0f}, {0.0f, 0.0f, -1.0f}};
         float distance = 4847.0f;
@@ -906,6 +1119,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4847") {
         CHECK(distance == 4847.0f);
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(3.0f).
     TEST_CASE("batch4847 negative X ray from positive side reports forward entry parameter") {
         const Salix::Ray ray{{10.0f, 0.0f, 0.0f}, {-2.0f, 0.0f, 0.0f}};
         float distance = -1.0f;
@@ -913,6 +1128,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4847") {
         CHECK(distance == doctest::Approx(3.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. Miss leaves caller's distance untouched.
+    // Observable (CHECK): a == 48.0f.
     TEST_CASE("batch4847 Vector3 and GLM overloads agree on miss and preserve independent sentinels") {
         const Salix::Ray ray{{10.0f, 10.0f, 10.0f}, {1.0f, 0.0f, 0.0f}};
         float a = 48.0f;
@@ -925,6 +1142,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4847") {
         CHECK(b == 47.0f);
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): obb_distance == doctest::Approx(aabb_distance).
     TEST_CASE("batch4847 identity OBB hit matches equivalent centered AABB distance") {
         const Salix::Ray ray{{0.0f, 0.0f, -10.0f}, {0.0f, 0.0f, 1.0f}};
         const glm::vec3 half(2.0f, 3.0f, 4.0f);
@@ -936,6 +1155,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4847") {
         CHECK(obb_distance == doctest::Approx(6.0f));
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(13.0f).
     TEST_CASE("batch4847 translated OBB on negative X axis reports expected entry distance") {
         const Salix::Ray ray{{10.0f, 0.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}};
         const auto model = glm::translate(glm::mat4(1.0f), glm::vec3(-5.0f, 0.0f, 0.0f));
@@ -944,6 +1165,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4847") {
         CHECK(distance == doctest::Approx(13.0f));
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(5.0f).
     TEST_CASE("batch4847 zero thickness Z plane OBB at origin remains hittable") {
         const Salix::Ray ray{{0.0f, 0.0f, -5.0f}, {0.0f, 0.0f, 1.0f}};
         float distance = -1.0f;
@@ -952,6 +1175,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4847") {
         CHECK(distance == doctest::Approx(5.0f));
     }
 
+    // QA-006 teaching: Screen picking subtracts viewport origin, inverts Y into NDC, unprojects using inverse projection*view and normalizes direction; camera origin comes from inverse view. ImVec2 overload forwards values.
+    // Observable (check_vec3_approx): ray.origin, camera_position.
     TEST_CASE("batch4847 translated identity view screen ray exposes inverse view translation as origin") {
         MockICamera camera;
         auto& view = const_cast<glm::mat4&>(camera.get_view_matrix());
@@ -965,6 +1190,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4847") {
         check_vec3_approx(ray.direction, glm::vec3(0.0f, 0.0f, 1.0f));
     }
 
+    // QA-006 teaching: Screen picking subtracts viewport origin, inverts Y into NDC, unprojects using inverse projection*view and normalizes direction; camera origin comes from inverse view. ImVec2 overload forwards values.
+    // Observable (CHECK): glm::length(a.direction) == doctest::Approx(1.0f).
     TEST_CASE("batch4847 Vector2 and ImVec2 wrappers agree with negative viewport origin") {
         MockICamera camera;
         auto& view = const_cast<glm::mat4&>(camera.get_view_matrix());
@@ -982,6 +1209,8 @@ TEST_SUITE("Salix::math::RayCastingBatch4847") {
 }
 
 TEST_SUITE("Salix::math::RayCastingBatch5147") {
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(4.0f).
     TEST_CASE("batch5147 positive X axis ray reports expected AABB entry parameter") {
         const Salix::Ray ray{{-5.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}};
         float distance = -1.0f;
@@ -989,6 +1218,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5147") {
         CHECK(distance == doctest::Approx(4.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(5.0f).
     TEST_CASE("batch5147 positive Y axis ray reports expected AABB entry parameter") {
         const Salix::Ray ray{{0.0f, -6.0f, 0.0f}, {0.0f, 1.0f, 0.0f}};
         float distance = -1.0f;
@@ -996,6 +1227,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5147") {
         CHECK(distance == doctest::Approx(5.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(2.0f).
     TEST_CASE("batch5147 nonunit negative Z direction reports ray parameter rather than Euclidean distance") {
         const Salix::Ray ray{{0.0f, 0.0f, 5.0f}, {0.0f, 0.0f, -2.0f}};
         float distance = -1.0f;
@@ -1003,6 +1236,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5147") {
         CHECK(distance == doctest::Approx(2.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. An inside origin selects forward exit.
+    // Observable (CHECK): distance == doctest::Approx(1.0f).
     TEST_CASE("batch5147 ray beginning inside AABB returns forward exit parameter") {
         const Salix::Ray ray{{0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}};
         float distance = -1.0f;
@@ -1010,6 +1245,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5147") {
         CHECK(distance == doctest::Approx(1.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. Miss leaves caller's distance untouched.
+    // Observable (CHECK): distance == 5147.0f.
     TEST_CASE("batch5147 parallel ray outside slab misses and preserves distance sentinel") {
         const Salix::Ray ray{{0.0f, 3.0f, -5.0f}, {0.0f, 0.0f, 1.0f}};
         float distance = 5147.0f;
@@ -1017,6 +1254,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5147") {
         CHECK(distance == 5147.0f);
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): a == doctest::Approx(b).
     TEST_CASE("batch5147 Vector3 and GLM AABB overloads agree on positive hit distance") {
         const Salix::Ray ray{{0.0f, 0.0f, -8.0f}, {0.0f, 0.0f, 1.0f}};
         float a = -1.0f;
@@ -1027,6 +1266,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5147") {
         CHECK(a == doctest::Approx(6.0f));
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): obb == doctest::Approx(aabb).
     TEST_CASE("batch5147 identity OBB reports same entry parameter as equivalent AABB") {
         const Salix::Ray ray{{0.0f, 0.0f, -8.0f}, {0.0f, 0.0f, 1.0f}};
         const glm::vec3 half(2.0f, 3.0f, 4.0f);
@@ -1037,6 +1278,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5147") {
         CHECK(obb == doctest::Approx(aabb));
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(14.0f).
     TEST_CASE("batch5147 translated OBB along positive Z reports expected local entry distance") {
         const Salix::Ray ray{{0.0f, 0.0f, -10.0f}, {0.0f, 0.0f, 1.0f}};
         const auto model = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, 5.0f));
@@ -1045,6 +1288,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5147") {
         CHECK(distance == doctest::Approx(14.0f));
     }
 
+    // QA-006 teaching: Screen picking subtracts viewport origin, inverts Y into NDC, unprojects using inverse projection*view and normalizes direction; camera origin comes from inverse view. ImVec2 overload forwards values.
+    // Observable (check_vec3_approx): ray.origin, glm::vec3(0.0f).
     TEST_CASE("batch5147 identity camera center ray respects nonzero viewport origin") {
         MockICamera camera;
         auto& view = const_cast<glm::mat4&>(camera.get_view_matrix());
@@ -1057,6 +1302,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5147") {
         check_vec3_approx(ray.direction, glm::vec3(0.0f, 0.0f, 1.0f));
     }
 
+    // QA-006 teaching: Screen picking subtracts viewport origin, inverts Y into NDC, unprojects using inverse projection*view and normalizes direction; camera origin comes from inverse view. ImVec2 overload forwards values.
+    // Observable (CHECK): glm::length(a.direction) == doctest::Approx(1.0f).
     TEST_CASE("batch5147 Vector2 and ImVec2 screen ray wrappers agree off center") {
         MockICamera camera;
         auto& view = const_cast<glm::mat4&>(camera.get_view_matrix());
@@ -1074,6 +1321,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5147") {
 }
 
 TEST_SUITE("Salix::math::RayCastingBatch5547") {
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(4.0f).
     TEST_CASE("batch5547 negative X axis ray reports expected AABB entry parameter") {
         const Salix::Ray ray{{5.0f, 0.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}};
         float distance = -1.0f;
@@ -1081,6 +1330,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5547") {
         CHECK(distance == doctest::Approx(4.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(5.0f).
     TEST_CASE("batch5547 negative Y axis ray reports expected AABB entry parameter") {
         const Salix::Ray ray{{0.0f, 6.0f, 0.0f}, {0.0f, -1.0f, 0.0f}};
         float distance = -1.0f;
@@ -1088,6 +1339,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5547") {
         CHECK(distance == doctest::Approx(5.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(2.0f).
     TEST_CASE("batch5547 positive Z nonunit ray reports parameter distance") {
         const Salix::Ray ray{{0.0f, 0.0f, -5.0f}, {0.0f, 0.0f, 2.0f}};
         float distance = -1.0f;
@@ -1095,6 +1348,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5547") {
         CHECK(distance == doctest::Approx(2.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. An inside origin selects forward exit.
+    // Observable (CHECK): distance == doctest::Approx(2.0f).
     TEST_CASE("batch5547 ray originating on AABB face returns forward exit parameter") {
         const Salix::Ray ray{{-1.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}};
         float distance = -1.0f;
@@ -1102,6 +1357,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5547") {
         CHECK(distance == doctest::Approx(2.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. Miss leaves caller's distance untouched.
+    // Observable (CHECK): distance == 5547.0f.
     TEST_CASE("batch5547 ray behind AABB misses and preserves distance sentinel") {
         const Salix::Ray ray{{0.0f, 0.0f, 5.0f}, {0.0f, 0.0f, 1.0f}};
         float distance = 5547.0f;
@@ -1109,6 +1366,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5547") {
         CHECK(distance == 5547.0f);
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. Miss leaves caller's distance untouched.
+    // Observable (CHECK): a == 55.0f.
     TEST_CASE("batch5547 Vector3 and GLM AABB overloads agree on miss and preserve sentinels") {
         const Salix::Ray ray{{5.0f, 5.0f, 5.0f}, {1.0f, 0.0f, 0.0f}};
         float a = 55.0f, b = 47.0f;
@@ -1118,6 +1377,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5547") {
         CHECK(b == 47.0f);
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(14.0f).
     TEST_CASE("batch5547 translated OBB along positive X reports expected local entry") {
         const Salix::Ray ray{{-10.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}};
         const auto model = glm::translate(glm::mat4(1.0f), glm::vec3(5.0f, 0.0f, 0.0f));
@@ -1126,6 +1387,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5547") {
         CHECK(distance == doctest::Approx(14.0f));
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. Miss leaves caller's distance untouched.
+    // Observable (CHECK): distance == 5547.0f.
     TEST_CASE("batch5547 translated OBB outside parallel ray misses") {
         const Salix::Ray ray{{0.0f, 5.0f, -10.0f}, {0.0f, 0.0f, 1.0f}};
         const auto model = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, 5.0f));
@@ -1134,6 +1397,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5547") {
         CHECK(distance == 5547.0f);
     }
 
+    // QA-006 teaching: Screen picking subtracts viewport origin, inverts Y into NDC, unprojects using inverse projection*view and normalizes direction; camera origin comes from inverse view. ImVec2 overload forwards values.
+    // Observable (CHECK): glm::length(ray.direction) == doctest::Approx(1.0f).
     TEST_CASE("batch5547 identity camera center ray is normalized and points positive Z") {
         MockICamera camera;
         auto& view = const_cast<glm::mat4&>(camera.get_view_matrix());
@@ -1147,6 +1412,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5547") {
         CHECK(glm::length(ray.direction) == doctest::Approx(1.0f));
     }
 
+    // QA-006 teaching: Screen picking subtracts viewport origin, inverts Y into NDC, unprojects using inverse projection*view and normalizes direction; camera origin comes from inverse view. ImVec2 overload forwards values.
+    // Observable (CHECK): glm::length(a.direction) == doctest::Approx(1.0f).
     TEST_CASE("batch5547 Vector2 and ImVec2 wrappers agree at bottom right corner under identity projection") {
         MockICamera camera;
         auto& view = const_cast<glm::mat4&>(camera.get_view_matrix());
@@ -1165,6 +1432,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5547") {
 }
 
 TEST_SUITE("Salix::math::RayCastingBatch5947") {
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(4.0f).
     TEST_CASE("batch5947 positive X axis ray hits AABB at expected entry parameter") {
         const Salix::Ray ray{{-5.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}};
         float distance = -1.0f;
@@ -1172,6 +1441,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5947") {
         CHECK(distance == doctest::Approx(4.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(4.0f).
     TEST_CASE("batch5947 negative X axis ray hits AABB at expected entry parameter") {
         const Salix::Ray ray{{5.0f, 0.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}};
         float distance = -1.0f;
@@ -1179,6 +1450,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5947") {
         CHECK(distance == doctest::Approx(4.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. An inside origin selects forward exit.
+    // Observable (CHECK): distance == doctest::Approx(2.0f).
     TEST_CASE("batch5947 ray starting inside AABB returns forward exit parameter") {
         const Salix::Ray ray{{0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}};
         float distance = -1.0f;
@@ -1186,6 +1459,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5947") {
         CHECK(distance == doctest::Approx(2.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. Miss leaves caller's distance untouched.
+    // Observable (CHECK): distance == 5947.0f.
     TEST_CASE("batch5947 ray pointing away from AABB misses and preserves sentinel") {
         const Salix::Ray ray{{0.0f, 0.0f, 5.0f}, {0.0f, 0.0f, 1.0f}};
         float distance = 5947.0f;
@@ -1193,6 +1468,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5947") {
         CHECK(distance == 5947.0f);
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. Miss leaves caller's distance untouched.
+    // Observable (CHECK): distance == 47.0f.
     TEST_CASE("batch5947 parallel ray outside slab misses without mutating distance") {
         const Salix::Ray ray{{0.0f, 3.0f, -5.0f}, {0.0f, 0.0f, 1.0f}};
         float distance = 47.0f;
@@ -1200,6 +1477,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5947") {
         CHECK(distance == 47.0f);
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): vector_distance == doctest::Approx(glm_distance).
     TEST_CASE("batch5947 Vector3 and GLM AABB overloads agree on hit distance") {
         const Salix::Ray ray{{0.0f, 0.0f, -10.0f}, {0.0f, 0.0f, 1.0f}};
         float vector_distance = -1.0f;
@@ -1212,6 +1491,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5947") {
         CHECK(vector_distance == doctest::Approx(8.0f));
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): obb == doctest::Approx(aabb).
     TEST_CASE("batch5947 identity OBB agrees with equivalent AABB") {
         const Salix::Ray ray{{0.0f, 0.0f, -10.0f}, {0.0f, 0.0f, 1.0f}};
         const glm::vec3 half_extents(2.0f, 3.0f, 4.0f);
@@ -1222,6 +1503,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5947") {
         CHECK(obb == doctest::Approx(aabb));
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(14.0f).
     TEST_CASE("batch5947 translated OBB along positive Z reports expected local entry") {
         const Salix::Ray ray{{0.0f, 0.0f, -10.0f}, {0.0f, 0.0f, 1.0f}};
         const auto model = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, 5.0f));
@@ -1230,6 +1513,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5947") {
         CHECK(distance == doctest::Approx(14.0f));
     }
 
+    // QA-006 teaching: Screen picking subtracts viewport origin, inverts Y into NDC, unprojects using inverse projection*view and normalizes direction; camera origin comes from inverse view. ImVec2 overload forwards values.
+    // Observable (CHECK): glm::length(ray.direction) == doctest::Approx(1.0f).
     TEST_CASE("batch5947 identity camera center screen ray is normalized positive Z") {
         MockICamera camera;
         auto& view = const_cast<glm::mat4&>(camera.get_view_matrix());
@@ -1244,6 +1529,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5947") {
         CHECK(glm::length(ray.direction) == doctest::Approx(1.0f));
     }
 
+    // QA-006 teaching: Screen picking subtracts viewport origin, inverts Y into NDC, unprojects using inverse projection*view and normalizes direction; camera origin comes from inverse view. ImVec2 overload forwards values.
+    // Observable (CHECK): glm::length(a.direction) == doctest::Approx(1.0f).
     TEST_CASE("batch5947 Vector2 and ImVec2 screen ray overloads agree off center") {
         MockICamera camera;
         auto& view = const_cast<glm::mat4&>(camera.get_view_matrix());
@@ -1263,6 +1550,8 @@ TEST_SUITE("Salix::math::RayCastingBatch5947") {
 }
 
 TEST_SUITE("Salix::math::RayCastingBatch6047") {
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(4.0f).
     TEST_CASE("batch6047 positive Y axis ray hits AABB at expected entry parameter") {
         const Salix::Ray ray{{0.0f, -5.0f, 0.0f}, {0.0f, 1.0f, 0.0f}};
         float distance = -1.0f;
@@ -1270,6 +1559,8 @@ TEST_SUITE("Salix::math::RayCastingBatch6047") {
         CHECK(distance == doctest::Approx(4.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(4.0f).
     TEST_CASE("batch6047 negative Y axis ray hits AABB at expected entry parameter") {
         const Salix::Ray ray{{0.0f, 5.0f, 0.0f}, {0.0f, -1.0f, 0.0f}};
         float distance = -1.0f;
@@ -1277,6 +1568,8 @@ TEST_SUITE("Salix::math::RayCastingBatch6047") {
         CHECK(distance == doctest::Approx(4.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(4.0f).
     TEST_CASE("batch6047 positive Z axis ray hits AABB at expected entry parameter") {
         const Salix::Ray ray{{0.0f, 0.0f, -5.0f}, {0.0f, 0.0f, 1.0f}};
         float distance = -1.0f;
@@ -1284,6 +1577,8 @@ TEST_SUITE("Salix::math::RayCastingBatch6047") {
         CHECK(distance == doctest::Approx(4.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(4.0f).
     TEST_CASE("batch6047 negative Z axis ray hits AABB at expected entry parameter") {
         const Salix::Ray ray{{0.0f, 0.0f, 5.0f}, {0.0f, 0.0f, -1.0f}};
         float distance = -1.0f;
@@ -1291,6 +1586,8 @@ TEST_SUITE("Salix::math::RayCastingBatch6047") {
         CHECK(distance == doctest::Approx(4.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(6.0f).
     TEST_CASE("batch6047 nonuniform AABB reports entry through nearest Z face") {
         const Salix::Ray ray{{0.0f, 0.0f, -10.0f}, {0.0f, 0.0f, 1.0f}};
         float distance = -1.0f;
@@ -1299,6 +1596,8 @@ TEST_SUITE("Salix::math::RayCastingBatch6047") {
         CHECK(distance == doctest::Approx(6.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(4.0f).
     TEST_CASE("batch6047 translated AABB on X reports world entry parameter") {
         const Salix::Ray ray{{0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}};
         float distance = -1.0f;
@@ -1307,6 +1606,8 @@ TEST_SUITE("Salix::math::RayCastingBatch6047") {
         CHECK(distance == doctest::Approx(4.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. Miss leaves caller's distance untouched.
+    // Observable (CHECK): vector_distance == 60.47f.
     TEST_CASE("batch6047 Vector3 and GLM miss overloads both preserve distance sentinels") {
         const Salix::Ray ray{{0.0f, 4.0f, -5.0f}, {0.0f, 0.0f, 1.0f}};
         float vector_distance = 60.47f;
@@ -1319,6 +1620,8 @@ TEST_SUITE("Salix::math::RayCastingBatch6047") {
         CHECK(glm_distance == 47.06f);
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(8.0f).
     TEST_CASE("batch6047 identity OBB hit on X matches its half extent") {
         const Salix::Ray ray{{-10.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}};
         float distance = -1.0f;
@@ -1327,6 +1630,8 @@ TEST_SUITE("Salix::math::RayCastingBatch6047") {
         CHECK(distance == doctest::Approx(8.0f));
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(14.0f).
     TEST_CASE("batch6047 translated OBB on X reports transformed entry parameter") {
         const Salix::Ray ray{{-10.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}};
         const auto model = glm::translate(glm::mat4(1.0f), glm::vec3(5.0f, 0.0f, 0.0f));
@@ -1335,6 +1640,8 @@ TEST_SUITE("Salix::math::RayCastingBatch6047") {
         CHECK(distance == doctest::Approx(14.0f));
     }
 
+    // QA-006 teaching: Screen picking subtracts viewport origin, inverts Y into NDC, unprojects using inverse projection*view and normalizes direction; camera origin comes from inverse view. ImVec2 overload forwards values.
+    // Observable (CHECK): glm::length(a.direction) == doctest::Approx(1.0f).
     TEST_CASE("batch6047 Vector2 and ImVec2 wrappers agree with viewport offset") {
         MockICamera camera;
         auto& view = const_cast<glm::mat4&>(camera.get_view_matrix());
@@ -1354,6 +1661,8 @@ TEST_SUITE("Salix::math::RayCastingBatch6047") {
 }
 
 TEST_SUITE("Salix::math::RayCastingBatch6147") {
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(2.0f).
     TEST_CASE("batch6147 nonunit positive X direction reports ray parameter not Euclidean distance") {
         const Salix::Ray ray{{-5.0f, 0.0f, 0.0f}, {2.0f, 0.0f, 0.0f}};
         float distance = -1.0f;
@@ -1361,6 +1670,8 @@ TEST_SUITE("Salix::math::RayCastingBatch6147") {
         CHECK(distance == doctest::Approx(2.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(2.0f).
     TEST_CASE("batch6147 nonunit negative X direction reports matching ray parameter") {
         const Salix::Ray ray{{5.0f, 0.0f, 0.0f}, {-2.0f, 0.0f, 0.0f}};
         float distance = -1.0f;
@@ -1368,6 +1679,8 @@ TEST_SUITE("Salix::math::RayCastingBatch6147") {
         CHECK(distance == doctest::Approx(2.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. An inside origin selects forward exit.
+    // Observable (CHECK): distance == doctest::Approx(4.0f).
     TEST_CASE("batch6147 inside nonuniform AABB exits through positive Z face") {
         const Salix::Ray ray{{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}};
         float distance = -1.0f;
@@ -1376,6 +1689,8 @@ TEST_SUITE("Salix::math::RayCastingBatch6147") {
         CHECK(distance == doctest::Approx(4.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. An inside origin selects forward exit.
+    // Observable (CHECK): distance == doctest::Approx(4.0f).
     TEST_CASE("batch6147 parallel components inside slabs still allow forward Z hit") {
         const Salix::Ray ray{{0.5f, -0.5f, -5.0f}, {0.0f, 0.0f, 1.0f}};
         float distance = -1.0f;
@@ -1383,6 +1698,8 @@ TEST_SUITE("Salix::math::RayCastingBatch6147") {
         CHECK(distance == doctest::Approx(4.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. An inside origin selects forward exit.
+    // Observable (CHECK): distance == doctest::Approx(4.0f).
     TEST_CASE("batch6147 ray just inside X slab boundary still intersects") {
         const Salix::Ray ray{{0.999f, 0.0f, -5.0f}, {0.0f, 0.0f, 1.0f}};
         float distance = -1.0f;
@@ -1390,6 +1707,8 @@ TEST_SUITE("Salix::math::RayCastingBatch6147") {
         CHECK(distance == doctest::Approx(4.0f));
     }
 
+    // QA-006 teaching: AABB intersects the near/far intervals of the three coordinate slabs. Miss leaves caller's distance untouched.
+    // Observable (CHECK): distance == 61.47f.
     TEST_CASE("batch6147 Vector3 overload pointing away preserves caller sentinel") {
         const Salix::Ray ray{{0.0f, 0.0f, 5.0f}, {0.0f, 0.0f, 1.0f}};
         float distance = 61.47f;
@@ -1398,6 +1717,8 @@ TEST_SUITE("Salix::math::RayCastingBatch6147") {
         CHECK(distance == 61.47f);
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(8.0f).
     TEST_CASE("batch6147 identity OBB hit from positive X reports expected entry") {
         const Salix::Ray ray{{10.0f, 0.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}};
         float distance = -1.0f;
@@ -1406,6 +1727,8 @@ TEST_SUITE("Salix::math::RayCastingBatch6147") {
         CHECK(distance == doctest::Approx(8.0f));
     }
 
+    // QA-006 teaching: OBB maps ray into inverse model space and normalizes local direction before slab intersection; scaled-model parameter is local. A hit records the positive near parameter or forward exit.
+    // Observable (CHECK): distance == doctest::Approx(14.0f).
     TEST_CASE("batch6147 translated OBB on negative X reports local entry parameter") {
         const Salix::Ray ray{{10.0f, 0.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}};
         const auto model = glm::translate(glm::mat4(1.0f), glm::vec3(-5.0f, 0.0f, 0.0f));
@@ -1414,6 +1737,8 @@ TEST_SUITE("Salix::math::RayCastingBatch6147") {
         CHECK(distance == doctest::Approx(14.0f));
     }
 
+    // QA-006 teaching: Screen picking subtracts viewport origin, inverts Y into NDC, unprojects using inverse projection*view and normalizes direction; camera origin comes from inverse view. ImVec2 overload forwards values.
+    // Observable (CHECK): glm::length(ray.direction) == doctest::Approx(1.0f).
     TEST_CASE("batch6147 identity camera viewport offset center remains normalized positive Z") {
         MockICamera camera;
         auto& view = const_cast<glm::mat4&>(camera.get_view_matrix());
@@ -1428,6 +1753,8 @@ TEST_SUITE("Salix::math::RayCastingBatch6147") {
         CHECK(glm::length(ray.direction) == doctest::Approx(1.0f));
     }
 
+    // QA-006 teaching: Screen picking subtracts viewport origin, inverts Y into NDC, unprojects using inverse projection*view and normalizes direction; camera origin comes from inverse view. ImVec2 overload forwards values.
+    // Observable (CHECK): glm::length(a.direction) == doctest::Approx(1.0f).
     TEST_CASE("batch6147 Vector2 and ImVec2 wrappers agree at offset viewport corner") {
         MockICamera camera;
         auto& view = const_cast<glm::mat4&>(camera.get_view_matrix());
