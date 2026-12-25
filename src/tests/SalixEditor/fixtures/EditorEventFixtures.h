@@ -1,6 +1,6 @@
-// Test infrastructure: Editor event tests share an isolated PanelContext/EventManager with a real
-// EditorRealmManager. No native SDL window or user project is opened; every delivered event is cloned so
-// assertions examine stable queued payloads.
+// Reusable authoring-event harness: each instance owns a PanelContext with real EditorRealmManager and EventManager.
+// RenderProbe/GuiProbe create no native SDL window or GPU target. Captures own cloned event objects, but any
+// live pointer inside a payload remains borrowed; clone ownership is not pointee ownership or deep YAML isolation.
 
 #pragma once
 #include "HeadlessGuiFixtures.h"
@@ -8,9 +8,9 @@
 #include <Salix/events/IEventListener.h>
 
 namespace EditorCri {
-    // Capture real Editor notifications without invoking GUI or mutating the event queue.
-    // The listener filters to the exact static Event type before retaining a clone; consume=true marks the
-    // original handled to test dispatch propagation without owning the producer.
+    // This listener filters by exact static Event type before copying a notification; its subscriber pointer is borrowed.
+    // The stored clone records handled on arrival. consume=true marks the delivered event AFTER cloning, so
+    // the captured handled flag does not report that later consumption; received accumulates until explicitly cleared or destroyed.
     template<class Event> struct EditorEventCapture : IEventListener {
         std::vector<std::unique_ptr<IEvent>> received;
         bool consume=false;
@@ -22,8 +22,8 @@ namespace EditorCri {
         Event& at(size_t index) {return static_cast<Event&>(*received.at(index));}
         size_t count() const {return received.size();}
     };
-    // Fixture constructor subscribes its capture listener to the test-owned EventManager. root/child mutate
-    // only the temporary authoring manager, and drain explicitly processes deferred notifications.
+    // capture is declared before context, so it outlives the subscribed EventManager. root/child call the real manager.
+    // drain processes queued work only: it neither clears capture.received nor resets authored state; counts are cumulative.
     template<class Event> struct EditorEventFixture {
         EditorEventCapture<Event> capture;
         PanelContext context;
