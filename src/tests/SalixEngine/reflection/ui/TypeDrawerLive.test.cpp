@@ -1,3 +1,4 @@
+// QA-006 suite contract: Two routes are distinct: registered DrawFunc operates on Property getter/setter and local widget values, while draw_property switches on a PropertyHandle variant. Real headless ImGui frames exercise widget code, not OS input or pixels. Registered matrix drawer may submit changed columns to setter; handle route only displays read-only matrix. Registered enum Combo uses its ordered index; handle EnumClass uses registered names/values. Handle Color route has its current 255 conversion; idle-frame tests do not prove color normalization or sparse registry index correctness.
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include <doctest.h>
 #include <Salix/reflection/ui/TypeDrawerLive.h>
@@ -6,51 +7,71 @@
 #include <stdexcept>
 
 TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch1247") {
+    // QA-006 teaching: register_all_type_drawers installs callbacks by PropertyType; retrieving the callback verifies registration without invoking a widget or dereferencing Element data.
+    // Observable (CHECK): static_cast<bool>(Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Int)).
     TEST_CASE("type drawer registry installs integer drawer without invoking ImGui") {
         Salix::TypeDrawerLive::register_all_type_drawers();
         CHECK(static_cast<bool>(Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Int)));
     }
 
+    // QA-006 teaching: register_all_type_drawers installs callbacks by PropertyType; retrieving the callback verifies registration without invoking a widget or dereferencing Element data.
+    // Observable (CHECK): static_cast<bool>(Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Float)).
     TEST_CASE("type drawer registry installs floating point drawer") {
         Salix::TypeDrawerLive::register_all_type_drawers();
         CHECK(static_cast<bool>(Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Float)));
     }
 
+    // QA-006 teaching: register_all_type_drawers installs callbacks by PropertyType; retrieving the callback verifies registration without invoking a widget or dereferencing Element data.
+    // Observable (CHECK): static_cast<bool>(Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Bool)).
     TEST_CASE("type drawer registry installs boolean drawer") {
         Salix::TypeDrawerLive::register_all_type_drawers();
         CHECK(static_cast<bool>(Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Bool)));
     }
 
+    // QA-006 teaching: register_all_type_drawers installs callbacks by PropertyType; retrieving the callback verifies registration without invoking a widget or dereferencing Element data.
+    // Observable (CHECK): static_cast<bool>(Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Vector2)).
     TEST_CASE("type drawer registry installs Vector2 drawer") {
         Salix::TypeDrawerLive::register_all_type_drawers();
         CHECK(static_cast<bool>(Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Vector2)));
     }
 
+    // QA-006 teaching: register_all_type_drawers installs callbacks by PropertyType; retrieving the callback verifies registration without invoking a widget or dereferencing Element data.
+    // Observable (CHECK): static_cast<bool>(Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Vector3)).
     TEST_CASE("type drawer registry installs Vector3 drawer") {
         Salix::TypeDrawerLive::register_all_type_drawers();
         CHECK(static_cast<bool>(Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Vector3)));
     }
 
+    // QA-006 teaching: register_all_type_drawers installs callbacks by PropertyType; retrieving the callback verifies registration without invoking a widget or dereferencing Element data.
+    // Observable (CHECK): static_cast<bool>(Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Color)).
     TEST_CASE("type drawer registry installs color drawer") {
         Salix::TypeDrawerLive::register_all_type_drawers();
         CHECK(static_cast<bool>(Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Color)));
     }
 
+    // QA-006 teaching: register_all_type_drawers installs callbacks by PropertyType; retrieving the callback verifies registration without invoking a widget or dereferencing Element data.
+    // Observable (CHECK): static_cast<bool>(Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Point)).
     TEST_CASE("type drawer registry installs point drawer") {
         Salix::TypeDrawerLive::register_all_type_drawers();
         CHECK(static_cast<bool>(Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Point)));
     }
 
+    // QA-006 teaching: register_all_type_drawers installs callbacks by PropertyType; retrieving the callback verifies registration without invoking a widget or dereferencing Element data.
+    // Observable (CHECK): static_cast<bool>(Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::String)).
     TEST_CASE("type drawer registry installs string drawer") {
         Salix::TypeDrawerLive::register_all_type_drawers();
         CHECK(static_cast<bool>(Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::String)));
     }
 
+    // QA-006 teaching: register_all_type_drawers installs callbacks by PropertyType; retrieving the callback verifies registration without invoking a widget or dereferencing Element data.
+    // Observable (CHECK): static_cast<bool>(Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::GlmMat4)).
     TEST_CASE("type drawer registry installs read-only matrix drawer") {
         Salix::TypeDrawerLive::register_all_type_drawers();
         CHECK(static_cast<bool>(Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::GlmMat4)));
     }
 
+    // QA-006 teaching: register_all_type_drawers installs callbacks by PropertyType; retrieving the callback verifies registration without invoking a widget or dereferencing Element data.
+    // Observable (CHECK_THROWS_AS): Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::UInt64), std::out_of_range.
     TEST_CASE("type drawer registry exposes nested and enum drawers while unsupported types remain explicit") {
         Salix::TypeDrawerLive::register_all_type_drawers();
         CHECK(static_cast<bool>(Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Class)));
@@ -265,6 +286,8 @@ Salix::Property batch6947_draw_property(const std::string& name, Salix::Property
 }
 
 TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch6947") {
+    // QA-006 teaching: Registered drawer reads a temporary typed value from Property::get_data, draws the corresponding ImGui widget, and calls set_data only on reported change. Headless frame exercises that callback, not OS/GPU integration.
+    // Observable (CHECK_NOTHROW): Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Int)(property, nullptr).
     TEST_CASE("batch6947 registered integer drawer executes inside bare ImGui frame") {
         Batch6947DrawerFrame frame;
         int value = 6947;
@@ -273,6 +296,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch6947") {
         CHECK(value == 6947);
     }
 
+    // QA-006 teaching: Registered drawer reads a temporary typed value from Property::get_data, draws the corresponding ImGui widget, and calls set_data only on reported change. Headless frame exercises that callback, not OS/GPU integration.
+    // Observable (CHECK_NOTHROW): Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Float)(property, nullptr).
     TEST_CASE("batch6947 registered float drawer executes inside bare ImGui frame") {
         Batch6947DrawerFrame frame;
         float value = 69.47f;
@@ -281,6 +306,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch6947") {
         CHECK(value == doctest::Approx(69.47f));
     }
 
+    // QA-006 teaching: Registered drawer reads a temporary typed value from Property::get_data, draws the corresponding ImGui widget, and calls set_data only on reported change. Headless frame exercises that callback, not OS/GPU integration.
+    // Observable (CHECK_NOTHROW): Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Bool)(property, nullptr).
     TEST_CASE("batch6947 registered bool drawer executes inside bare ImGui frame") {
         Batch6947DrawerFrame frame;
         bool value = true;
@@ -289,6 +316,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch6947") {
         CHECK(value);
     }
 
+    // QA-006 teaching: Registered drawer reads a temporary typed value from Property::get_data, draws the corresponding ImGui widget, and calls set_data only on reported change. Headless frame exercises that callback, not OS/GPU integration.
+    // Observable (CHECK_NOTHROW): Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Vector2)(property, nullptr).
     TEST_CASE("batch6947 registered Vector2 drawer executes inside bare ImGui frame") {
         Batch6947DrawerFrame frame;
         Salix::Vector2 value(6.0f, 947.0f);
@@ -297,6 +326,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch6947") {
         CHECK(value == Salix::Vector2(6.0f, 947.0f));
     }
 
+    // QA-006 teaching: Registered drawer reads a temporary typed value from Property::get_data, draws the corresponding ImGui widget, and calls set_data only on reported change. Headless frame exercises that callback, not OS/GPU integration.
+    // Observable (CHECK_NOTHROW): Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Vector3)(property, nullptr).
     TEST_CASE("batch6947 registered Vector3 drawer executes inside bare ImGui frame") {
         Batch6947DrawerFrame frame;
         Salix::Vector3 value(6.0f, 9.0f, 47.0f);
@@ -305,6 +336,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch6947") {
         CHECK(value == Salix::Vector3(6.0f, 9.0f, 47.0f));
     }
 
+    // QA-006 teaching: Registered drawer reads a temporary typed value from Property::get_data, draws the corresponding ImGui widget, and calls set_data only on reported change. Headless frame exercises that callback, not OS/GPU integration.
+    // Observable (CHECK_NOTHROW): Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Color)(property, nullptr).
     TEST_CASE("batch6947 registered color drawer executes inside bare ImGui frame") {
         Batch6947DrawerFrame frame;
         Salix::Color value(0.69f, 0.47f, 0.25f, 1.0f);
@@ -313,6 +346,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch6947") {
         CHECK(value == Salix::Color(0.69f, 0.47f, 0.25f, 1.0f));
     }
 
+    // QA-006 teaching: Registered drawer reads a temporary typed value from Property::get_data, draws the corresponding ImGui widget, and calls set_data only on reported change. Headless frame exercises that callback, not OS/GPU integration.
+    // Observable (CHECK_NOTHROW): Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Point)(property, nullptr).
     TEST_CASE("batch6947 registered point drawer executes inside bare ImGui frame") {
         Batch6947DrawerFrame frame;
         Salix::Point value{69, 47};
@@ -321,6 +356,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch6947") {
         CHECK((value == Salix::Point{69, 47}));
     }
 
+    // QA-006 teaching: Registered drawer reads a temporary typed value from Property::get_data, draws the corresponding ImGui widget, and calls set_data only on reported change. Headless frame exercises that callback, not OS/GPU integration.
+    // Observable (CHECK_NOTHROW): Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::String)(property, nullptr).
     TEST_CASE("batch6947 registered string drawer executes inside bare ImGui frame") {
         Batch6947DrawerFrame frame;
         std::string value = "Batch6947";
@@ -329,6 +366,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch6947") {
         CHECK(value == "Batch6947");
     }
 
+    // QA-006 teaching: Registered matrix callback reads a local glm::mat4 and draws four columns with scoped IDs; idle frame does not demonstrate a live matrix write.
+    // Observable (CHECK_NOTHROW): Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::GlmMat4)(property, nullptr).
     TEST_CASE("batch6947 registered matrix drawer executes all four matrix rows") {
         Batch6947DrawerFrame frame;
         glm::mat4 value(1.0f);
@@ -337,6 +376,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch6947") {
         CHECK(value == glm::mat4(1.0f));
     }
 
+    // QA-006 teaching: Nested registered callback iterates contained TypeInfo fields within a collapsing header and dispatches their registered drawers; fixture supplies the metadata and live storage.
+    // Observable (CHECK_NOTHROW): Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Class)(outer, nullptr).
     TEST_CASE("batch6947 nested class drawer recurses into contained integer property") {
         Batch6947DrawerFrame frame;
         int nested_value = 47;
@@ -389,6 +430,8 @@ Salix::Property batch7047_drawer_property(
 }
 
 TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7047") {
+    // QA-006 teaching: Handle route reads the declared typed variant and calls set_value only when its widget reports change; real headless ImGui frame supplies the UI prerequisites. No physical input or native GPU result is asserted.
+    // Observable (CHECK): e.integer==7047.
     TEST_CASE("batch7047 property handle integer branch executes in bare ImGui frame") {
         Batch6947DrawerFrame frame; Batch7047DrawerElement e;
         auto p=batch7047_drawer_property("Int7047",Salix::PropertyType::Int,
@@ -398,6 +441,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7047") {
         CHECK(e.integer==7047);
     }
 
+    // QA-006 teaching: Handle route reads the declared typed variant and calls set_value only when its widget reports change; real headless ImGui frame supplies the UI prerequisites. No physical input or native GPU result is asserted.
+    // Observable (CHECK): e.scalar==doctest::Approx(70.47f).
     TEST_CASE("batch7047 property handle float branch executes in bare ImGui frame") {
         Batch6947DrawerFrame frame; Batch7047DrawerElement e;
         auto p=batch7047_drawer_property("Float7047",Salix::PropertyType::Float,
@@ -407,6 +452,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7047") {
         CHECK(e.scalar==doctest::Approx(70.47f));
     }
 
+    // QA-006 teaching: Handle route reads the declared typed variant and calls set_value only when its widget reports change; real headless ImGui frame supplies the UI prerequisites. No physical input or native GPU result is asserted.
+    // Observable (CHECK_NOTHROW): Salix::TypeDrawerLive::draw_property("Bool7047",h).
     TEST_CASE("batch7047 property handle bool branch executes in bare ImGui frame") {
         Batch6947DrawerFrame frame; Batch7047DrawerElement e;
         auto p=batch7047_drawer_property("Bool7047",Salix::PropertyType::Bool,
@@ -416,6 +463,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7047") {
         CHECK(e.flag);
     }
 
+    // QA-006 teaching: Handle route reads the declared typed variant and calls set_value only when its widget reports change; real headless ImGui frame supplies the UI prerequisites. No physical input or native GPU result is asserted.
+    // Observable (CHECK): e.text=="Batch7047".
     TEST_CASE("batch7047 property handle string branch executes in bare ImGui frame") {
         Batch6947DrawerFrame frame; Batch7047DrawerElement e;
         auto p=batch7047_drawer_property("String7047",Salix::PropertyType::String,
@@ -425,6 +474,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7047") {
         CHECK(e.text=="Batch7047");
     }
 
+    // QA-006 teaching: Handle route reads the declared typed variant and calls set_value only when its widget reports change; real headless ImGui frame supplies the UI prerequisites. No physical input or native GPU result is asserted.
+    // Observable (CHECK): e.vector2==Salix::Vector2(7.0f,47.0f).
     TEST_CASE("batch7047 property handle Vector2 branch executes in bare ImGui frame") {
         Batch6947DrawerFrame frame; Batch7047DrawerElement e;
         auto p=batch7047_drawer_property("Vector27047",Salix::PropertyType::Vector2,
@@ -434,6 +485,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7047") {
         CHECK(e.vector2==Salix::Vector2(7.0f,47.0f));
     }
 
+    // QA-006 teaching: Handle route reads the declared typed variant and calls set_value only when its widget reports change; real headless ImGui frame supplies the UI prerequisites. No physical input or native GPU result is asserted.
+    // Observable (CHECK): e.vector3==Salix::Vector3(7.0f,0.0f,47.0f).
     TEST_CASE("batch7047 property handle Vector3 branch executes in bare ImGui frame") {
         Batch6947DrawerFrame frame; Batch7047DrawerElement e;
         auto p=batch7047_drawer_property("Vector37047",Salix::PropertyType::Vector3,
@@ -443,6 +496,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7047") {
         CHECK(e.vector3==Salix::Vector3(7.0f,0.0f,47.0f));
     }
 
+    // QA-006 teaching: Handle route reads the declared typed variant and calls set_value only when its widget reports change; real headless ImGui frame supplies the UI prerequisites. No physical input or native GPU result is asserted.
+    // Observable (CHECK): e.color==Salix::Color(255.0f,128.0f,64.0f,255.0f).
     TEST_CASE("batch7047 property handle color branch executes in bare ImGui frame") {
         Batch6947DrawerFrame frame; Batch7047DrawerElement e;
         auto p=batch7047_drawer_property("Color7047",Salix::PropertyType::Color,
@@ -452,6 +507,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7047") {
         CHECK(e.color==Salix::Color(255.0f,128.0f,64.0f,255.0f));
     }
 
+    // QA-006 teaching: Handle matrix route emits read-only text without writing. A registered matrix callback separately draws four columns and may invoke the reflected setter on edits.
+    // Observable (CHECK): e.matrix==glm::mat4(1.0f).
     TEST_CASE("batch7047 property handle matrix branch executes read only display") {
         Batch6947DrawerFrame frame; Batch7047DrawerElement e;
         auto p=batch7047_drawer_property("Matrix7047",Salix::PropertyType::GlmMat4,
@@ -461,6 +518,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7047") {
         CHECK(e.matrix==glm::mat4(1.0f));
     }
 
+    // QA-006 teaching: Unsupported handle property types use the display-only fallback rather than forcing a typed setter; registered Point drawer is a different callback path.
+    // Observable (CHECK): e.identifier==7047u.
     TEST_CASE("batch7047 property handle UInt64 reaches unsupported UI fallback safely") {
         Batch6947DrawerFrame frame; Batch7047DrawerElement e;
         auto p=batch7047_drawer_property("UInt7047",Salix::PropertyType::UInt64,
@@ -470,6 +529,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7047") {
         CHECK(e.identifier==7047u);
     }
 
+    // QA-006 teaching: Unsupported handle property types use the display-only fallback rather than forcing a typed setter; registered Point drawer is a different callback path.
+    // Observable (CHECK): (e.point==Salix::Point{70,47}).
     TEST_CASE("batch7047 property handle Point reaches unsupported UI fallback safely") {
         Batch6947DrawerFrame frame; Batch7047DrawerElement e;
         auto p=batch7047_drawer_property("Point7047",Salix::PropertyType::Point,
@@ -479,6 +540,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7047") {
         CHECK((e.point==Salix::Point{70,47}));
     }
 
+    // QA-006 teaching: Unsupported handle property types use the display-only fallback rather than forcing a typed setter; registered Point drawer is a different callback path.
+    // Observable (CHECK): e.rect==Salix::Rect(7,0,4,7).
     TEST_CASE("batch7047 property handle Rect reaches unsupported UI fallback safely") {
         Batch6947DrawerFrame frame; Batch7047DrawerElement e;
         auto p=batch7047_drawer_property("Rect7047",Salix::PropertyType::Rect,
@@ -488,6 +551,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7047") {
         CHECK(e.rect==Salix::Rect(7,0,4,7));
     }
 
+    // QA-006 teaching: Handle route reads the declared typed variant and calls set_value only when its widget reports change; real headless ImGui frame supplies the UI prerequisites. No physical input or native GPU result is asserted.
+    // Observable (CHECK_NOTHROW): Salix::TypeDrawerLive::draw_property("Class7047",h).
     TEST_CASE("batch7047 property handle Class reaches generic unimplemented display") {
         Batch6947DrawerFrame frame; Batch7047DrawerElement e;
         auto p=batch7047_drawer_property("Class7047",Salix::PropertyType::Class,
@@ -496,6 +561,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7047") {
         CHECK_NOTHROW(Salix::TypeDrawerLive::draw_property("Class7047",h));
     }
 
+    // QA-006 teaching: Handle route reads the declared typed variant and calls set_value only when its widget reports change; real headless ImGui frame supplies the UI prerequisites. No physical input or native GPU result is asserted.
+    // Observable (CHECK_NOTHROW): Salix::TypeDrawerLive::draw_property("Struct7047",h).
     TEST_CASE("batch7047 property handle Struct reaches generic unimplemented display") {
         Batch6947DrawerFrame frame; Batch7047DrawerElement e;
         auto p=batch7047_drawer_property("Struct7047",Salix::PropertyType::Struct,
@@ -504,6 +571,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7047") {
         CHECK_NOTHROW(Salix::TypeDrawerLive::draw_property("Struct7047",h));
     }
 
+    // QA-006 teaching: Registered drawer reads a temporary typed value from Property::get_data, draws the corresponding ImGui widget, and calls set_data only on reported change. Headless frame exercises that callback, not OS/GPU integration.
+    // Observable (CHECK): e.integer==7047.
     TEST_CASE("batch7047 repeated integer draw remains non mutating without user input") {
         Batch6947DrawerFrame frame; Batch7047DrawerElement e;
         auto p=batch7047_drawer_property("RepeatInt7047",Salix::PropertyType::Int,
@@ -514,6 +583,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7047") {
         CHECK(e.integer==7047);
     }
 
+    // QA-006 teaching: Registered drawer reads a temporary typed value from Property::get_data, draws the corresponding ImGui widget, and calls set_data only on reported change. Headless frame exercises that callback, not OS/GPU integration.
+    // Observable (CHECK): e.vector3==Salix::Vector3(7.0f,0.0f,47.0f).
     TEST_CASE("batch7047 repeated vector draw remains non mutating without user input") {
         Batch6947DrawerFrame frame; Batch7047DrawerElement e;
         auto p=batch7047_drawer_property("RepeatVector7047",Salix::PropertyType::Vector3,
@@ -553,6 +624,8 @@ Salix::Property batch7147_enum_property(
 }
 
 TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7147") {
+    // QA-006 teaching: Registered enum drawer uses ordered_names and an ImGui Combo with integer state. The fixture provides contained metadata; idle display is not proof of all enum-value mappings.
+    // Observable (CHECK_NOTHROW): Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Enum)(property, nullptr).
     TEST_CASE("batch7147 direct Enum drawer reaches registered enum metadata path") {
         Batch6947DrawerFrame frame;
         const auto* info = batch7147_projection_type_info();
@@ -563,6 +636,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7147") {
         CHECK(value == static_cast<int>(Salix::ProjectionMode::Perspective));
     }
 
+    // QA-006 teaching: Nested registered callback iterates contained TypeInfo fields within a collapsing header and dispatches their registered drawers; fixture supplies the metadata and live storage.
+    // Observable (CHECK_NOTHROW): Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::EnumClass)(property, nullptr).
     TEST_CASE("batch7147 direct EnumClass drawer reaches registered enum metadata path") {
         Batch6947DrawerFrame frame;
         const auto* info = batch7147_projection_type_info();
@@ -573,6 +648,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7147") {
         CHECK(value == static_cast<int>(Salix::ProjectionMode::Orthographic));
     }
 
+    // QA-006 teaching: Registered enum drawer uses ordered_names and an ImGui Combo with integer state. The fixture provides contained metadata; idle display is not proof of all enum-value mappings.
+    // Observable (CHECK_NOTHROW): Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Enum)(property, nullptr).
     TEST_CASE("batch7147 direct Enum drawer safely skips metadata branch when contained type is null") {
         Batch6947DrawerFrame frame;
         int value = 0;
@@ -581,6 +658,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7147") {
         CHECK(value == 0);
     }
 
+    // QA-006 teaching: Nested registered callback iterates contained TypeInfo fields within a collapsing header and dispatches their registered drawers; fixture supplies the metadata and live storage.
+    // Observable (CHECK_NOTHROW): Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::EnumClass)(property, nullptr).
     TEST_CASE("batch7147 direct EnumClass drawer safely skips metadata branch when contained type is null") {
         Batch6947DrawerFrame frame;
         int value = 1;
@@ -589,6 +668,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7147") {
         CHECK(value == 1);
     }
 
+    // QA-006 teaching: Registered enum drawer uses ordered_names and an ImGui Combo with integer state. The fixture provides contained metadata; idle display is not proof of all enum-value mappings.
+    // Observable (CHECK_NOTHROW): Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Enum)(property, nullptr).
     TEST_CASE("batch7147 direct Enum drawer skips metadata branch when type index is absent") {
         Batch6947DrawerFrame frame;
         Salix::TypeInfo no_index;
@@ -599,6 +680,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7147") {
         CHECK(value == 0);
     }
 
+    // QA-006 teaching: Nested registered callback iterates contained TypeInfo fields within a collapsing header and dispatches their registered drawers; fixture supplies the metadata and live storage.
+    // Observable (CHECK_NOTHROW): Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::EnumClass)(property, nullptr).
     TEST_CASE("batch7147 direct EnumClass drawer skips metadata branch when type index is absent") {
         Batch6947DrawerFrame frame;
         Salix::TypeInfo no_index;
@@ -609,6 +692,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7147") {
         CHECK(value == 1);
     }
 
+    // QA-006 teaching: Registered enum drawer uses ordered_names and an ImGui Combo with integer state. The fixture provides contained metadata; idle display is not proof of all enum-value mappings.
+    // Observable (CHECK): value == static_cast<int>(Salix::ProjectionMode::Orthographic).
     TEST_CASE("batch7147 direct Enum drawer accepts orthographic integer value without mutation") {
         Batch6947DrawerFrame frame;
         const auto* info = batch7147_projection_type_info();
@@ -619,6 +704,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7147") {
         CHECK(value == static_cast<int>(Salix::ProjectionMode::Orthographic));
     }
 
+    // QA-006 teaching: Nested registered callback iterates contained TypeInfo fields within a collapsing header and dispatches their registered drawers; fixture supplies the metadata and live storage.
+    // Observable (CHECK): value == static_cast<int>(Salix::ProjectionMode::Perspective).
     TEST_CASE("batch7147 direct EnumClass drawer accepts perspective integer value without mutation") {
         Batch6947DrawerFrame frame;
         const auto* info = batch7147_projection_type_info();
@@ -629,6 +716,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7147") {
         CHECK(value == static_cast<int>(Salix::ProjectionMode::Perspective));
     }
 
+    // QA-006 teaching: Registered enum drawer uses ordered_names and an ImGui Combo with integer state. The fixture provides contained metadata; idle display is not proof of all enum-value mappings.
+    // Observable (CHECK): value == 0.
     TEST_CASE("batch7147 repeated direct Enum draws remain stable without interaction") {
         Batch6947DrawerFrame frame;
         const auto* info = batch7147_projection_type_info();
@@ -641,6 +730,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7147") {
         CHECK(value == 0);
     }
 
+    // QA-006 teaching: Registered enum drawer uses ordered_names and an ImGui Combo with integer state. The fixture provides contained metadata; idle display is not proof of all enum-value mappings.
+    // Observable (CHECK): value == 1.
     TEST_CASE("batch7147 repeated direct EnumClass draws remain stable without interaction") {
         Batch6947DrawerFrame frame;
         const auto* info = batch7147_projection_type_info();
@@ -653,6 +744,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7147") {
         CHECK(value == 1);
     }
 
+    // QA-006 teaching: Handle EnumClass draws the current registered display name, iterates ordered labels and sends their registered integer values only on selection. Idle typed-value checks do not exercise arbitrary sparse registered Combo indices.
+    // Observable (CHECK): std::get<int>(handle.get_value()) == 0.
     TEST_CASE("batch7147 PropertyHandle Enum draw reaches enum combo metadata path") {
         Batch6947DrawerFrame frame;
         Batch7047DrawerElement element;
@@ -665,6 +758,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7147") {
         CHECK(std::get<int>(handle.get_value()) == 0);
     }
 
+    // QA-006 teaching: Handle EnumClass draws the current registered display name, iterates ordered labels and sends their registered integer values only on selection. Idle typed-value checks do not exercise arbitrary sparse registered Combo indices.
+    // Observable (CHECK): std::get<int>(handle.get_value()) == 1.
     TEST_CASE("batch7147 PropertyHandle EnumClass draw reaches enum combo metadata path") {
         Batch6947DrawerFrame frame;
         Batch7047DrawerElement element;
@@ -677,6 +772,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7147") {
         CHECK(std::get<int>(handle.get_value()) == 1);
     }
 
+    // QA-006 teaching: Handle EnumClass draws the current registered display name, iterates ordered labels and sends their registered integer values only on selection. Idle typed-value checks do not exercise arbitrary sparse registered Combo indices.
+    // Observable (CHECK): value == static_cast<int>(Salix::ProjectionMode::Perspective).
     TEST_CASE("batch7147 PropertyHandle Enum draw preserves perspective value") {
         Batch6947DrawerFrame frame;
         Batch7047DrawerElement element;
@@ -689,6 +786,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7147") {
         CHECK(value == static_cast<int>(Salix::ProjectionMode::Perspective));
     }
 
+    // QA-006 teaching: Handle EnumClass draws the current registered display name, iterates ordered labels and sends their registered integer values only on selection. Idle typed-value checks do not exercise arbitrary sparse registered Combo indices.
+    // Observable (CHECK): value == static_cast<int>(Salix::ProjectionMode::Orthographic).
     TEST_CASE("batch7147 PropertyHandle EnumClass draw preserves orthographic value") {
         Batch6947DrawerFrame frame;
         Batch7047DrawerElement element;
@@ -701,6 +800,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7147") {
         CHECK(value == static_cast<int>(Salix::ProjectionMode::Orthographic));
     }
 
+    // QA-006 teaching: Handle EnumClass draws the current registered display name, iterates ordered labels and sends their registered integer values only on selection. Idle typed-value checks do not exercise arbitrary sparse registered Combo indices.
+    // Observable (CHECK): value == 0.
     TEST_CASE("batch7147 repeated PropertyHandle Enum draws remain stable") {
         Batch6947DrawerFrame frame;
         Batch7047DrawerElement element;
@@ -714,6 +815,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7147") {
         CHECK(value == 0);
     }
 
+    // QA-006 teaching: Handle EnumClass draws the current registered display name, iterates ordered labels and sends their registered integer values only on selection. Idle typed-value checks do not exercise arbitrary sparse registered Combo indices.
+    // Observable (CHECK): value == 1.
     TEST_CASE("batch7147 repeated PropertyHandle EnumClass draws remain stable") {
         Batch6947DrawerFrame frame;
         Batch7047DrawerElement element;
@@ -727,6 +830,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7147") {
         CHECK(value == 1);
     }
 
+    // QA-006 teaching: Registered enum drawer uses ordered_names and an ImGui Combo with integer state. The fixture provides contained metadata; idle display is not proof of all enum-value mappings.
+    // Observable (CHECK_NOTHROW): Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Enum)(property, nullptr).
     TEST_CASE("batch7147 direct Enum drawer accepts hidden label ID") {
         Batch6947DrawerFrame frame;
         const auto* info = batch7147_projection_type_info();
@@ -736,6 +841,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7147") {
         CHECK_NOTHROW(Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Enum)(property, nullptr));
     }
 
+    // QA-006 teaching: Nested registered callback iterates contained TypeInfo fields within a collapsing header and dispatches their registered drawers; fixture supplies the metadata and live storage.
+    // Observable (CHECK_NOTHROW): Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::EnumClass)(property, nullptr).
     TEST_CASE("batch7147 direct EnumClass drawer accepts hidden label ID") {
         Batch6947DrawerFrame frame;
         const auto* info = batch7147_projection_type_info();
@@ -745,6 +852,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7147") {
         CHECK_NOTHROW(Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::EnumClass)(property, nullptr));
     }
 
+    // QA-006 teaching: Handle EnumClass draws the current registered display name, iterates ordered labels and sends their registered integer values only on selection. Idle typed-value checks do not exercise arbitrary sparse registered Combo indices.
+    // Observable (REQUIRE): info != nullptr.
     TEST_CASE("batch7147 PropertyHandle Enum draw accepts hidden display label ID") {
         Batch6947DrawerFrame frame;
         Batch7047DrawerElement element;
@@ -756,6 +865,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7147") {
         CHECK_NOTHROW(Salix::TypeDrawerLive::draw_property("##Batch7147HandleEnumHidden", handle));
     }
 
+    // QA-006 teaching: Handle EnumClass draws the current registered display name, iterates ordered labels and sends their registered integer values only on selection. Idle typed-value checks do not exercise arbitrary sparse registered Combo indices.
+    // Observable (REQUIRE): info != nullptr.
     TEST_CASE("batch7147 PropertyHandle EnumClass draw accepts hidden display label ID") {
         Batch6947DrawerFrame frame;
         Batch7047DrawerElement element;
@@ -767,6 +878,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7147") {
         CHECK_NOTHROW(Salix::TypeDrawerLive::draw_property("##Batch7147HandleEnumClassHidden", handle));
     }
 
+    // QA-006 teaching: Registered enum drawer uses ordered_names and an ImGui Combo with integer state. The fixture provides contained metadata; idle display is not proof of all enum-value mappings.
+    // Observable (CHECK_NOTHROW): Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::Enum)(property, nullptr).
     TEST_CASE("batch7147 direct Enum drawer tolerates large out of range integer") {
         Batch6947DrawerFrame frame;
         const auto* info = batch7147_projection_type_info();
@@ -777,6 +890,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7147") {
         CHECK(value == 7147);
     }
 
+    // QA-006 teaching: Nested registered callback iterates contained TypeInfo fields within a collapsing header and dispatches their registered drawers; fixture supplies the metadata and live storage.
+    // Observable (CHECK_NOTHROW): Salix::TypeDrawerLive::get_drawer(Salix::PropertyType::EnumClass)(property, nullptr).
     TEST_CASE("batch7147 direct EnumClass drawer tolerates negative out of range integer") {
         Batch6947DrawerFrame frame;
         const auto* info = batch7147_projection_type_info();
@@ -787,6 +902,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7147") {
         CHECK(value == -7147);
     }
 
+    // QA-006 teaching: Handle EnumClass draws the current registered display name, iterates ordered labels and sends their registered integer values only on selection. Idle typed-value checks do not exercise arbitrary sparse registered Combo indices.
+    // Observable (CHECK): std::holds_alternative<int>(handle.get_value()).
     TEST_CASE("batch7147 PropertyHandle Enum exposes integer variant after draw") {
         Batch6947DrawerFrame frame;
         Batch7047DrawerElement element;
@@ -799,6 +916,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7147") {
         CHECK(std::holds_alternative<int>(handle.get_value()));
     }
 
+    // QA-006 teaching: Handle EnumClass draws the current registered display name, iterates ordered labels and sends their registered integer values only on selection. Idle typed-value checks do not exercise arbitrary sparse registered Combo indices.
+    // Observable (CHECK): std::holds_alternative<int>(handle.get_value()).
     TEST_CASE("batch7147 PropertyHandle EnumClass exposes integer variant after draw") {
         Batch6947DrawerFrame frame;
         Batch7047DrawerElement element;
@@ -811,6 +930,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7147") {
         CHECK(std::holds_alternative<int>(handle.get_value()));
     }
 
+    // QA-006 teaching: Registered enum drawer uses ordered_names and an ImGui Combo with integer state. The fixture provides contained metadata; idle display is not proof of all enum-value mappings.
+    // Observable (CHECK): *info->type_index == std::type_index(typeid(Salix::ProjectionMode)).
     TEST_CASE("batch7147 enum contained type info remains the registered ProjectionMode type") {
         const auto* info = batch7147_projection_type_info();
         REQUIRE(info != nullptr);
@@ -848,6 +969,8 @@ Salix::Property batch7347_handle_property(const char* name, Salix::PropertyType 
 }
 
 TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7347") {
+    // QA-006 teaching: Registered drawer reads a temporary typed value from Property::get_data, draws the corresponding ImGui widget, and calls set_data only on reported change. Headless frame exercises that callback, not OS/GPU integration.
+    // Observable (CHECK): value == 7348.
     TEST_CASE("batch7347 direct integer drawer applies ImGui step button mutation through reflected setter") {
         Batch6947DrawerFrame frame;
         int value = 7347;
@@ -863,6 +986,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7347") {
         CHECK(setter_calls == 1);
     }
 
+    // QA-006 teaching: Registered drawer reads a temporary typed value from Property::get_data, draws the corresponding ImGui widget, and calls set_data only on reported change. Headless frame exercises that callback, not OS/GPU integration.
+    // Observable (CHECK): setter_calls == 1.
     TEST_CASE("batch7347 direct boolean drawer propagates checkbox activation through reflected setter") {
         Batch6947DrawerFrame frame;
         bool value = true;
@@ -878,6 +1003,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7347") {
         CHECK(setter_calls == 1);
     }
 
+    // QA-006 teaching: Registered drawer reads a temporary typed value from Property::get_data, draws the corresponding ImGui widget, and calls set_data only on reported change. Headless frame exercises that callback, not OS/GPU integration.
+    // Observable (CHECK_FALSE): value.x == doctest::Approx(before.x).
     TEST_CASE("batch7347 direct Vector2 drawer propagates keyboard drag mutation through reflected setter") {
         Batch6947DrawerFrame frame;
         Salix::Vector2 value(7.0f, 347.0f);
@@ -895,6 +1022,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7347") {
         CHECK(setter_calls == 1);
     }
 
+    // QA-006 teaching: Registered drawer reads a temporary typed value from Property::get_data, draws the corresponding ImGui widget, and calls set_data only on reported change. Headless frame exercises that callback, not OS/GPU integration.
+    // Observable (CHECK_FALSE): value.y == doctest::Approx(before.y).
     TEST_CASE("batch7347 direct Vector3 drawer propagates selected component drag through reflected setter") {
         Batch6947DrawerFrame frame;
         Salix::Vector3 value(7.0f, 3.0f, 47.0f);
@@ -913,6 +1042,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7347") {
         CHECK(setter_calls == 1);
     }
 
+    // QA-006 teaching: Registered matrix callback reads a local glm::mat4 and draws four columns with scoped IDs; idle frame does not demonstrate a live matrix write.
+    // Observable (CHECK_FALSE): value[0][0] == doctest::Approx(before).
     TEST_CASE("batch7347 direct matrix drawer writes keyboard drag mutation through reflected setter") {
         Batch6947DrawerFrame frame;
         glm::mat4 value(1.0f);
@@ -929,6 +1060,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7347") {
         CHECK(setter_calls == 1);
     }
 
+    // QA-006 teaching: Handle route reads the declared typed variant and calls set_value only when its widget reports change; real headless ImGui frame supplies the UI prerequisites. No physical input or native GPU result is asserted.
+    // Observable (CHECK): handle.set_calls == 1.
     TEST_CASE("batch7347 handle integer branch commits keyboard drag mutation through existing reflection mock") {
         Batch6947DrawerFrame frame;
         auto property = batch7347_handle_property("HandleInt7347", Salix::PropertyType::Int);
@@ -943,6 +1076,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7347") {
         CHECK(std::get<int>(handle.get_value()) != 7347);
     }
 
+    // QA-006 teaching: Handle route reads the declared typed variant and calls set_value only when its widget reports change; real headless ImGui frame supplies the UI prerequisites. No physical input or native GPU result is asserted.
+    // Observable (CHECK_FALSE): std::get<float>(handle.get_value()) == doctest::Approx(73.47f).
     TEST_CASE("batch7347 handle float branch commits keyboard drag mutation through existing reflection mock") {
         Batch6947DrawerFrame frame;
         auto property = batch7347_handle_property("HandleFloat7347", Salix::PropertyType::Float);
@@ -957,6 +1092,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7347") {
         CHECK_FALSE(std::get<float>(handle.get_value()) == doctest::Approx(73.47f));
     }
 
+    // QA-006 teaching: Handle route reads the declared typed variant and calls set_value only when its widget reports change; real headless ImGui frame supplies the UI prerequisites. No physical input or native GPU result is asserted.
+    // Observable (CHECK_FALSE): std::get<bool>(handle.get_value()).
     TEST_CASE("batch7347 handle boolean branch commits checkbox mutation through existing reflection mock") {
         Batch6947DrawerFrame frame;
         auto property = batch7347_handle_property("HandleBool7347", Salix::PropertyType::Bool);
@@ -971,6 +1108,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7347") {
         CHECK_FALSE(std::get<bool>(handle.get_value()));
     }
 
+    // QA-006 teaching: Handle route reads the declared typed variant and calls set_value only when its widget reports change; real headless ImGui frame supplies the UI prerequisites. No physical input or native GPU result is asserted.
+    // Observable (CHECK_FALSE): result.x == doctest::Approx(7.0f).
     TEST_CASE("batch7347 handle Vector2 branch commits one component drag through existing reflection mock") {
         Batch6947DrawerFrame frame;
         auto property = batch7347_handle_property("HandleVector27347", Salix::PropertyType::Vector2);
@@ -987,6 +1126,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7347") {
         CHECK(result.y == doctest::Approx(347.0f));
     }
 
+    // QA-006 teaching: Handle route reads the declared typed variant and calls set_value only when its widget reports change; real headless ImGui frame supplies the UI prerequisites. No physical input or native GPU result is asserted.
+    // Observable (CHECK_FALSE): result.z == doctest::Approx(47.0f).
     TEST_CASE("batch7347 handle Vector3 branch commits selected component drag through existing reflection mock") {
         Batch6947DrawerFrame frame;
         auto property = batch7347_handle_property("HandleVector37347", Salix::PropertyType::Vector3);
@@ -1004,6 +1145,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7347") {
         CHECK_FALSE(result.z == doctest::Approx(47.0f));
     }
 
+    // QA-006 teaching: Registered enum drawer uses ordered_names and an ImGui Combo with integer state. The fixture provides contained metadata; idle display is not proof of all enum-value mappings.
+    // Observable (CHECK): value == static_cast<int>(Salix::ProjectionMode::Orthographic).
     TEST_CASE("batch7347 direct Enum drawer commits alternate combo selection through reflected setter") {
         Batch6947DrawerFrame frame;
         const auto* info = batch7147_projection_type_info();
@@ -1030,6 +1173,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7347") {
         CHECK(setter_calls == 1);
     }
 
+    // QA-006 teaching: Nested registered callback iterates contained TypeInfo fields within a collapsing header and dispatches their registered drawers; fixture supplies the metadata and live storage.
+    // Observable (CHECK): value == static_cast<int>(Salix::ProjectionMode::Perspective).
     TEST_CASE("batch7347 direct EnumClass drawer commits alternate combo selection through reflected setter") {
         Batch6947DrawerFrame frame;
         const auto* info = batch7147_projection_type_info();
@@ -1056,6 +1201,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7347") {
         CHECK(setter_calls == 1);
     }
 
+    // QA-006 teaching: Handle EnumClass draws the current registered display name, iterates ordered labels and sends their registered integer values only on selection. Idle typed-value checks do not exercise arbitrary sparse registered Combo indices.
+    // Observable (CHECK): handle.set_calls == 1.
     TEST_CASE("batch7347 handle EnumClass branch opens real combo and commits selected enum value through reflection mock") {
         Batch6947DrawerFrame frame;
         const auto* info = batch7147_projection_type_info();
@@ -1081,6 +1228,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7347") {
     }
 
 
+    // QA-006 teaching: Registered drawer reads a temporary typed value from Property::get_data, draws the corresponding ImGui widget, and calls set_data only on reported change. Headless frame exercises that callback, not OS/GPU integration.
+    // Observable (CHECK_FALSE): value.r == doctest::Approx(before.r).
     TEST_CASE("batch7347 direct Color drawer commits real component drag through reflected setter") {
         Batch6947DrawerFrame frame;
         // ColorEdit4 defaults to integer component editing and rewrites all
@@ -1108,6 +1257,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7347") {
         CHECK(value.a == doctest::Approx(before.a));
     }
 
+    // QA-006 teaching: Handle route reads the declared typed variant and calls set_value only when its widget reports change; real headless ImGui frame supplies the UI prerequisites. No physical input or native GPU result is asserted.
+    // Observable (CHECK_FALSE): result.r == doctest::Approx(128.0f).
     TEST_CASE("batch7347 handle Color branch converts edited ImGui component and commits through existing reflection mock") {
         Batch6947DrawerFrame frame;
         auto property = batch7347_handle_property("HandleColor7347", Salix::PropertyType::Color);
@@ -1132,6 +1283,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7347") {
     }
 
 
+    // QA-006 teaching: Registered drawer reads a temporary typed value from Property::get_data, draws the corresponding ImGui widget, and calls set_data only on reported change. Headless frame exercises that callback, not OS/GPU integration.
+    // Observable (CHECK): setter_calls == 1.
     TEST_CASE("batch7347 direct Float drawer replaces active scalar text and commits reflected setter") {
         Batch6947DrawerFrame frame;
         float value = 7.347f;
@@ -1151,6 +1304,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7347") {
         CHECK(value == doctest::Approx(73.47f));
     }
 
+    // QA-006 teaching: Registered drawer reads a temporary typed value from Property::get_data, draws the corresponding ImGui widget, and calls set_data only on reported change. Headless frame exercises that callback, not OS/GPU integration.
+    // Observable (CHECK): setter_calls == 1.
     TEST_CASE("batch7347 direct Point drawer replaces selected component text and commits reflected setter") {
         Batch6947DrawerFrame frame;
         Salix::Point value{73, 47};
@@ -1171,6 +1326,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7347") {
         CHECK(value.y == -7347);
     }
 
+    // QA-006 teaching: Registered drawer reads a temporary typed value from Property::get_data, draws the corresponding ImGui widget, and calls set_data only on reported change. Headless frame exercises that callback, not OS/GPU integration.
+    // Observable (CHECK): setter_calls == 1.
     TEST_CASE("batch7347 direct String drawer replaces active text and commits reflected setter") {
         Batch6947DrawerFrame frame;
         std::string value = "Before7347";
@@ -1190,6 +1347,8 @@ TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7347") {
         CHECK(value == "After7347");
     }
 
+    // QA-006 teaching: Handle route reads the declared typed variant and calls set_value only when its widget reports change; real headless ImGui frame supplies the UI prerequisites. No physical input or native GPU result is asserted.
+    // Observable (CHECK): handle.set_calls == 1.
     TEST_CASE("batch7347 handle String branch replaces active text through existing reflection mock") {
         Batch6947DrawerFrame frame;
         auto property = batch7347_handle_property(
@@ -1225,41 +1384,101 @@ void batch7978_open_enumclass_current_item(const char* label, int value) {
 }
 
 TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch7978") {
+    // QA-006 teaching: Open the EnumClass combo in Batch6947DrawerFrame with its registered current ProjectionMode; the shared helper exercises selection/default-focus routing without choosing a replacement. This tests state retention, not a direct assertion of ImGui focus internals.
+    // Observable through batch7978_open_enumclass_current_item: CHECK(handle.set_calls==0) and CHECK(std::get<int>(handle.get_value())==value).
     TEST_CASE("batch7978 EnumClass Perspective current item receives default focus A") { batch7978_open_enumclass_current_item("EnumFocus7978A",static_cast<int>(Salix::ProjectionMode::Perspective)); }
+    // QA-006 teaching: Open the EnumClass combo in Batch6947DrawerFrame with its registered current ProjectionMode; the shared helper exercises selection/default-focus routing without choosing a replacement. This tests state retention, not a direct assertion of ImGui focus internals.
+    // Observable through batch7978_open_enumclass_current_item: CHECK(handle.set_calls==0) and CHECK(std::get<int>(handle.get_value())==value).
     TEST_CASE("batch7978 EnumClass Orthographic current item receives default focus B") { batch7978_open_enumclass_current_item("EnumFocus7978B",static_cast<int>(Salix::ProjectionMode::Orthographic)); }
+    // QA-006 teaching: Open the EnumClass combo in Batch6947DrawerFrame with its registered current ProjectionMode; the shared helper exercises selection/default-focus routing without choosing a replacement. This tests state retention, not a direct assertion of ImGui focus internals.
+    // Observable through batch7978_open_enumclass_current_item: CHECK(handle.set_calls==0) and CHECK(std::get<int>(handle.get_value())==value).
     TEST_CASE("batch7978 EnumClass Perspective current item receives default focus C") { batch7978_open_enumclass_current_item("EnumFocus7978C",static_cast<int>(Salix::ProjectionMode::Perspective)); }
+    // QA-006 teaching: Open the EnumClass combo in Batch6947DrawerFrame with its registered current ProjectionMode; the shared helper exercises selection/default-focus routing without choosing a replacement. This tests state retention, not a direct assertion of ImGui focus internals.
+    // Observable through batch7978_open_enumclass_current_item: CHECK(handle.set_calls==0) and CHECK(std::get<int>(handle.get_value())==value).
     TEST_CASE("batch7978 EnumClass Orthographic current item receives default focus D") { batch7978_open_enumclass_current_item("EnumFocus7978D",static_cast<int>(Salix::ProjectionMode::Orthographic)); }
+    // QA-006 teaching: Open the EnumClass combo in Batch6947DrawerFrame with its registered current ProjectionMode; the shared helper exercises selection/default-focus routing without choosing a replacement. This tests state retention, not a direct assertion of ImGui focus internals.
+    // Observable through batch7978_open_enumclass_current_item: CHECK(handle.set_calls==0) and CHECK(std::get<int>(handle.get_value())==value).
     TEST_CASE("batch7978 EnumClass Perspective current item receives default focus E") { batch7978_open_enumclass_current_item("EnumFocus7978E",static_cast<int>(Salix::ProjectionMode::Perspective)); }
+    // QA-006 teaching: Open the EnumClass combo in Batch6947DrawerFrame with its registered current ProjectionMode; the shared helper exercises selection/default-focus routing without choosing a replacement. This tests state retention, not a direct assertion of ImGui focus internals.
+    // Observable through batch7978_open_enumclass_current_item: CHECK(handle.set_calls==0) and CHECK(std::get<int>(handle.get_value())==value).
     TEST_CASE("batch7978 EnumClass Orthographic current item receives default focus F") { batch7978_open_enumclass_current_item("EnumFocus7978F",static_cast<int>(Salix::ProjectionMode::Orthographic)); }
+    // QA-006 teaching: Open the EnumClass combo in Batch6947DrawerFrame with its registered current ProjectionMode; the shared helper exercises selection/default-focus routing without choosing a replacement. This tests state retention, not a direct assertion of ImGui focus internals.
+    // Observable through batch7978_open_enumclass_current_item: CHECK(handle.set_calls==0) and CHECK(std::get<int>(handle.get_value())==value).
     TEST_CASE("batch7978 EnumClass Perspective current item receives default focus G") { batch7978_open_enumclass_current_item("EnumFocus7978G",static_cast<int>(Salix::ProjectionMode::Perspective)); }
+    // QA-006 teaching: Open the EnumClass combo in Batch6947DrawerFrame with its registered current ProjectionMode; the shared helper exercises selection/default-focus routing without choosing a replacement. This tests state retention, not a direct assertion of ImGui focus internals.
+    // Observable through batch7978_open_enumclass_current_item: CHECK(handle.set_calls==0) and CHECK(std::get<int>(handle.get_value())==value).
     TEST_CASE("batch7978 EnumClass Orthographic current item receives default focus H") { batch7978_open_enumclass_current_item("EnumFocus7978H",static_cast<int>(Salix::ProjectionMode::Orthographic)); }
+    // QA-006 teaching: Open the EnumClass combo in Batch6947DrawerFrame with its registered current ProjectionMode; the shared helper exercises selection/default-focus routing without choosing a replacement. This tests state retention, not a direct assertion of ImGui focus internals.
+    // Observable through batch7978_open_enumclass_current_item: CHECK(handle.set_calls==0) and CHECK(std::get<int>(handle.get_value())==value).
     TEST_CASE("batch7978 EnumClass Perspective current item receives default focus I") { batch7978_open_enumclass_current_item("EnumFocus7978I",static_cast<int>(Salix::ProjectionMode::Perspective)); }
+    // QA-006 teaching: Open the EnumClass combo in Batch6947DrawerFrame with its registered current ProjectionMode; the shared helper exercises selection/default-focus routing without choosing a replacement. This tests state retention, not a direct assertion of ImGui focus internals.
+    // Observable through batch7978_open_enumclass_current_item: CHECK(handle.set_calls==0) and CHECK(std::get<int>(handle.get_value())==value).
     TEST_CASE("batch7978 EnumClass Orthographic current item receives default focus J") { batch7978_open_enumclass_current_item("EnumFocus7978J",static_cast<int>(Salix::ProjectionMode::Orthographic)); }
 }
 
 TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch8078") {
+    // QA-006 teaching: Registered enum drawer uses ordered_names and an ImGui Combo with integer state. The fixture provides contained metadata; idle display is not proof of all enum-value mappings.
+    // Observable (CHECK): h.set_calls==1.
     TEST_CASE("batch8078 EnumClass combo changes Perspective to Orthographic A") { Batch6947DrawerFrame frame; const auto* info=batch7147_projection_type_info(); REQUIRE(info); auto p=batch7347_handle_property("Enum8078A",Salix::PropertyType::EnumClass); p.contained_type_info=info; MockPropertyHandle h(p,Salix::PropertyValue{static_cast<int>(Salix::ProjectionMode::Perspective)}); REQUIRE(frame.activate_named_combo_item(frame.item_id("Enum8078A"),"Orthographic",[&]{Salix::TypeDrawerLive::draw_property("Enum8078A",h);})); CHECK(h.set_calls==1); }
+    // QA-006 teaching: Registered enum drawer uses ordered_names and an ImGui Combo with integer state. The fixture provides contained metadata; idle display is not proof of all enum-value mappings.
+    // Observable (CHECK): h.set_calls==1.
     TEST_CASE("batch8078 EnumClass combo changes Orthographic to Perspective B") { Batch6947DrawerFrame frame; const auto* info=batch7147_projection_type_info(); REQUIRE(info); auto p=batch7347_handle_property("Enum8078B",Salix::PropertyType::EnumClass); p.contained_type_info=info; MockPropertyHandle h(p,Salix::PropertyValue{static_cast<int>(Salix::ProjectionMode::Orthographic)}); REQUIRE(frame.activate_named_combo_item(frame.item_id("Enum8078B"),"Perspective",[&]{Salix::TypeDrawerLive::draw_property("Enum8078B",h);})); CHECK(h.set_calls==1); }
+    // QA-006 teaching: Handle EnumClass draws the current registered display name, iterates ordered labels and sends their registered integer values only on selection. Idle typed-value checks do not exercise arbitrary sparse registered Combo indices.
+    // Observable (CHECK): std::get<int>(h.get_value())==static_cast<int>(Salix::ProjectionMode::Orthographic).
     TEST_CASE("batch8078 EnumClass current item remains valid after A selection") { Batch6947DrawerFrame frame; const auto* info=batch7147_projection_type_info(); REQUIRE(info); auto p=batch7347_handle_property("Enum8078C",Salix::PropertyType::EnumClass); p.contained_type_info=info; MockPropertyHandle h(p,Salix::PropertyValue{static_cast<int>(Salix::ProjectionMode::Perspective)}); REQUIRE(frame.activate_named_combo_item(frame.item_id("Enum8078C"),"Orthographic",[&]{Salix::TypeDrawerLive::draw_property("Enum8078C",h);})); CHECK(std::get<int>(h.get_value())==static_cast<int>(Salix::ProjectionMode::Orthographic)); }
+    // QA-006 teaching: Handle EnumClass draws the current registered display name, iterates ordered labels and sends their registered integer values only on selection. Idle typed-value checks do not exercise arbitrary sparse registered Combo indices.
+    // Observable (CHECK): std::get<int>(h.get_value())==static_cast<int>(Salix::ProjectionMode::Perspective).
     TEST_CASE("batch8078 EnumClass current item remains valid after B selection") { Batch6947DrawerFrame frame; const auto* info=batch7147_projection_type_info(); REQUIRE(info); auto p=batch7347_handle_property("Enum8078D",Salix::PropertyType::EnumClass); p.contained_type_info=info; MockPropertyHandle h(p,Salix::PropertyValue{static_cast<int>(Salix::ProjectionMode::Orthographic)}); REQUIRE(frame.activate_named_combo_item(frame.item_id("Enum8078D"),"Perspective",[&]{Salix::TypeDrawerLive::draw_property("Enum8078D",h);})); CHECK(std::get<int>(h.get_value())==static_cast<int>(Salix::ProjectionMode::Perspective)); }
+    // QA-006 teaching: Registered enum drawer uses ordered_names and an ImGui Combo with integer state. The fixture provides contained metadata; idle display is not proof of all enum-value mappings.
+    // Observable (CHECK): h.set_calls==1.
     TEST_CASE("batch8078 EnumClass selection invokes exactly one setter E") { Batch6947DrawerFrame frame; const auto* info=batch7147_projection_type_info(); REQUIRE(info); auto p=batch7347_handle_property("Enum8078E",Salix::PropertyType::EnumClass); p.contained_type_info=info; MockPropertyHandle h(p,Salix::PropertyValue{static_cast<int>(Salix::ProjectionMode::Perspective)}); REQUIRE(frame.activate_named_combo_item(frame.item_id("Enum8078E"),"Orthographic",[&]{Salix::TypeDrawerLive::draw_property("Enum8078E",h);})); CHECK(h.set_calls==1); }
+    // QA-006 teaching: Registered enum drawer uses ordered_names and an ImGui Combo with integer state. The fixture provides contained metadata; idle display is not proof of all enum-value mappings.
+    // Observable (CHECK): h.set_calls==1.
     TEST_CASE("batch8078 EnumClass selection invokes exactly one setter F") { Batch6947DrawerFrame frame; const auto* info=batch7147_projection_type_info(); REQUIRE(info); auto p=batch7347_handle_property("Enum8078F",Salix::PropertyType::EnumClass); p.contained_type_info=info; MockPropertyHandle h(p,Salix::PropertyValue{static_cast<int>(Salix::ProjectionMode::Orthographic)}); REQUIRE(frame.activate_named_combo_item(frame.item_id("Enum8078F"),"Perspective",[&]{Salix::TypeDrawerLive::draw_property("Enum8078F",h);})); CHECK(h.set_calls==1); }
+    // QA-006 teaching: Registered enum drawer uses ordered_names and an ImGui Combo with integer state. The fixture provides contained metadata; idle display is not proof of all enum-value mappings.
+    // Observable (CHECK): h.set_calls==1.
     TEST_CASE("batch8078 EnumClass combo remains reusable G") { Batch6947DrawerFrame frame; const auto* info=batch7147_projection_type_info(); REQUIRE(info); auto p=batch7347_handle_property("Enum8078G",Salix::PropertyType::EnumClass); p.contained_type_info=info; MockPropertyHandle h(p,Salix::PropertyValue{static_cast<int>(Salix::ProjectionMode::Perspective)}); REQUIRE(frame.activate_named_combo_item(frame.item_id("Enum8078G"),"Orthographic",[&]{Salix::TypeDrawerLive::draw_property("Enum8078G",h);})); CHECK(h.set_calls==1); }
+    // QA-006 teaching: Registered enum drawer uses ordered_names and an ImGui Combo with integer state. The fixture provides contained metadata; idle display is not proof of all enum-value mappings.
+    // Observable (CHECK): h.set_calls==1.
     TEST_CASE("batch8078 EnumClass combo remains reusable H") { Batch6947DrawerFrame frame; const auto* info=batch7147_projection_type_info(); REQUIRE(info); auto p=batch7347_handle_property("Enum8078H",Salix::PropertyType::EnumClass); p.contained_type_info=info; MockPropertyHandle h(p,Salix::PropertyValue{static_cast<int>(Salix::ProjectionMode::Orthographic)}); REQUIRE(frame.activate_named_combo_item(frame.item_id("Enum8078H"),"Perspective",[&]{Salix::TypeDrawerLive::draw_property("Enum8078H",h);})); CHECK(h.set_calls==1); }
+    // QA-006 teaching: Handle EnumClass draws the current registered display name, iterates ordered labels and sends their registered integer values only on selection. Idle typed-value checks do not exercise arbitrary sparse registered Combo indices.
+    // Observable (CHECK): std::holds_alternative<int>(h.get_value()).
     TEST_CASE("batch8078 EnumClass combo selected value stays typed I") { Batch6947DrawerFrame frame; const auto* info=batch7147_projection_type_info(); REQUIRE(info); auto p=batch7347_handle_property("Enum8078I",Salix::PropertyType::EnumClass); p.contained_type_info=info; MockPropertyHandle h(p,Salix::PropertyValue{static_cast<int>(Salix::ProjectionMode::Perspective)}); REQUIRE(frame.activate_named_combo_item(frame.item_id("Enum8078I"),"Orthographic",[&]{Salix::TypeDrawerLive::draw_property("Enum8078I",h);})); CHECK(std::holds_alternative<int>(h.get_value())); }
+    // QA-006 teaching: Handle EnumClass draws the current registered display name, iterates ordered labels and sends their registered integer values only on selection. Idle typed-value checks do not exercise arbitrary sparse registered Combo indices.
+    // Observable (CHECK): std::holds_alternative<int>(h.get_value()).
     TEST_CASE("batch8078 EnumClass combo selected value stays typed J") { Batch6947DrawerFrame frame; const auto* info=batch7147_projection_type_info(); REQUIRE(info); auto p=batch7347_handle_property("Enum8078J",Salix::PropertyType::EnumClass); p.contained_type_info=info; MockPropertyHandle h(p,Salix::PropertyValue{static_cast<int>(Salix::ProjectionMode::Orthographic)}); REQUIRE(frame.activate_named_combo_item(frame.item_id("Enum8078J"),"Perspective",[&]{Salix::TypeDrawerLive::draw_property("Enum8078J",h);})); CHECK(std::holds_alternative<int>(h.get_value())); }
 }
 
 TEST_SUITE("Salix::reflection::TypeDrawerLiveBatch8178") {
+    // QA-006 teaching: Open the EnumClass combo in Batch6947DrawerFrame with its registered current ProjectionMode; the shared helper exercises selection/default-focus routing without choosing a replacement. This tests state retention, not a direct assertion of ImGui focus internals.
+    // Observable through batch7978_open_enumclass_current_item: CHECK(handle.set_calls==0) and CHECK(std::get<int>(handle.get_value())==value).
     TEST_CASE("batch8178 EnumClass Perspective current item is stable A") { batch7978_open_enumclass_current_item("Enum8178A",static_cast<int>(Salix::ProjectionMode::Perspective)); }
+    // QA-006 teaching: Open the EnumClass combo in Batch6947DrawerFrame with its registered current ProjectionMode; the shared helper exercises selection/default-focus routing without choosing a replacement. This tests state retention, not a direct assertion of ImGui focus internals.
+    // Observable through batch7978_open_enumclass_current_item: CHECK(handle.set_calls==0) and CHECK(std::get<int>(handle.get_value())==value).
     TEST_CASE("batch8178 EnumClass Orthographic current item is stable B") { batch7978_open_enumclass_current_item("Enum8178B",static_cast<int>(Salix::ProjectionMode::Orthographic)); }
+    // QA-006 teaching: Open the EnumClass combo in Batch6947DrawerFrame with its registered current ProjectionMode; the shared helper exercises selection/default-focus routing without choosing a replacement. This tests state retention, not a direct assertion of ImGui focus internals.
+    // Observable through batch7978_open_enumclass_current_item: CHECK(handle.set_calls==0) and CHECK(std::get<int>(handle.get_value())==value).
     TEST_CASE("batch8178 EnumClass Perspective current item is stable C") { batch7978_open_enumclass_current_item("Enum8178C",static_cast<int>(Salix::ProjectionMode::Perspective)); }
+    // QA-006 teaching: Open the EnumClass combo in Batch6947DrawerFrame with its registered current ProjectionMode; the shared helper exercises selection/default-focus routing without choosing a replacement. This tests state retention, not a direct assertion of ImGui focus internals.
+    // Observable through batch7978_open_enumclass_current_item: CHECK(handle.set_calls==0) and CHECK(std::get<int>(handle.get_value())==value).
     TEST_CASE("batch8178 EnumClass Orthographic current item is stable D") { batch7978_open_enumclass_current_item("Enum8178D",static_cast<int>(Salix::ProjectionMode::Orthographic)); }
+    // QA-006 teaching: Open the EnumClass combo in Batch6947DrawerFrame with its registered current ProjectionMode; the shared helper exercises selection/default-focus routing without choosing a replacement. This tests state retention, not a direct assertion of ImGui focus internals.
+    // Observable through batch7978_open_enumclass_current_item: CHECK(handle.set_calls==0) and CHECK(std::get<int>(handle.get_value())==value).
     TEST_CASE("batch8178 EnumClass Perspective current item is stable E") { batch7978_open_enumclass_current_item("Enum8178E",static_cast<int>(Salix::ProjectionMode::Perspective)); }
+    // QA-006 teaching: Open the EnumClass combo in Batch6947DrawerFrame with its registered current ProjectionMode; the shared helper exercises selection/default-focus routing without choosing a replacement. This tests state retention, not a direct assertion of ImGui focus internals.
+    // Observable through batch7978_open_enumclass_current_item: CHECK(handle.set_calls==0) and CHECK(std::get<int>(handle.get_value())==value).
     TEST_CASE("batch8178 EnumClass Orthographic current item is stable F") { batch7978_open_enumclass_current_item("Enum8178F",static_cast<int>(Salix::ProjectionMode::Orthographic)); }
+    // QA-006 teaching: Open the EnumClass combo in Batch6947DrawerFrame with its registered current ProjectionMode; the shared helper exercises selection/default-focus routing without choosing a replacement. This tests state retention, not a direct assertion of ImGui focus internals.
+    // Observable through batch7978_open_enumclass_current_item: CHECK(handle.set_calls==0) and CHECK(std::get<int>(handle.get_value())==value).
     TEST_CASE("batch8178 EnumClass Perspective current item is stable G") { batch7978_open_enumclass_current_item("Enum8178G",static_cast<int>(Salix::ProjectionMode::Perspective)); }
+    // QA-006 teaching: Open the EnumClass combo in Batch6947DrawerFrame with its registered current ProjectionMode; the shared helper exercises selection/default-focus routing without choosing a replacement. This tests state retention, not a direct assertion of ImGui focus internals.
+    // Observable through batch7978_open_enumclass_current_item: CHECK(handle.set_calls==0) and CHECK(std::get<int>(handle.get_value())==value).
     TEST_CASE("batch8178 EnumClass Orthographic current item is stable H") { batch7978_open_enumclass_current_item("Enum8178H",static_cast<int>(Salix::ProjectionMode::Orthographic)); }
+    // QA-006 teaching: Open the EnumClass combo in Batch6947DrawerFrame with its registered current ProjectionMode; the shared helper exercises selection/default-focus routing without choosing a replacement. This tests state retention, not a direct assertion of ImGui focus internals.
+    // Observable through batch7978_open_enumclass_current_item: CHECK(handle.set_calls==0) and CHECK(std::get<int>(handle.get_value())==value).
     TEST_CASE("batch8178 EnumClass Perspective current item is stable I") { batch7978_open_enumclass_current_item("Enum8178I",static_cast<int>(Salix::ProjectionMode::Perspective)); }
+    // QA-006 teaching: Open the EnumClass combo in Batch6947DrawerFrame with its registered current ProjectionMode; the shared helper exercises selection/default-focus routing without choosing a replacement. This tests state retention, not a direct assertion of ImGui focus internals.
+    // Observable through batch7978_open_enumclass_current_item: CHECK(handle.set_calls==0) and CHECK(std::get<int>(handle.get_value())==value).
     TEST_CASE("batch8178 EnumClass Orthographic current item is stable J") { batch7978_open_enumclass_current_item("Enum8178J",static_cast<int>(Salix::ProjectionMode::Orthographic)); }
 }
 

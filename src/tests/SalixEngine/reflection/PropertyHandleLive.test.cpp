@@ -1,3 +1,4 @@
+// QA-006 suite contract: Live handle copies Property metadata but borrows Element. Getter rejects missing instance/callback, unsupported type and null data before returning a typed value copy. Setter requires the exact variant alternative and synchronously passes a local copy to the reflected setter. Enum/EnumClass use int; GlmMat4 is readable but has no set_value implementation. Class/Struct/unknown type uses neutral fallback. Test-only bypass is a scoped branch probe, not public policy.
 #include <doctest.h>
 #include <Salix/reflection/PropertyHandleLive.h>
 #include <Salix/ecs/Element.h>
@@ -48,6 +49,8 @@ Salix::Property batch1147_property(
 }
 
 TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch1147") {
+    // QA-006 teaching: PropertyHandle retains the supplied descriptor by value; subsequent get/set operates on the borrowed instance and does not replace metadata.
+    // Observable (CHECK): handle.get_name() == "integer".
     TEST_CASE("handle exposes reflection metadata supplied by Property") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -65,6 +68,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch1147") {
         CHECK(handle.get_display_order() == 27);
     }
 
+    // QA-006 teaching: Null instance or absent callback yields neutral read or ignored write; no borrowed pointer may be dereferenced without the getter result.
+    // Observable (CHECK): std::holds_alternative<int>(value).
     TEST_CASE("null instance returns default variant and ignores writes") {
         auto property = batch1147_property(
             "integer", Salix::PropertyType::Int,
@@ -77,6 +82,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch1147") {
         CHECK_NOTHROW(handle.set_value(Salix::PropertyValue{123}));
     }
 
+    // QA-006 teaching: Null instance or absent callback yields neutral read or ignored write; no borrowed pointer may be dereferenced without the getter result.
+    // Observable (CHECK): std::get<int>(read_handle.get_value()) == 0.
     TEST_CASE("missing getter produces default value while missing setter preserves live state") {
         Batch1147LiveElement element;
         Salix::Property no_getter;
@@ -99,6 +106,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch1147") {
         CHECK(element.integer == 4);
     }
 
+    // QA-006 teaching: The bridge tests std::holds_alternative for the declared PropertyType before invoking set_data. A wrong variant is ignored, not coerced into a different type or passed to a void* callback.
+    // Observable (CHECK): std::get<int>(handle.get_value()) == 4.
     TEST_CASE("integer property reads writes and rejects mismatched variant type") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -113,6 +122,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch1147") {
         CHECK(element.integer == -17);
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<std::uint64_t>(id_handle.get_value()) == large.
     TEST_CASE("uint64 and float properties preserve their exact numeric domains") {
         Batch1147LiveElement element;
         auto id_property = batch1147_property(
@@ -133,6 +144,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch1147") {
         CHECK(std::get<float>(scalar_handle.get_value()) == doctest::Approx(-2.75f));
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<bool>(bool_handle.get_value()).
     TEST_CASE("bool and string properties roundtrip independently through the type-erased bridge") {
         Batch1147LiveElement element;
         auto bool_property = batch1147_property(
@@ -152,6 +165,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch1147") {
         CHECK(std::get<std::string>(string_handle.get_value()) == "updated");
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<Salix::Vector2>(h2.get_value()) == Salix::Vector2(-1.0f, 8.5f).
     TEST_CASE("Vector2 and Vector3 properties preserve each component on read and write") {
         Batch1147LiveElement element;
         auto p2 = batch1147_property(
@@ -171,6 +186,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch1147") {
         CHECK(std::get<Salix::Vector3>(h3.get_value()) == Salix::Vector3(9.0f, -4.0f, 2.5f));
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): (std::get<Salix::Point>(point_handle.get_value()) == Salix::Point{-3, 12}).
     TEST_CASE("Point Color and Rect properties preserve structured values") {
         Batch1147LiveElement element;
         auto point_property = batch1147_property(
@@ -198,6 +215,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch1147") {
         CHECK(std::get<Salix::Rect>(rect_handle.get_value()) == Salix::Rect(-4, 5, 60, 70));
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<int>(plain_handle.get_value()) == 7.
     TEST_CASE("enum and enum class properties use integer variant representation") {
         Batch1147LiveElement element;
         auto plain = batch1147_property(
@@ -216,6 +235,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch1147") {
         CHECK(std::get<int>(scoped_handle.get_value()) == 11);
     }
 
+    // QA-006 teaching: GlmMat4 getter copies the live 4x4 value, while PropertyHandleLive::set_value intentionally has no matrix write path; no GPU matrix upload occurs.
+    // Observable (CHECK): initial[2][1] == doctest::Approx(6.5f).
     TEST_CASE("glm matrix can be read but write path intentionally remains read only") {
         Batch1147LiveElement element;
         element.matrix[2][1] = 6.5f;
@@ -262,6 +283,8 @@ Salix::Property batch1847_live_property(const char* name, Salix::PropertyType ty
 }
 
 TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch1847") {
+    // QA-006 teaching: Unsupported PropertyType is rejected before invoking a getter; the test-only bypass exercises the final neutral fallback. No setter is installed by the handle for unsupported types.
+    // Observable (CHECK): std::holds_alternative<int>(value).
     TEST_CASE("class and struct property types use the neutral fallback value and ignore writes") {
         Batch1847LiveElement element;
         int setter_calls = 0;
@@ -278,6 +301,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch1847") {
         CHECK(setter_calls == 0);
     }
 
+    // QA-006 teaching: The bridge tests std::holds_alternative for the declared PropertyType before invoking set_data. A wrong variant is ignored, not coerced into a different type or passed to a void* callback.
+    // Observable (CHECK): calls == 0.
     TEST_CASE("uint64 property rejects an integer variant without invoking setter") {
         Batch1847LiveElement element; int calls = 0;
         auto property = batch1847_live_property("u64", Salix::PropertyType::UInt64,
@@ -288,6 +313,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch1847") {
         CHECK(calls == 0); CHECK(element.u64 == 91);
     }
 
+    // QA-006 teaching: The bridge tests std::holds_alternative for the declared PropertyType before invoking set_data. A wrong variant is ignored, not coerced into a different type or passed to a void* callback.
+    // Observable (CHECK): calls == 0.
     TEST_CASE("float property rejects an integer variant without invoking setter") {
         Batch1847LiveElement element; int calls = 0;
         auto property = batch1847_live_property("scalar", Salix::PropertyType::Float,
@@ -298,6 +325,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch1847") {
         CHECK(calls == 0); CHECK(element.scalar == doctest::Approx(2.5f));
     }
 
+    // QA-006 teaching: The bridge tests std::holds_alternative for the declared PropertyType before invoking set_data. A wrong variant is ignored, not coerced into a different type or passed to a void* callback.
+    // Observable (CHECK): calls == 0.
     TEST_CASE("bool property rejects an integer variant without invoking setter") {
         Batch1847LiveElement element; int calls = 0;
         auto property = batch1847_live_property("flag", Salix::PropertyType::Bool,
@@ -308,6 +337,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch1847") {
         CHECK(calls == 0); CHECK(element.flag);
     }
 
+    // QA-006 teaching: The bridge tests std::holds_alternative for the declared PropertyType before invoking set_data. A wrong variant is ignored, not coerced into a different type or passed to a void* callback.
+    // Observable (CHECK): calls == 0.
     TEST_CASE("string property rejects an integer variant without invoking setter") {
         Batch1847LiveElement element; int calls = 0;
         auto property = batch1847_live_property("text", Salix::PropertyType::String,
@@ -318,6 +349,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch1847") {
         CHECK(calls == 0); CHECK(element.text == "keep");
     }
 
+    // QA-006 teaching: The bridge tests std::holds_alternative for the declared PropertyType before invoking set_data. A wrong variant is ignored, not coerced into a different type or passed to a void* callback.
+    // Observable (CHECK): calls == 0.
     TEST_CASE("Vector2 property rejects Vector3 variant without invoking setter") {
         Batch1847LiveElement element; int calls = 0;
         auto property = batch1847_live_property("v2", Salix::PropertyType::Vector2,
@@ -328,6 +361,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch1847") {
         CHECK(calls == 0); CHECK(element.v2 == Salix::Vector2(1.0f, 2.0f));
     }
 
+    // QA-006 teaching: The bridge tests std::holds_alternative for the declared PropertyType before invoking set_data. A wrong variant is ignored, not coerced into a different type or passed to a void* callback.
+    // Observable (CHECK): calls == 0.
     TEST_CASE("Vector3 property rejects Vector2 variant without invoking setter") {
         Batch1847LiveElement element; int calls = 0;
         auto property = batch1847_live_property("v3", Salix::PropertyType::Vector3,
@@ -338,6 +373,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch1847") {
         CHECK(calls == 0); CHECK(element.v3 == Salix::Vector3(3.0f, 4.0f, 5.0f));
     }
 
+    // QA-006 teaching: The bridge tests std::holds_alternative for the declared PropertyType before invoking set_data. A wrong variant is ignored, not coerced into a different type or passed to a void* callback.
+    // Observable (CHECK): calls == 0.
     TEST_CASE("Point property rejects Rect variant without invoking setter") {
         Batch1847LiveElement element; int calls = 0;
         auto property = batch1847_live_property("point", Salix::PropertyType::Point,
@@ -348,6 +385,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch1847") {
         CHECK(calls == 0); CHECK((element.point == Salix::Point{6,7}));
     }
 
+    // QA-006 teaching: The bridge tests std::holds_alternative for the declared PropertyType before invoking set_data. A wrong variant is ignored, not coerced into a different type or passed to a void* callback.
+    // Observable (CHECK): calls == 0.
     TEST_CASE("Color property rejects Vector3 variant without invoking setter") {
         Batch1847LiveElement element; int calls = 0;
         auto property = batch1847_live_property("color", Salix::PropertyType::Color,
@@ -358,6 +397,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch1847") {
         CHECK(calls == 0); CHECK(element.color == Salix::Color(0.1f,0.2f,0.3f,0.4f));
     }
 
+    // QA-006 teaching: The bridge tests std::holds_alternative for the declared PropertyType before invoking set_data. A wrong variant is ignored, not coerced into a different type or passed to a void* callback.
+    // Observable (CHECK): calls == 0.
     TEST_CASE("Rect property rejects Point variant without invoking setter") {
         Batch1847LiveElement element; int calls = 0;
         auto property = batch1847_live_property("rect", Salix::PropertyType::Rect,
@@ -370,6 +411,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch1847") {
 }
 
 TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch2347") {
+    // QA-006 teaching: Unsupported PropertyType is rejected before invoking a getter; the test-only bypass exercises the final neutral fallback. No setter is installed by the handle for unsupported types.
+    // Observable (CHECK): std::holds_alternative<int>(value).
     TEST_CASE("batch2347 Class property returns default variant and ignores writes") {
         Batch1147LiveElement element; int getter_calls=0,setter_calls=0;
         auto property=batch1147_property("opaque",Salix::PropertyType::Class,
@@ -379,6 +422,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch2347") {
         CHECK(std::holds_alternative<int>(value)); CHECK(std::get<int>(value)==0); CHECK(getter_calls==0);
         handle.set_value(Salix::PropertyValue{42}); CHECK(setter_calls==0);
     }
+    // QA-006 teaching: Unsupported PropertyType is rejected before invoking a getter; the test-only bypass exercises the final neutral fallback. No setter is installed by the handle for unsupported types.
+    // Observable (CHECK): std::get<int>(handle.get_value())==0.
     TEST_CASE("batch2347 Struct property returns default variant and ignores writes") {
         Batch1147LiveElement element; int getter_calls=0,setter_calls=0;
         auto property=batch1147_property("opaque",Salix::PropertyType::Struct,
@@ -387,6 +432,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch2347") {
         Salix::PropertyHandleLive handle(property,&element); CHECK(std::get<int>(handle.get_value())==0); CHECK(getter_calls==0);
         handle.set_value(Salix::PropertyValue{17}); CHECK(setter_calls==0);
     }
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<int>(handle.get_value())==2.
     TEST_CASE("batch2347 Enum property reads and writes integer representation") {
         Batch1147LiveElement element;
         auto property=batch1147_property("enum",Salix::PropertyType::Enum,
@@ -394,6 +441,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch2347") {
             [](void* p,void* v){static_cast<Batch1147LiveElement*>(p)->enum_value=*static_cast<int*>(v);});
         Salix::PropertyHandleLive handle(property,&element); CHECK(std::get<int>(handle.get_value())==2); handle.set_value(Salix::PropertyValue{9}); CHECK(element.enum_value==9); CHECK(std::get<int>(handle.get_value())==9);
     }
+    // QA-006 teaching: Unsupported PropertyType is rejected before invoking a getter; the test-only bypass exercises the final neutral fallback. No setter is installed by the handle for unsupported types.
+    // Observable (CHECK): std::get<int>(handle.get_value())==3.
     TEST_CASE("batch2347 EnumClass property reads and writes integer representation") {
         Batch1147LiveElement element;
         auto property=batch1147_property("enumclass",Salix::PropertyType::EnumClass,
@@ -401,6 +450,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch2347") {
             [](void* p,void* v){static_cast<Batch1147LiveElement*>(p)->enum_class_value=*static_cast<int*>(v);});
         Salix::PropertyHandleLive handle(property,&element); CHECK(std::get<int>(handle.get_value())==3); handle.set_value(Salix::PropertyValue{-4}); CHECK(element.enum_class_value==-4);
     }
+    // QA-006 teaching: GlmMat4 getter copies the live 4x4 value, while PropertyHandleLive::set_value intentionally has no matrix write path; no GPU matrix upload occurs.
+    // Observable (CHECK): before[0][0]==doctest::Approx(1.f).
     TEST_CASE("batch2347 GlmMat4 property is readable but intentionally write protected") {
         Batch1147LiveElement element; int setter_calls=0;
         auto property=batch1147_property("matrix",Salix::PropertyType::GlmMat4,
@@ -409,6 +460,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch2347") {
         Salix::PropertyHandleLive handle(property,&element); const auto before=std::get<glm::mat4>(handle.get_value()); CHECK(before[0][0]==doctest::Approx(1.f));
         handle.set_value(Salix::PropertyValue{glm::mat4(3.f)}); CHECK(setter_calls==0); CHECK(std::get<glm::mat4>(handle.get_value())[0][0]==doctest::Approx(1.f));
     }
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): (std::get<Salix::Point>(handle.get_value())==Salix::Point{-8,12}).
     TEST_CASE("batch2347 Point property roundtrips through live setter") {
         Batch1147LiveElement element;
         auto property=batch1147_property("point",Salix::PropertyType::Point,
@@ -416,6 +469,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch2347") {
             [](void* p,void* v){static_cast<Batch1147LiveElement*>(p)->point=*static_cast<Salix::Point*>(v);});
         Salix::PropertyHandleLive handle(property,&element); handle.set_value(Salix::PropertyValue{Salix::Point{-8,12}}); CHECK((std::get<Salix::Point>(handle.get_value())==Salix::Point{-8,12}));
     }
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<Salix::Color>(handle.get_value())==expected.
     TEST_CASE("batch2347 Color property roundtrips through live setter") {
         Batch1147LiveElement element;
         auto property=batch1147_property("color",Salix::PropertyType::Color,
@@ -423,6 +478,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch2347") {
             [](void* p,void* v){static_cast<Batch1147LiveElement*>(p)->color=*static_cast<Salix::Color*>(v);});
         Salix::PropertyHandleLive handle(property,&element); const Salix::Color expected(0.9f,0.8f,0.7f,0.6f); handle.set_value(Salix::PropertyValue{expected}); CHECK(std::get<Salix::Color>(handle.get_value())==expected);
     }
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<Salix::Rect>(handle.get_value())==expected.
     TEST_CASE("batch2347 Rect property roundtrips through live setter") {
         Batch1147LiveElement element;
         auto property=batch1147_property("rect",Salix::PropertyType::Rect,
@@ -430,10 +487,14 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch2347") {
             [](void* p,void* v){static_cast<Batch1147LiveElement*>(p)->rect=*static_cast<Salix::Rect*>(v);});
         Salix::PropertyHandleLive handle(property,&element); const Salix::Rect expected(-4,5,60,70); handle.set_value(Salix::PropertyValue{expected}); CHECK(std::get<Salix::Rect>(handle.get_value())==expected);
     }
+    // QA-006 teaching: Null instance or absent callback yields neutral read or ignored write; no borrowed pointer may be dereferenced without the getter result.
+    // Observable (CHECK): std::get<int>(handle.get_value())==0.
     TEST_CASE("batch2347 missing getter returns default without invoking available setter") {
         Batch1147LiveElement element; int setter_calls=0; Salix::Property property; property.name="integer"; property.type=Salix::PropertyType::Int; property.set_data=[&](void*,void*){++setter_calls;};
         Salix::PropertyHandleLive handle(property,&element); CHECK(std::get<int>(handle.get_value())==0); CHECK(setter_calls==0);
     }
+    // QA-006 teaching: Null instance or absent callback yields neutral read or ignored write; no borrowed pointer may be dereferenced without the getter result.
+    // Observable (CHECK): std::get<int>(handle.get_value())==4.
     TEST_CASE("batch2347 missing setter preserves live value while getter remains functional") {
         Batch1147LiveElement element; Salix::Property property; property.name="integer"; property.type=Salix::PropertyType::Int; property.get_data=[](void* p)->void*{return &static_cast<Batch1147LiveElement*>(p)->integer;};
         Salix::PropertyHandleLive handle(property,&element); CHECK(std::get<int>(handle.get_value())==4); handle.set_value(Salix::PropertyValue{99}); CHECK(element.integer==4); CHECK(std::get<int>(handle.get_value())==4);
@@ -464,12 +525,16 @@ Salix::Property batch2647_live_property(const char* name, Salix::PropertyType ty
 }
 
 TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch2647") {
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<int>(h.get_value())==1.
     TEST_CASE("batch2647 Int handle reads and writes live storage") {
         Batch2647LiveElement e; auto p=batch2647_live_property("i",Salix::PropertyType::Int,
             [](void* x){return &static_cast<Batch2647LiveElement*>(x)->integer;},
             [](void* x,void* v){static_cast<Batch2647LiveElement*>(x)->integer=*static_cast<int*>(v);});
         Salix::PropertyHandleLive h(p,&e); CHECK(std::get<int>(h.get_value())==1); h.set_value(Salix::PropertyValue{42}); CHECK(e.integer==42);
     }
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<std::uint64_t>(h.get_value())==value.
     TEST_CASE("batch2647 UInt64 handle preserves high bits through setter") {
         Batch2647LiveElement e; auto p=batch2647_live_property("u",Salix::PropertyType::UInt64,
             [](void* x){return &static_cast<Batch2647LiveElement*>(x)->u64;},
@@ -477,48 +542,64 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch2647") {
         Salix::PropertyHandleLive h(p,&e); const std::uint64_t value=(std::uint64_t{1}<<60)+2647ULL; h.set_value(Salix::PropertyValue{value});
         CHECK(std::get<std::uint64_t>(h.get_value())==value); CHECK(e.u64==value);
     }
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<int>(h.get_value())==3.
     TEST_CASE("batch2647 Enum handle uses integer transport in both directions") {
         Batch2647LiveElement e; auto p=batch2647_live_property("enum",Salix::PropertyType::Enum,
             [](void* x){return &static_cast<Batch2647LiveElement*>(x)->enum_value;},
             [](void* x,void* v){static_cast<Batch2647LiveElement*>(x)->enum_value=*static_cast<int*>(v);});
         Salix::PropertyHandleLive h(p,&e); CHECK(std::get<int>(h.get_value())==3); h.set_value(Salix::PropertyValue{17}); CHECK(e.enum_value==17);
     }
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<int>(h.get_value())==4.
     TEST_CASE("batch2647 EnumClass handle uses integer transport in both directions") {
         Batch2647LiveElement e; auto p=batch2647_live_property("enumclass",Salix::PropertyType::EnumClass,
             [](void* x){return &static_cast<Batch2647LiveElement*>(x)->enum_class_value;},
             [](void* x,void* v){static_cast<Batch2647LiveElement*>(x)->enum_class_value=*static_cast<int*>(v);});
         Salix::PropertyHandleLive h(p,&e); CHECK(std::get<int>(h.get_value())==4); h.set_value(Salix::PropertyValue{-9}); CHECK(e.enum_class_value==-9);
     }
+    // QA-006 teaching: The bridge tests std::holds_alternative for the declared PropertyType before invoking set_data. A wrong variant is ignored, not coerced into a different type or passed to a void* callback.
+    // Observable (CHECK): e.scalar==doctest::Approx(12.25f).
     TEST_CASE("batch2647 Float handle accepts exact float alternative") {
         Batch2647LiveElement e; auto p=batch2647_live_property("float",Salix::PropertyType::Float,
             [](void* x){return &static_cast<Batch2647LiveElement*>(x)->scalar;},
             [](void* x,void* v){static_cast<Batch2647LiveElement*>(x)->scalar=*static_cast<float*>(v);});
         Salix::PropertyHandleLive h(p,&e); h.set_value(Salix::PropertyValue{12.25f}); CHECK(e.scalar==doctest::Approx(12.25f)); CHECK(std::get<float>(h.get_value())==doctest::Approx(12.25f));
     }
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK_FALSE): std::get<bool>(h.get_value()).
     TEST_CASE("batch2647 Bool handle toggles exact live flag") {
         Batch2647LiveElement e; auto p=batch2647_live_property("bool",Salix::PropertyType::Bool,
             [](void* x){return &static_cast<Batch2647LiveElement*>(x)->flag;},
             [](void* x,void* v){static_cast<Batch2647LiveElement*>(x)->flag=*static_cast<bool*>(v);});
         Salix::PropertyHandleLive h(p,&e); CHECK_FALSE(std::get<bool>(h.get_value())); h.set_value(Salix::PropertyValue{true}); CHECK(e.flag); CHECK(std::get<bool>(h.get_value()));
     }
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): e.text==" Batch 2647 ".
     TEST_CASE("batch2647 String handle replaces complete live string including whitespace") {
         Batch2647LiveElement e; auto p=batch2647_live_property("string",Salix::PropertyType::String,
             [](void* x){return &static_cast<Batch2647LiveElement*>(x)->text;},
             [](void* x,void* v){static_cast<Batch2647LiveElement*>(x)->text=*static_cast<std::string*>(v);});
         Salix::PropertyHandleLive h(p,&e); h.set_value(Salix::PropertyValue{std::string("  Batch 2647  ")}); CHECK(e.text=="  Batch 2647  "); CHECK(std::get<std::string>(h.get_value())==e.text);
     }
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): e.v2==Salix::Vector2(-2.f,6.f).
     TEST_CASE("batch2647 Vector2 handle replaces both coordinates") {
         Batch2647LiveElement e; auto p=batch2647_live_property("v2",Salix::PropertyType::Vector2,
             [](void* x){return &static_cast<Batch2647LiveElement*>(x)->v2;},
             [](void* x,void* v){static_cast<Batch2647LiveElement*>(x)->v2=*static_cast<Salix::Vector2*>(v);});
         Salix::PropertyHandleLive h(p,&e); h.set_value(Salix::PropertyValue{Salix::Vector2(-2.f,6.f)}); CHECK(e.v2==Salix::Vector2(-2.f,6.f)); CHECK(std::get<Salix::Vector2>(h.get_value())==e.v2);
     }
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): e.v3==Salix::Vector3(7.f,-8.f,9.f).
     TEST_CASE("batch2647 Vector3 handle replaces all three coordinates") {
         Batch2647LiveElement e; auto p=batch2647_live_property("v3",Salix::PropertyType::Vector3,
             [](void* x){return &static_cast<Batch2647LiveElement*>(x)->v3;},
             [](void* x,void* v){static_cast<Batch2647LiveElement*>(x)->v3=*static_cast<Salix::Vector3*>(v);});
         Salix::PropertyHandleLive h(p,&e); h.set_value(Salix::PropertyValue{Salix::Vector3(7.f,-8.f,9.f)}); CHECK(e.v3==Salix::Vector3(7.f,-8.f,9.f)); CHECK(std::get<Salix::Vector3>(h.get_value())==e.v3);
     }
+    // QA-006 teaching: GlmMat4 getter copies the live 4x4 value, while PropertyHandleLive::set_value intentionally has no matrix write path; no GPU matrix upload occurs.
+    // Observable (CHECK): before[2][1]==doctest::Approx(6.25f).
     TEST_CASE("batch2647 GlmMat4 handle remains intentionally read only despite setter callback") {
         Batch2647LiveElement e; int setter_calls=0; e.matrix[2][1]=6.25f;
         auto p=batch2647_live_property("matrix",Salix::PropertyType::GlmMat4,
@@ -530,6 +611,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch2647") {
 }
 
 TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch2947") {
+    // QA-006 teaching: Null instance or absent callback yields neutral read or ignored write; no borrowed pointer may be dereferenced without the getter result.
+    // Observable (CHECK): std::holds_alternative<int>(value).
     TEST_CASE("batch2947 null live instance read returns default property variant") {
         auto p=batch2647_live_property("i",Salix::PropertyType::Int,
             [](void* x){return &static_cast<Batch2647LiveElement*>(x)->integer;},
@@ -537,51 +620,69 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch2947") {
         Salix::PropertyHandleLive handle(p,nullptr); const auto value=handle.get_value();
         CHECK(std::holds_alternative<int>(value)); CHECK(std::get<int>(value)==0);
     }
+    // QA-006 teaching: Null instance or absent callback yields neutral read or ignored write; no borrowed pointer may be dereferenced without the getter result.
+    // Observable (CHECK): setter_calls==0.
     TEST_CASE("batch2947 null live instance write never invokes setter callback") {
         int setter_calls=0; auto p=batch2647_live_property("i",Salix::PropertyType::Int,
             [](void*)->void*{return nullptr;},[&](void*,void*){++setter_calls;});
         Salix::PropertyHandleLive handle(p,nullptr); handle.set_value(Salix::PropertyValue{42}); CHECK(setter_calls==0);
     }
+    // QA-006 teaching: Null instance or absent callback yields neutral read or ignored write; no borrowed pointer may be dereferenced without the getter result.
+    // Observable (CHECK): std::get<int>(handle.get_value())==0.
     TEST_CASE("batch2947 missing getter still allows valid setter to update live storage") {
         Batch2647LiveElement e; Salix::Property p; p.name="i"; p.type=Salix::PropertyType::Int;
         p.set_data=[](void* x,void* v){static_cast<Batch2647LiveElement*>(x)->integer=*static_cast<int*>(v);};
         Salix::PropertyHandleLive handle(p,&e); CHECK(std::get<int>(handle.get_value())==0); handle.set_value(Salix::PropertyValue{2947}); CHECK(e.integer==2947);
     }
+    // QA-006 teaching: Null instance or absent callback yields neutral read or ignored write; no borrowed pointer may be dereferenced without the getter result.
+    // Observable (CHECK): std::get<int>(handle.get_value())==1.
     TEST_CASE("batch2947 missing setter still exposes current live value") {
         Batch2647LiveElement e; Salix::Property p; p.name="i"; p.type=Salix::PropertyType::Int;
         p.get_data=[](void* x)->void*{return &static_cast<Batch2647LiveElement*>(x)->integer;};
         Salix::PropertyHandleLive handle(p,&e); CHECK(std::get<int>(handle.get_value())==1); handle.set_value(Salix::PropertyValue{99}); CHECK(e.integer==1);
     }
+    // QA-006 teaching: The bridge tests std::holds_alternative for the declared PropertyType before invoking set_data. A wrong variant is ignored, not coerced into a different type or passed to a void* callback.
+    // Observable (CHECK): e.integer==1.
     TEST_CASE("batch2947 int setter ignores mismatched string variant") {
         Batch2647LiveElement e; auto p=batch2647_live_property("i",Salix::PropertyType::Int,
             [](void* x){return &static_cast<Batch2647LiveElement*>(x)->integer;},
             [](void* x,void* v){static_cast<Batch2647LiveElement*>(x)->integer=*static_cast<int*>(v);});
         Salix::PropertyHandleLive handle(p,&e); handle.set_value(Salix::PropertyValue{std::string("wrong")}); CHECK(e.integer==1);
     }
+    // QA-006 teaching: The bridge tests std::holds_alternative for the declared PropertyType before invoking set_data. A wrong variant is ignored, not coerced into a different type or passed to a void* callback.
+    // Observable (CHECK): e.u64==2.
     TEST_CASE("batch2947 uint64 setter ignores mismatched signed integer variant") {
         Batch2647LiveElement e; auto p=batch2647_live_property("u",Salix::PropertyType::UInt64,
             [](void* x){return &static_cast<Batch2647LiveElement*>(x)->u64;},
             [](void* x,void* v){static_cast<Batch2647LiveElement*>(x)->u64=*static_cast<std::uint64_t*>(v);});
         Salix::PropertyHandleLive handle(p,&e); handle.set_value(Salix::PropertyValue{7}); CHECK(e.u64==2);
     }
+    // QA-006 teaching: The bridge tests std::holds_alternative for the declared PropertyType before invoking set_data. A wrong variant is ignored, not coerced into a different type or passed to a void* callback.
+    // Observable (CHECK): e.enum_value==3.
     TEST_CASE("batch2947 enum setter ignores mismatched float variant") {
         Batch2647LiveElement e; auto p=batch2647_live_property("enum",Salix::PropertyType::Enum,
             [](void* x){return &static_cast<Batch2647LiveElement*>(x)->enum_value;},
             [](void* x,void* v){static_cast<Batch2647LiveElement*>(x)->enum_value=*static_cast<int*>(v);});
         Salix::PropertyHandleLive handle(p,&e); handle.set_value(Salix::PropertyValue{3.5f}); CHECK(e.enum_value==3);
     }
+    // QA-006 teaching: The bridge tests std::holds_alternative for the declared PropertyType before invoking set_data. A wrong variant is ignored, not coerced into a different type or passed to a void* callback.
+    // Observable (CHECK): e.scalar==doctest::Approx(5.5f).
     TEST_CASE("batch2947 float setter ignores mismatched integer variant") {
         Batch2647LiveElement e; auto p=batch2647_live_property("float",Salix::PropertyType::Float,
             [](void* x){return &static_cast<Batch2647LiveElement*>(x)->scalar;},
             [](void* x,void* v){static_cast<Batch2647LiveElement*>(x)->scalar=*static_cast<float*>(v);});
         Salix::PropertyHandleLive handle(p,&e); handle.set_value(Salix::PropertyValue{12}); CHECK(e.scalar==doctest::Approx(5.5f));
     }
+    // QA-006 teaching: The bridge tests std::holds_alternative for the declared PropertyType before invoking set_data. A wrong variant is ignored, not coerced into a different type or passed to a void* callback.
+    // Observable (CHECK_FALSE): e.flag.
     TEST_CASE("batch2947 bool setter ignores mismatched integer variant") {
         Batch2647LiveElement e; auto p=batch2647_live_property("bool",Salix::PropertyType::Bool,
             [](void* x){return &static_cast<Batch2647LiveElement*>(x)->flag;},
             [](void* x,void* v){static_cast<Batch2647LiveElement*>(x)->flag=*static_cast<bool*>(v);});
         Salix::PropertyHandleLive handle(p,&e); handle.set_value(Salix::PropertyValue{1}); CHECK_FALSE(e.flag);
     }
+    // QA-006 teaching: The bridge tests std::holds_alternative for the declared PropertyType before invoking set_data. A wrong variant is ignored, not coerced into a different type or passed to a void* callback.
+    // Observable (CHECK): e.text=="old".
     TEST_CASE("batch2947 string setter ignores mismatched boolean variant") {
         Batch2647LiveElement e; auto p=batch2647_live_property("string",Salix::PropertyType::String,
             [](void* x){return &static_cast<Batch2647LiveElement*>(x)->text;},
@@ -591,48 +692,70 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch2947") {
 }
 
 TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch3347") {
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): e.integer==-3347.
     TEST_CASE("batch3347 repeated integer writes always expose latest live value") {
         Batch1147LiveElement e; auto p=batch1147_property("integer",Salix::PropertyType::Int,[](void* i){return &static_cast<Batch1147LiveElement*>(i)->integer;},[](void* i,void* v){static_cast<Batch1147LiveElement*>(i)->integer=*static_cast<int*>(v);}); Salix::PropertyHandleLive h(p,&e);
         h.set_value(Salix::PropertyValue{1}); h.set_value(Salix::PropertyValue{-3347}); CHECK(e.integer==-3347); CHECK(std::get<int>(h.get_value())==-3347);
     }
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<std::uint64_t>(h.get_value())==value.
     TEST_CASE("batch3347 uint64 handle preserves maximum value") {
         Batch1147LiveElement e; auto p=batch1147_property("identifier",Salix::PropertyType::UInt64,[](void* i){return &static_cast<Batch1147LiveElement*>(i)->identifier;},[](void* i,void* v){static_cast<Batch1147LiveElement*>(i)->identifier=*static_cast<std::uint64_t*>(v);}); Salix::PropertyHandleLive h(p,&e);
         const std::uint64_t value=(std::numeric_limits<std::uint64_t>::max)(); h.set_value(Salix::PropertyValue{value}); CHECK(std::get<std::uint64_t>(h.get_value())==value);
     }
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): e.scalar==doctest::Approx(-33.47f).
     TEST_CASE("batch3347 float handle preserves negative fractional value") {
         Batch1147LiveElement e; auto p=batch1147_property("scalar",Salix::PropertyType::Float,[](void* i){return &static_cast<Batch1147LiveElement*>(i)->scalar;},[](void* i,void* v){static_cast<Batch1147LiveElement*>(i)->scalar=*static_cast<float*>(v);}); Salix::PropertyHandleLive h(p,&e);
         h.set_value(Salix::PropertyValue{-33.47f}); CHECK(e.scalar==doctest::Approx(-33.47f)); CHECK(std::get<float>(h.get_value())==doctest::Approx(-33.47f));
     }
+    // QA-006 teaching: Null instance or absent callback yields neutral read or ignored write; no borrowed pointer may be dereferenced without the getter result.
+    // Observable (CHECK): e.text==value.
     TEST_CASE("batch3347 string handle preserves embedded null bytes") {
         Batch1147LiveElement e; auto p=batch1147_property("text",Salix::PropertyType::String,[](void* i){return &static_cast<Batch1147LiveElement*>(i)->text;},[](void* i,void* v){static_cast<Batch1147LiveElement*>(i)->text=*static_cast<std::string*>(v);}); Salix::PropertyHandleLive h(p,&e);
         const std::string value("A\0B3347",7); h.set_value(Salix::PropertyValue{value}); CHECK(e.text==value); CHECK(std::get<std::string>(h.get_value()).size()==value.size());
     }
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<Salix::Vector2>(h.get_value())==value.
     TEST_CASE("batch3347 Vector2 handle preserves signed fractional coordinates") {
         Batch1147LiveElement e; auto p=batch1147_property("vector2",Salix::PropertyType::Vector2,[](void* i){return &static_cast<Batch1147LiveElement*>(i)->vector2;},[](void* i,void* v){static_cast<Batch1147LiveElement*>(i)->vector2=*static_cast<Salix::Vector2*>(v);}); Salix::PropertyHandleLive h(p,&e);
         const Salix::Vector2 value(-3.347f,99.25f); h.set_value(Salix::PropertyValue{value}); CHECK(std::get<Salix::Vector2>(h.get_value())==value);
     }
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<Salix::Vector3>(h.get_value())==value.
     TEST_CASE("batch3347 Vector3 handle preserves all independently signed coordinates") {
         Batch1147LiveElement e; auto p=batch1147_property("vector3",Salix::PropertyType::Vector3,[](void* i){return &static_cast<Batch1147LiveElement*>(i)->vector3;},[](void* i,void* v){static_cast<Batch1147LiveElement*>(i)->vector3=*static_cast<Salix::Vector3*>(v);}); Salix::PropertyHandleLive h(p,&e);
         const Salix::Vector3 value(-1.f,2.5f,-3.75f); h.set_value(Salix::PropertyValue{value}); CHECK(std::get<Salix::Vector3>(h.get_value())==value);
     }
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<Salix::Point>(h.get_value())==value.
     TEST_CASE("batch3347 Point handle replaces both integer coordinates") {
         Batch1147LiveElement e; auto p=batch1147_property("point",Salix::PropertyType::Point,[](void* i){return &static_cast<Batch1147LiveElement*>(i)->point;},[](void* i,void* v){static_cast<Batch1147LiveElement*>(i)->point=*static_cast<Salix::Point*>(v);}); Salix::PropertyHandleLive h(p,&e);
         const Salix::Point value{-33,47}; h.set_value(Salix::PropertyValue{value}); CHECK(std::get<Salix::Point>(h.get_value())==value);
     }
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<Salix::Color>(h.get_value())==value.
     TEST_CASE("batch3347 Color handle preserves alpha independently of RGB") {
         Batch1147LiveElement e; auto p=batch1147_property("color",Salix::PropertyType::Color,[](void* i){return &static_cast<Batch1147LiveElement*>(i)->color;},[](void* i,void* v){static_cast<Batch1147LiveElement*>(i)->color=*static_cast<Salix::Color*>(v);}); Salix::PropertyHandleLive h(p,&e);
         const Salix::Color value(.9f,.1f,.4f,.3347f); h.set_value(Salix::PropertyValue{value}); CHECK(std::get<Salix::Color>(h.get_value())==value);
     }
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<Salix::Rect>(h.get_value())==value.
     TEST_CASE("batch3347 Rect handle preserves all four integer channels") {
         Batch1147LiveElement e; auto p=batch1147_property("rect",Salix::PropertyType::Rect,[](void* i){return &static_cast<Batch1147LiveElement*>(i)->rect;},[](void* i,void* v){static_cast<Batch1147LiveElement*>(i)->rect=*static_cast<Salix::Rect*>(v);}); Salix::PropertyHandleLive h(p,&e);
         const Salix::Rect value(-3,4,33,47); h.set_value(Salix::PropertyValue{value}); CHECK(std::get<Salix::Rect>(h.get_value())==value);
     }
+    // QA-006 teaching: GlmMat4 getter copies the live 4x4 value, while PropertyHandleLive::set_value intentionally has no matrix write path; no GPU matrix upload occurs.
+    // Observable (CHECK): std::get<glm::mat4>(h.get_value())[0][0]==doctest::Approx(3.347f).
     TEST_CASE("batch3347 matrix handle reads latest live storage mutation while remaining write protected") {
         Batch1147LiveElement e; auto p=batch1147_property("matrix",Salix::PropertyType::GlmMat4,[](void* i){return &static_cast<Batch1147LiveElement*>(i)->matrix;},[](void* i,void* v){static_cast<Batch1147LiveElement*>(i)->matrix=*static_cast<glm::mat4*>(v);}); Salix::PropertyHandleLive h(p,&e);
         e.matrix[0][0]=3.347f; CHECK(std::get<glm::mat4>(h.get_value())[0][0]==doctest::Approx(3.347f)); h.set_value(Salix::PropertyValue{glm::mat4(9.f)}); CHECK(e.matrix[0][0]==doctest::Approx(3.347f));
     }
 }
 TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch3747") {
+    // QA-006 teaching: Null instance or absent callback yields neutral read or ignored write; no borrowed pointer may be dereferenced without the getter result.
+    // Observable (CHECK): std::holds_alternative<int>(value).
     TEST_CASE("batch3747 null integer getter result returns default variant without dereference") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -645,6 +768,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch3747") {
         CHECK(std::get<int>(value) == 0);
     }
 
+    // QA-006 teaching: Null instance or absent callback yields neutral read or ignored write; no borrowed pointer may be dereferenced without the getter result.
+    // Observable (CHECK): std::holds_alternative<int>(value).
     TEST_CASE("batch3747 null Vector3 getter result returns default variant without dereference") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -657,6 +782,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch3747") {
         CHECK(std::get<int>(value) == 0);
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<int>(handle.get_value()) == element.enum_class_value.
     TEST_CASE("batch3747 successful EnumClass getter is invoked exactly once per read") {
         Batch1147LiveElement element;
         int calls = 0;
@@ -674,6 +801,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch3747") {
         CHECK(calls == 2);
     }
 
+    // QA-006 teaching: Unsupported PropertyType is rejected before invoking a getter; the test-only bypass exercises the final neutral fallback. No setter is installed by the handle for unsupported types.
+    // Observable (CHECK): std::get<int>(value) == 0.
     TEST_CASE("batch3747 unsupported Class type returns default without invoking getter") {
         Batch1147LiveElement element;
         int calls = 0;
@@ -687,6 +816,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch3747") {
         CHECK(calls == 0);
     }
 
+    // QA-006 teaching: Unsupported PropertyType is rejected before invoking a getter; the test-only bypass exercises the final neutral fallback. No setter is installed by the handle for unsupported types.
+    // Observable (CHECK): std::get<int>(handle.get_value()) == 0.
     TEST_CASE("batch3747 unsupported Struct type returns default without invoking getter") {
         Batch1147LiveElement element;
         int calls = 0;
@@ -699,6 +830,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch3747") {
         CHECK(calls == 0);
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): value == 0.0f.
     TEST_CASE("batch3747 float handle preserves negative zero sign bit") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -712,6 +845,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch3747") {
         CHECK(std::signbit(value));
     }
 
+    // QA-006 teaching: Null instance or absent callback yields neutral read or ignored write; no borrowed pointer may be dereferenced without the getter result.
+    // Observable (CHECK): std::get<std::string>(handle.get_value()) == value.
     TEST_CASE("batch3747 string handle preserves multiline text with embedded null bytes") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -725,6 +860,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch3747") {
         CHECK(element.text.size() == value.size());
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<Salix::Point>(handle.get_value()) == value.
     TEST_CASE("batch3747 Point handle preserves signed integer limits") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -737,6 +874,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch3747") {
         CHECK(std::get<Salix::Point>(handle.get_value()) == value);
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<Salix::Rect>(handle.get_value()) == value.
     TEST_CASE("batch3747 Rect handle preserves signed integer boundary channels") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -749,6 +888,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch3747") {
         CHECK(std::get<Salix::Rect>(handle.get_value()) == value);
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): roundtrip.b == doctest::Approx(0.5f).
     TEST_CASE("batch3747 Color handle transports nonfinite diagnostic channels without normalization") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -773,6 +914,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch3747") {
 }
 
 TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4147") {
+    // QA-006 teaching: PropertyHandle retains the supplied descriptor by value; subsequent get/set operates on the borrowed instance and does not replace metadata.
+    // Observable (CHECK): handle.get_contained_type_info() == &contained.
     TEST_CASE("batch4147 contained type metadata pointer is preserved exactly") {
         Batch1147LiveElement element;
         Salix::TypeInfo contained;
@@ -786,6 +929,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4147") {
         CHECK(handle.get_contained_type_info() == &contained);
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<int>(handle.get_value()) == -4147.
     TEST_CASE("batch4147 existing handle observes external integer storage mutation") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -797,6 +942,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4147") {
         CHECK(std::get<int>(handle.get_value()) == -4147);
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK_FALSE): std::get<bool>(handle.get_value()).
     TEST_CASE("batch4147 boolean handle supports repeated false true false transitions") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -810,6 +957,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4147") {
         CHECK_FALSE(std::get<bool>(handle.get_value()));
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): element.enum_class_value == -4147.
     TEST_CASE("batch4147 EnumClass handle roundtrips signed integer storage") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -822,6 +971,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4147") {
         CHECK(std::get<int>(handle.get_value()) == -4147);
     }
 
+    // QA-006 teaching: The bridge tests std::holds_alternative for the declared PropertyType before invoking set_data. A wrong variant is ignored, not coerced into a different type or passed to a void* callback.
+    // Observable (CHECK): element.vector2 == before.
     TEST_CASE("batch4147 Vector2 handle rejects mismatched string write") {
         Batch1147LiveElement element;
         const auto before = element.vector2;
@@ -834,6 +985,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4147") {
         CHECK(element.vector2 == before);
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<std::string>(handle.get_value()) == element.text.
     TEST_CASE("batch4147 string handle observes external multiline replacement") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -845,6 +998,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4147") {
         CHECK(std::get<std::string>(handle.get_value()) == element.text);
     }
 
+    // QA-006 teaching: Null instance or absent callback yields neutral read or ignored write; no borrowed pointer may be dereferenced without the getter result.
+    // Observable (CHECK): element.integer == before.
     TEST_CASE("batch4147 missing setter leaves live integer untouched") {
         Batch1147LiveElement element;
         Salix::Property property;
@@ -857,6 +1012,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4147") {
         CHECK(element.integer == before);
     }
 
+    // QA-006 teaching: Null instance or absent callback yields neutral read or ignored write; no borrowed pointer may be dereferenced without the getter result.
+    // Observable (CHECK): std::holds_alternative<int>(value).
     TEST_CASE("batch4147 null Color getter safely returns default variant") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -869,6 +1026,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4147") {
         CHECK(std::get<int>(value) == 0);
     }
 
+    // QA-006 teaching: GlmMat4 getter copies the live 4x4 value, while PropertyHandleLive::set_value intentionally has no matrix write path; no GPU matrix upload occurs.
+    // Observable (CHECK): std::get<glm::mat4>(handle.get_value())[2][1] == doctest::Approx(41.47f).
     TEST_CASE("batch4147 matrix reads external mutation while matrix setter remains intentionally ignored") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -882,6 +1041,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4147") {
         CHECK(element.matrix[2][1] == doctest::Approx(41.47f));
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<int>(integer.get_value()) == 4147.
     TEST_CASE("batch4147 two handles over same instance update independent properties") {
         Batch1147LiveElement element;
         auto int_property = batch1147_property(
@@ -902,6 +1063,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4147") {
 }
 
 TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4547") {
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<int>(handle.get_value()) == (std::numeric_limits<int>::min)().
     TEST_CASE("batch4547 integer handle preserves signed minimum and maximum assignments") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -915,6 +1078,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4547") {
         CHECK(std::get<int>(handle.get_value()) == (std::numeric_limits<int>::max)());
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<std::uint64_t>(handle.get_value()) == value.
     TEST_CASE("batch4547 uint64 handle preserves maximum unsigned assignment") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -927,6 +1092,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4547") {
         CHECK(std::get<std::uint64_t>(handle.get_value()) == value);
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::isinf(value).
     TEST_CASE("batch4547 float handle transports positive infinity unchanged") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -940,6 +1107,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4547") {
         CHECK(value > 0.0f);
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): element.vector3 == value.
     TEST_CASE("batch4547 Vector3 handle copies complete replacement value") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -953,6 +1122,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4547") {
         CHECK(std::get<Salix::Vector3>(handle.get_value()) == value);
     }
 
+    // QA-006 teaching: The bridge tests std::holds_alternative for the declared PropertyType before invoking set_data. A wrong variant is ignored, not coerced into a different type or passed to a void* callback.
+    // Observable (CHECK): element.color == before.
     TEST_CASE("batch4547 Color handle rejects mismatched Vector2 write") {
         Batch1147LiveElement element;
         const auto before = element.color;
@@ -965,6 +1136,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4547") {
         CHECK(element.color == before);
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): element.enum_value == -4547.
     TEST_CASE("batch4547 Enum handle roundtrips negative integer storage") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -977,6 +1150,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4547") {
         CHECK(std::get<int>(handle.get_value()) == -4547);
     }
 
+    // QA-006 teaching: Null instance or absent callback yields neutral read or ignored write; no borrowed pointer may be dereferenced without the getter result.
+    // Observable (CHECK): std::holds_alternative<int>(value).
     TEST_CASE("batch4547 null getter result returns default variant without mutating live state") {
         Batch1147LiveElement element;
         const int before = element.integer;
@@ -991,6 +1166,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4547") {
         CHECK(element.integer == before);
     }
 
+    // QA-006 teaching: Unsupported PropertyType is rejected before invoking a getter; the test-only bypass exercises the final neutral fallback. No setter is installed by the handle for unsupported types.
+    // Observable (CHECK): setter_calls == 0.
     TEST_CASE("batch4547 unsupported Struct setter never invokes supplied setter callback") {
         Batch1147LiveElement element;
         int setter_calls = 0;
@@ -1003,6 +1180,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4547") {
         CHECK(setter_calls == 0);
     }
 
+    // QA-006 teaching: GlmMat4 getter copies the live 4x4 value, while PropertyHandleLive::set_value intentionally has no matrix write path; no GPU matrix upload occurs.
+    // Observable (CHECK): setter_calls == 0.
     TEST_CASE("batch4547 matrix setter remains intentionally disabled even when callback exists") {
         Batch1147LiveElement element;
         int setter_calls = 0;
@@ -1017,6 +1196,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4547") {
         CHECK(element.matrix == before);
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<int>(first_handle.get_value()) == 45.
     TEST_CASE("batch4547 handles bound to separate instances never cross mutate storage") {
         Batch1147LiveElement first;
         Batch1147LiveElement second;
@@ -1034,6 +1215,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4547") {
 }
 
 TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4747") {
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK_FALSE): std::get<bool>(handle.get_value()).
     TEST_CASE("batch4747 bool handle roundtrips both logical states") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -1047,6 +1230,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4747") {
         CHECK_FALSE(std::get<bool>(handle.get_value()));
     }
 
+    // QA-006 teaching: Null instance or absent callback yields neutral read or ignored write; no borrowed pointer may be dereferenced without the getter result.
+    // Observable (CHECK): restored == value.
     TEST_CASE("batch4747 string handle preserves embedded null bytes") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -1061,6 +1246,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4747") {
         CHECK(restored.size() == value.size());
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<Salix::Vector2>(handle.get_value()) == Salix::Vector2(-47.47f, 74.74f).
     TEST_CASE("batch4747 Vector2 handle copies signed replacement without aliasing caller") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -1074,6 +1261,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4747") {
         CHECK(std::get<Salix::Vector2>(handle.get_value()) == Salix::Vector2(-47.47f, 74.74f));
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<Salix::Point>(handle.get_value()) == value.
     TEST_CASE("batch4747 Point handle preserves ordinary signed coordinates") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -1086,6 +1275,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4747") {
         CHECK(std::get<Salix::Point>(handle.get_value()) == value);
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<Salix::Rect>(handle.get_value()) == value.
     TEST_CASE("batch4747 Rect handle preserves signed extents exactly") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -1098,6 +1289,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4747") {
         CHECK(std::get<Salix::Rect>(handle.get_value()) == value);
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<Salix::Color>(handle.get_value()) == value.
     TEST_CASE("batch4747 Color handle preserves out of range diagnostic channels") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -1110,6 +1303,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4747") {
         CHECK(std::get<Salix::Color>(handle.get_value()) == value);
     }
 
+    // QA-006 teaching: The bridge tests std::holds_alternative for the declared PropertyType before invoking set_data. A wrong variant is ignored, not coerced into a different type or passed to a void* callback.
+    // Observable (CHECK): element.identifier == before.
     TEST_CASE("batch4747 UInt64 handle ignores mismatched signed integer write") {
         Batch1147LiveElement element;
         const auto before = element.identifier;
@@ -1122,6 +1317,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4747") {
         CHECK(element.identifier == before);
     }
 
+    // QA-006 teaching: The bridge tests std::holds_alternative for the declared PropertyType before invoking set_data. A wrong variant is ignored, not coerced into a different type or passed to a void* callback.
+    // Observable (CHECK): element.enum_class_value == before.
     TEST_CASE("batch4747 EnumClass handle ignores mismatched string write") {
         Batch1147LiveElement element;
         const int before = element.enum_class_value;
@@ -1134,6 +1331,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4747") {
         CHECK(element.enum_class_value == before);
     }
 
+    // QA-006 teaching: Unsupported PropertyType is rejected before invoking a getter; the test-only bypass exercises the final neutral fallback. No setter is installed by the handle for unsupported types.
+    // Observable (CHECK): getter_calls == 0.
     TEST_CASE("batch4747 unsupported Class read never invokes supplied getter") {
         Batch1147LiveElement element;
         int getter_calls = 0;
@@ -1148,6 +1347,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4747") {
         CHECK(std::get<int>(value) == 0);
     }
 
+    // QA-006 teaching: Unsupported PropertyType is rejected before invoking a getter; the test-only bypass exercises the final neutral fallback. No setter is installed by the handle for unsupported types.
+    // Observable (CHECK): setter_calls == 0.
     TEST_CASE("batch4747 unsupported Class write never invokes supplied setter") {
         Batch1147LiveElement element;
         int setter_calls = 0;
@@ -1162,6 +1363,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch4747") {
 }
 
 TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch5247") {
+    // QA-006 teaching: The bridge tests std::holds_alternative for the declared PropertyType before invoking set_data. A wrong variant is ignored, not coerced into a different type or passed to a void* callback.
+    // Observable (CHECK): element.integer == 4.
     TEST_CASE("batch5247 integer handle ignores mismatched floating write") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -1173,6 +1376,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch5247") {
         CHECK(element.integer == 4);
     }
 
+    // QA-006 teaching: The bridge tests std::holds_alternative for the declared PropertyType before invoking set_data. A wrong variant is ignored, not coerced into a different type or passed to a void* callback.
+    // Observable (CHECK): element.scalar == doctest::Approx(1.5f).
     TEST_CASE("batch5247 float handle ignores mismatched integer write") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -1184,6 +1389,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch5247") {
         CHECK(element.scalar == doctest::Approx(1.5f));
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK_FALSE): std::get<bool>(handle.get_value()).
     TEST_CASE("batch5247 bool handle supports false true false sequence") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -1197,6 +1404,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch5247") {
         CHECK_FALSE(std::get<bool>(handle.get_value()));
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<std::string>(handle.get_value()) == value.
     TEST_CASE("batch5247 string handle preserves multiline whitespace rich value") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -1209,6 +1418,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch5247") {
         CHECK(std::get<std::string>(handle.get_value()) == value);
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<Salix::Vector3>(handle.get_value()) == value.
     TEST_CASE("batch5247 Vector3 handle preserves signed components exactly") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -1221,6 +1432,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch5247") {
         CHECK(std::get<Salix::Vector3>(handle.get_value()) == value);
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<int>(handle.get_value()) == -5247.
     TEST_CASE("batch5247 enum handle stores signed integer value through generic bridge") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -1232,6 +1445,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch5247") {
         CHECK(std::get<int>(handle.get_value()) == -5247);
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<int>(handle.get_value()) == 5247.
     TEST_CASE("batch5247 enum class handle stores signed integer value through generic bridge") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -1243,6 +1458,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch5247") {
         CHECK(std::get<int>(handle.get_value()) == 5247);
     }
 
+    // QA-006 teaching: GlmMat4 getter copies the live 4x4 value, while PropertyHandleLive::set_value intentionally has no matrix write path; no GPU matrix upload occurs.
+    // Observable (CHECK): before[3][0] == doctest::Approx(5.247f).
     TEST_CASE("batch5247 matrix handle reads live matrix but intentionally ignores writes") {
         Batch1147LiveElement element;
         element.matrix[3][0] = 5.247f;
@@ -1259,6 +1476,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch5247") {
         CHECK(std::get<glm::mat4>(handle.get_value())[3][0] == doctest::Approx(5.247f));
     }
 
+    // QA-006 teaching: Null instance or absent callback yields neutral read or ignored write; no borrowed pointer may be dereferenced without the getter result.
+    // Observable (CHECK): std::holds_alternative<int>(value).
     TEST_CASE("batch5247 null getter result returns default variant without invoking setter") {
         Batch1147LiveElement element;
         int setter_calls = 0;
@@ -1273,6 +1492,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch5247") {
         CHECK(setter_calls == 0);
     }
 
+    // QA-006 teaching: PropertyHandle retains the supplied descriptor by value; subsequent get/set operates on the borrowed instance and does not replace metadata.
+    // Observable (CHECK): handle.get_name() == "metadata5247".
     TEST_CASE("batch5247 handle metadata remains immutable after live value mutations") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -1292,6 +1513,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch5247") {
 }
 
 TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch5747") {
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<int>(handle.get_value()) == value.
     TEST_CASE("batch5747 integer handle roundtrips minimum signed value") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -1304,6 +1527,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch5747") {
         CHECK(std::get<int>(handle.get_value()) == value);
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<std::uint64_t>(handle.get_value()) == value.
     TEST_CASE("batch5747 uint64 handle roundtrips maximum value") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -1316,6 +1541,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch5747") {
         CHECK(std::get<std::uint64_t>(handle.get_value()) == value);
     }
 
+    // QA-006 teaching: Null instance or absent callback yields neutral read or ignored write; no borrowed pointer may be dereferenced without the getter result.
+    // Observable (CHECK): std::get<std::string>(handle.get_value()) == value.
     TEST_CASE("batch5747 string handle preserves embedded null bytes") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -1329,6 +1556,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch5747") {
         CHECK(std::get<std::string>(handle.get_value()).size() == value.size());
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<Salix::Vector2>(handle.get_value()) == value.
     TEST_CASE("batch5747 Vector2 handle preserves signed finite components") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -1341,6 +1570,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch5747") {
         CHECK(std::get<Salix::Vector2>(handle.get_value()) == value);
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): result.x == -57.
     TEST_CASE("batch5747 Point handle preserves signed integer coordinates") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -1355,6 +1586,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch5747") {
         CHECK(result.y == 47);
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<Salix::Color>(handle.get_value()) == value.
     TEST_CASE("batch5747 Color handle preserves all channels") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -1367,6 +1600,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch5747") {
         CHECK(std::get<Salix::Color>(handle.get_value()) == value);
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<Salix::Rect>(handle.get_value()) == value.
     TEST_CASE("batch5747 Rect handle preserves signed geometry") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -1379,6 +1614,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch5747") {
         CHECK(std::get<Salix::Rect>(handle.get_value()) == value);
     }
 
+    // QA-006 teaching: The getter casts the reflected void* only according to declared type, returns a PropertyValue copy, and matching setter passes a temporary typed copy synchronously. Enum and EnumClass use integer alternatives.
+    // Observable (CHECK): std::get<int>(handle.get_value()) == -5747.
     TEST_CASE("batch5747 enum class bridge preserves negative integer value") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -1390,6 +1627,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch5747") {
         CHECK(std::get<int>(handle.get_value()) == -5747);
     }
 
+    // QA-006 teaching: Unsupported PropertyType is rejected before invoking a getter; the test-only bypass exercises the final neutral fallback. No setter is installed by the handle for unsupported types.
+    // Observable (CHECK): getter_calls == 0.
     TEST_CASE("batch5747 unsupported Struct access never invokes callbacks") {
         Batch1147LiveElement element;
         int getter_calls = 0;
@@ -1407,6 +1646,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch5747") {
         CHECK(std::get<int>(value) == 0);
     }
 
+    // QA-006 teaching: PropertyHandle retains the supplied descriptor by value; subsequent get/set operates on the borrowed instance and does not replace metadata.
+    // Observable (CHECK): handle.get_name() == "metadata5747".
     TEST_CASE("batch5747 metadata remains stable after repeated value writes") {
         Batch1147LiveElement element;
         auto property = batch1147_property(
@@ -1428,6 +1669,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch5747") {
 
 
 TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch8478") {
+    // QA-006 teaching: Unsupported PropertyType is rejected before invoking a getter; the test-only bypass exercises the final neutral fallback. No setter is installed by the handle for unsupported types.
+    // Observable (CHECK): std::holds_alternative<int>(value).
     TEST_CASE("batch8478 invalid property type read reaches live fallback before getter") {
         Batch1147LiveElement element;
         bool getter_called = false;
@@ -1448,6 +1691,8 @@ TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch8478") {
 }
 
 TEST_SUITE("Salix::reflection::PropertyHandleLiveBatch9378") {
+    // QA-006 teaching: The test-only bypass allows an unsupported declared type to reach the getter exactly once, then exercises the final neutral variant fallback; normal unsupported reads reject before callback invocation.
+    // Observable (CHECK): getter_calls == 1.
     TEST_CASE("batch9378 bypassed unsupported type guard reaches final getter fallback") {
         Batch1147LiveElement element;
         int getter_calls = 0;

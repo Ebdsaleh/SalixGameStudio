@@ -1,3 +1,4 @@
+// QA-006 suite contract: ByteMirror owns process-wide type/constructor metadata. Flattened property lists visit derived fields before ancestor fields. Factory results are newly allocated Elements; live handles borrow Element, YAML handles borrow the node; neither owns the target. Tests of custom reflection and canonical built-ins are registry/typed property contracts, not gameplay or scripting acceptance.
 #include <doctest.h>
 #include <Salix/reflection/ByteMirror.h>
 #include <Salix/reflection/PropertyHandle.h>
@@ -30,6 +31,8 @@ bool batch1147_has_property(const std::vector<Salix::Property>& properties, cons
 }
 
 TEST_SUITE("Salix::reflection::ByteMirrorBatch1147") {
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): element->name == "Element".
     TEST_CASE("register all types exposes canonical base and concrete reflection records") {
         Salix::ByteMirror::register_all_types();
         const auto* element = Salix::ByteMirror::get_type_info(typeid(Salix::Element));
@@ -46,6 +49,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch1147") {
         CHECK(camera->name == "Camera");
     }
 
+    // QA-006 teaching: Registry lookups distinguish absent type/name from registered descriptors; null metadata and unknown dynamic type must not fabricate a valid property handle.
+    // Observable (CHECK): Salix::ByteMirror::get_type_info_by_name("") == nullptr.
     TEST_CASE("name lookup rejects empty and unknown names while finding registered types") {
         Salix::ByteMirror::register_all_types();
         CHECK(Salix::ByteMirror::get_type_info_by_name("") == nullptr);
@@ -56,6 +61,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch1147") {
         CHECK(*transform->type_index == std::type_index(typeid(Salix::Transform)));
     }
 
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (CHECK): properties.front().name == "position".
     TEST_CASE("transform reflection inherits Element properties after its own transform fields") {
         Salix::ByteMirror::register_all_types();
         const auto* transform = Salix::ByteMirror::get_type_info(typeid(Salix::Transform));
@@ -71,6 +78,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch1147") {
         CHECK(properties.front().name == "position");
     }
 
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (CHECK): std::find(sprite->derived_properties.begin(), sprite->derived_properties.end(), "width") != sprite->derived_properties.end().
     TEST_CASE("sprite reflection advertises derived dimensions and inherited element identity") {
         Salix::ByteMirror::register_all_types();
         const auto* sprite = Salix::ByteMirror::get_type_info(typeid(Salix::Sprite2D));
@@ -84,6 +93,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch1147") {
         CHECK(batch1147_has_property(properties, "name"));
     }
 
+    // QA-006 teaching: Constructor registry maps exact class name to a factory. Unknown name returns null; a valid result is a newly allocated Element, whose caller must manage ownership.
+    // Observable (CHECK): dynamic_cast<Salix::Transform*>(transform.get()) != nullptr.
     TEST_CASE("registered element constructors create the requested concrete runtime types") {
         Salix::ByteMirror::register_all_types();
         std::unique_ptr<Salix::Element> transform(Salix::ByteMirror::create_element_by_name("Transform"));
@@ -98,6 +109,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch1147") {
         CHECK(dynamic_cast<Salix::CppScript*>(script.get()) != nullptr);
     }
 
+    // QA-006 teaching: Constructor registry maps exact class name to a factory. Unknown name returns null; a valid result is a newly allocated Element, whose caller must manage ownership.
+    // Observable (CHECK): Salix::ByteMirror::create_element_by_name("Batch1147UnknownConstructor") == nullptr.
     TEST_CASE("constructor registry returns null for unknown names and supports custom constructors") {
         CHECK(Salix::ByteMirror::create_element_by_name("Batch1147UnknownConstructor") == nullptr);
         Salix::ByteMirror::register_constructor(
@@ -109,6 +122,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch1147") {
         CHECK(std::string(created->get_class_name()) == "Batch1147UnregisteredElement");
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): Salix::ByteMirror::create_handles_for(nullptr).empty().
     TEST_CASE("live handle creation rejects null and unregistered dynamic element types") {
         Salix::ByteMirror::register_all_types();
         CHECK(Salix::ByteMirror::create_handles_for(nullptr).empty());
@@ -116,6 +131,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch1147") {
         CHECK(Salix::ByteMirror::create_handles_for(&unregistered).empty());
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): std::find(names.begin(), names.end(), "position") != names.end().
     TEST_CASE("live handle creation for Transform includes own and inherited property handles") {
         Salix::ByteMirror::register_all_types();
         Salix::Transform transform;
@@ -134,6 +151,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch1147") {
         CHECK(std::find(names.begin(), names.end(), "visible") != names.end());
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK_FALSE): std::get<bool>(visible).
     TEST_CASE("property value lookup reads inherited Element identity name and visibility") {
         Salix::ByteMirror::register_all_types();
         Salix::Transform transform;
@@ -149,6 +168,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch1147") {
         CHECK(std::get<int>(Salix::ByteMirror::get_property_value(&transform, "missing")) == 0);
     }
 
+    // QA-006 teaching: Constructor registry maps exact class name to a factory. Unknown name returns null; a valid result is a newly allocated Element, whose caller must manage ownership.
+    // Observable (REQUIRE_MESSAGE): element != nullptr, "Factory failed to create ", name.
     TEST_CASE("factory class names match their canonical reflection registration keys") {
         Salix::ByteMirror::register_all_types();
         const char* names[] = {"Transform", "Sprite2D", "Camera", "BoxCollider", "CppScript"};
@@ -160,6 +181,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch1147") {
         }
     }
 
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (CHECK): transform->ancestor->name == "Element".
     TEST_CASE("Transform TypeInfo explicitly links Element as its reflection ancestor") {
         Salix::ByteMirror::register_all_types();
         const Salix::TypeInfo* transform = Salix::ByteMirror::get_type_info_by_name("Transform");
@@ -170,6 +193,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch1147") {
         CHECK(*transform->ancestor->type_index == std::type_index(typeid(Salix::Element)));
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): position.x == doctest::Approx(10.0f).
     TEST_CASE("Transform reflected position returns the current Vector3 value") {
         Salix::ByteMirror::register_all_types();
         Salix::Transform transform;
@@ -185,6 +210,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch1147") {
         CHECK(position.z == doctest::Approx(30.0f));
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): std::get<Salix::Vector3>(value) == Salix::Vector3(4.0f, 5.0f, 6.0f).
     TEST_CASE("Transform position live handle exposes the current Vector3 through type erasure") {
         Salix::ByteMirror::register_all_types();
         Salix::Transform transform;
@@ -201,6 +228,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch1147") {
         CHECK(std::get<Salix::Vector3>(value) == Salix::Vector3(4.0f, 5.0f, 6.0f));
     }
 
+    // QA-006 teaching: Descriptor type, UIHint and contained TypeInfo are reflection data used by typed editors, independent of whether a runtime asset or ImGui widget is loaded.
+    // Observable (CHECK): it->type == Salix::PropertyType::EnumClass.
     TEST_CASE("Camera projection mode reflection carries EnumClass metadata for ProjectionMode") {
         Salix::ByteMirror::register_all_types();
         const Salix::TypeInfo* camera = Salix::ByteMirror::get_type_info_by_name("Camera");
@@ -219,6 +248,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch1147") {
         CHECK(*it->contained_type_info->type_index == std::type_index(typeid(Salix::ProjectionMode)));
     }
 
+    // QA-006 teaching: Descriptor type, UIHint and contained TypeInfo are reflection data used by typed editors, independent of whether a runtime asset or ImGui widget is loaded.
+    // Observable (CHECK): it->type == Salix::PropertyType::String.
     TEST_CASE("Sprite2D texture path reflection carries the ImageFile UI hint") {
         Salix::ByteMirror::register_all_types();
         const Salix::TypeInfo* sprite = Salix::ByteMirror::get_type_info_by_name("Sprite2D");
@@ -235,6 +266,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch1147") {
         CHECK_FALSE(it->is_read_only);
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): std::get<int>((*it)->get_value()) == 0.
     TEST_CASE("Sprite2D derived width is read only and ignores attempted handle writes") {
         Salix::ByteMirror::register_all_types();
         Salix::Sprite2D sprite;
@@ -253,6 +286,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch1147") {
         CHECK(std::get<int>(Salix::ByteMirror::get_property_value(&sprite, "width")) == 0);
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): before[0][0] == doctest::Approx(1.0f).
     TEST_CASE("Camera view matrix live handle ignores writes to the read only reflected matrix") {
         Salix::ByteMirror::register_all_types();
         Salix::Camera camera;
@@ -274,6 +309,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch1147") {
         CHECK(after[1][1] == doctest::Approx(1.0f));
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): camera.get_projection_mode() == Salix::ProjectionMode::Orthographic.
     TEST_CASE("Camera projection mode live handle writes the reflected Orthographic enum value") {
         Salix::ByteMirror::register_all_types();
         Salix::Camera camera;
@@ -290,6 +327,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch1147") {
         CHECK(std::get<int>((*it)->get_value()) == orthographic);
     }
 
+    // QA-006 teaching: YAML handle construction looks up registered property metadata and existing authored keys; unknown type/absent key must not invent reflected fields. Handles borrow the node.
+    // Observable (CHECK): std::find(names.begin(), names.end(), "name") != names.end().
     TEST_CASE("YAML handle creation selects known present properties and skips unknown elements") {
         Salix::ByteMirror::register_all_types();
         YAML::Node entity;
@@ -329,6 +368,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch1147") {
 }
 
 TEST_SUITE("Salix::reflection::ByteMirrorBatch2347") {
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (REQUIRE): Salix::ByteMirror::get_type_info_by_name("Transform")!=nullptr.
     TEST_CASE("batch2347 repeated register all types remains idempotently queryable") {
         Salix::ByteMirror::register_all_types(); Salix::ByteMirror::register_all_types();
         REQUIRE(Salix::ByteMirror::get_type_info_by_name("Transform")!=nullptr);
@@ -337,38 +378,56 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch2347") {
         REQUIRE(Salix::ByteMirror::get_type_info_by_name("BoxCollider")!=nullptr);
         REQUIRE(Salix::ByteMirror::get_type_info_by_name("CppScript")!=nullptr);
     }
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (CHECK): info->ancestor->name=="Element".
     TEST_CASE("batch2347 BoxCollider reflection links Element ancestor and size property") {
         Salix::ByteMirror::register_all_types(); const auto* info=Salix::ByteMirror::get_type_info_by_name("BoxCollider"); REQUIRE(info!=nullptr); REQUIRE(info->ancestor!=nullptr); CHECK(info->ancestor->name=="Element");
         const auto props=Salix::ByteMirror::get_all_properties_for_type(info); CHECK(batch1147_has_property(props,"size")); CHECK(batch1147_has_property(props,"id")); CHECK(batch1147_has_property(props,"name")); CHECK(batch1147_has_property(props,"visible"));
     }
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (REQUIRE): info!=nullptr.
     TEST_CASE("batch2347 CppScript reflection includes script name and inherited element properties") {
         Salix::ByteMirror::register_all_types(); const auto* info=Salix::ByteMirror::get_type_info_by_name("CppScript"); REQUIRE(info!=nullptr);
         const auto props=Salix::ByteMirror::get_all_properties_for_type(info); CHECK(batch1147_has_property(props,"script_name")); CHECK(batch1147_has_property(props,"name")); CHECK(batch1147_has_property(props,"visible")); CHECK(batch1147_has_property(props,"id"));
     }
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (CHECK): Salix::ByteMirror::get_all_properties_for_type(nullptr).empty().
     TEST_CASE("batch2347 null TypeInfo produces an empty flattened property list") {
         CHECK(Salix::ByteMirror::get_all_properties_for_type(nullptr).empty());
     }
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): std::find(names.begin(),names.end(),"size")!=names.end().
     TEST_CASE("batch2347 BoxCollider live handles expose size and inherited metadata") {
         Salix::ByteMirror::register_all_types(); Salix::BoxCollider collider; auto handles=Salix::ByteMirror::create_handles_for(&collider); std::vector<std::string> names;
         for(const auto& h:handles){REQUIRE(h!=nullptr); names.push_back(h->get_name());}
         CHECK(std::find(names.begin(),names.end(),"size")!=names.end()); CHECK(std::find(names.begin(),names.end(),"name")!=names.end()); CHECK(std::find(names.begin(),names.end(),"visible")!=names.end());
     }
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): std::get<Salix::Vector3>(value)==Salix::Vector3(2.f,4.f,8.f).
     TEST_CASE("batch2347 BoxCollider reflected size follows live object mutation") {
         Salix::ByteMirror::register_all_types(); Salix::BoxCollider collider; collider.set_size(Salix::Vector3(2.f,4.f,8.f));
         const auto value=Salix::ByteMirror::get_property_value(&collider,"size"); REQUIRE(std::holds_alternative<Salix::Vector3>(value)); CHECK(std::get<Salix::Vector3>(value)==Salix::Vector3(2.f,4.f,8.f));
     }
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): script.get_script_name()=="Batch2347Script".
     TEST_CASE("batch2347 CppScript script name can be changed through reflected live handle") {
         Salix::ByteMirror::register_all_types(); Salix::CppScript script; auto handles=Salix::ByteMirror::create_handles_for(&script);
         auto it=std::find_if(handles.begin(),handles.end(),[](const auto& h){return h&&h->get_name()=="script_name";}); REQUIRE(it!=handles.end());
         (*it)->set_value(Salix::PropertyValue{std::string("Batch2347Script")}); CHECK(script.get_script_name()=="Batch2347Script"); CHECK(std::get<std::string>((*it)->get_value())=="Batch2347Script");
     }
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): std::get<int>(value)==static_cast<int>(Salix::ProjectionMode::Orthographic).
     TEST_CASE("batch2347 Camera projection mode property value reflects latest enum selection") {
         Salix::ByteMirror::register_all_types(); Salix::Camera camera; camera.set_projection_mode(Salix::ProjectionMode::Orthographic);
         const auto value=Salix::ByteMirror::get_property_value(&camera,"projection_mode"); REQUIRE(std::holds_alternative<int>(value)); CHECK(std::get<int>(value)==static_cast<int>(Salix::ProjectionMode::Orthographic));
     }
+    // QA-006 teaching: Constructor registry maps exact class name to a factory. Unknown name returns null; a valid result is a newly allocated Element, whose caller must manage ownership.
+    // Observable (CHECK): Salix::ByteMirror::create_element_by_name("")==nullptr.
     TEST_CASE("batch2347 empty and unknown constructor names return null") {
         Salix::ByteMirror::register_all_types(); CHECK(Salix::ByteMirror::create_element_by_name("")==nullptr); CHECK(Salix::ByteMirror::create_element_by_name("Batch2347Missing")==nullptr);
     }
+    // QA-006 teaching: YAML handle construction looks up registered property metadata and existing authored keys; unknown type/absent key must not invent reflected fields. Handles borrow the node.
+    // Observable (CHECK): std::find(names.begin(),names.end(),"name")!=names.end().
     TEST_CASE("batch2347 YAML BoxCollider handles include only properties present in node") {
         Salix::ByteMirror::register_all_types(); YAML::Node entity,properties; properties["name"]="YamlCollider"; properties["size"]["x"]=1.f; properties["size"]["y"]=2.f; properties["size"]["z"]=3.f; YAML::Node wrapper; wrapper["BoxCollider"]=properties; entity["elements"].push_back(wrapper);
         auto handles=Salix::ByteMirror::create_handles_for_yaml(&entity); std::vector<std::string> names; for(const auto& h:handles){REQUIRE(h!=nullptr); names.push_back(h->get_name());}
@@ -384,27 +443,37 @@ public:
 }
 
 TEST_SUITE("Salix::reflection::ByteMirrorBatch2647") {
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): info->name=="Element".
     TEST_CASE("batch2647 registered Element type is retrievable directly by type index") {
         Salix::ByteMirror::register_all_types();
         const auto* info=Salix::ByteMirror::get_type_info(typeid(Salix::Element));
         REQUIRE(info!=nullptr); CHECK(info->name=="Element"); CHECK(info->ancestor==nullptr);
     }
+    // QA-006 teaching: Descriptor type, UIHint and contained TypeInfo are reflection data used by typed editors, independent of whether a runtime asset or ImGui widget is loaded.
+    // Observable (CHECK): Salix::ByteMirror::get_type_info(typeid(int))==nullptr.
     TEST_CASE("batch2647 unknown native type has no reflection metadata") {
         Salix::ByteMirror::register_all_types();
         CHECK(Salix::ByteMirror::get_type_info(typeid(int))==nullptr);
         CHECK(Salix::ByteMirror::get_type_info(typeid(Batch2647UnregisteredElement))==nullptr);
     }
+    // QA-006 teaching: Registry lookups distinguish absent type/name from registered descriptors; null metadata and unknown dynamic type must not fabricate a valid property handle.
+    // Observable (CHECK): Salix::ByteMirror::get_type_info_by_name("transform")==nullptr.
     TEST_CASE("batch2647 type name lookup is exact and case sensitive") {
         Salix::ByteMirror::register_all_types();
         REQUIRE(Salix::ByteMirror::get_type_info_by_name("Transform")!=nullptr);
         CHECK(Salix::ByteMirror::get_type_info_by_name("transform")==nullptr);
         CHECK(Salix::ByteMirror::get_type_info_by_name(" Transform ")==nullptr);
     }
+    // QA-006 teaching: Constructor registry maps exact class name to a factory. Unknown name returns null; a valid result is a newly allocated Element, whose caller must manage ownership.
+    // Observable (CHECK): std::string(created->get_class_name())=="Transform".
     TEST_CASE("batch2647 custom constructor registration creates requested concrete element") {
         Salix::ByteMirror::register_constructor("Batch2647Custom",[]()->Salix::Element*{return new Salix::Transform();});
         std::unique_ptr<Salix::Element> created(Salix::ByteMirror::create_element_by_name("Batch2647Custom"));
         REQUIRE(created!=nullptr); CHECK(std::string(created->get_class_name())=="Transform");
     }
+    // QA-006 teaching: Constructor registry maps exact class name to a factory. Unknown name returns null; a valid result is a newly allocated Element, whose caller must manage ownership.
+    // Observable (CHECK): std::string(first->get_class_name())=="Transform".
     TEST_CASE("batch2647 constructor registration replacement affects future objects only") {
         Salix::ByteMirror::register_constructor("Batch2647Replace",[]()->Salix::Element*{return new Salix::Transform();});
         std::unique_ptr<Salix::Element> first(Salix::ByteMirror::create_element_by_name("Batch2647Replace")); REQUIRE(first!=nullptr);
@@ -412,18 +481,24 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch2647") {
         std::unique_ptr<Salix::Element> second(Salix::ByteMirror::create_element_by_name("Batch2647Replace")); REQUIRE(second!=nullptr);
         CHECK(std::string(first->get_class_name())=="Transform"); CHECK(std::string(second->get_class_name())=="BoxCollider");
     }
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): Salix::ByteMirror::create_handles_for(nullptr).empty().
     TEST_CASE("batch2647 live handle creation rejects null and unregistered instances") {
         Salix::ByteMirror::register_all_types();
         CHECK(Salix::ByteMirror::create_handles_for(nullptr).empty());
         Batch2647UnregisteredElement custom;
         CHECK(Salix::ByteMirror::create_handles_for(&custom).empty());
     }
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (CHECK): props[0].name=="position".
     TEST_CASE("batch2647 flattened Transform properties include own fields before inherited fields") {
         Salix::ByteMirror::register_all_types(); const auto* info=Salix::ByteMirror::get_type_info_by_name("Transform"); REQUIRE(info!=nullptr);
         const auto props=Salix::ByteMirror::get_all_properties_for_type(info); REQUIRE(props.size()>=6);
         CHECK(props[0].name=="position"); CHECK(props[1].name=="rotation"); CHECK(props[2].name=="scale");
         CHECK(batch1147_has_property(props,"id")); CHECK(batch1147_has_property(props,"name")); CHECK(batch1147_has_property(props,"visible"));
     }
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): std::get<float>(Salix::ByteMirror::get_property_value(&sprite,"local_rotation"))==doctest::Approx(73.5f).
     TEST_CASE("batch2647 reflected Sprite2D scalar values track latest live mutations") {
         Salix::ByteMirror::register_all_types(); Salix::Sprite2D sprite;
         sprite.set_local_rotation(73.5f); sprite.set_sorting_layer(-2647); sprite.set_flip_h(true);
@@ -431,12 +506,16 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch2647") {
         CHECK(std::get<int>(Salix::ByteMirror::get_property_value(&sprite,"sorting_layer"))==-2647);
         CHECK(std::get<bool>(Salix::ByteMirror::get_property_value(&sprite,"flip_h")));
     }
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (CHECK_FALSE): std::get<bool>(Salix::ByteMirror::get_property_value(&sprite,"visible")).
     TEST_CASE("batch2647 reflected inherited Element values remain visible on Sprite2D") {
         Salix::ByteMirror::register_all_types(); Salix::Sprite2D sprite; sprite.set_name("Sprite2647"); sprite.set_visibility(false);
         CHECK(std::get<std::string>(Salix::ByteMirror::get_property_value(&sprite,"name"))=="Sprite2647");
         CHECK_FALSE(std::get<bool>(Salix::ByteMirror::get_property_value(&sprite,"visible")));
         CHECK(std::get<std::uint64_t>(Salix::ByteMirror::get_property_value(&sprite,"id"))==sprite.get_id().get_value());
     }
+    // QA-006 teaching: YAML handle construction looks up registered property metadata and existing authored keys; unknown type/absent key must not invent reflected fields. Handles borrow the node.
+    // Observable (CHECK): handles[0]->get_name()=="name".
     TEST_CASE("batch2647 YAML handle creation skips registered properties absent from node") {
         Salix::ByteMirror::register_all_types(); YAML::Node entity,properties,wrapper;
         properties["name"]="OnlyName2647"; wrapper["Transform"]=properties; entity["elements"].push_back(wrapper);
@@ -445,43 +524,63 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch2647") {
 }
 
 TEST_SUITE("Salix::reflection::ByteMirrorBatch2947") {
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): Salix::ByteMirror::get_type_info_by_name("Transform")!=nullptr.
     TEST_CASE("batch2947 repeated register all types remains idempotently queryable") {
         Salix::ByteMirror::register_all_types(); Salix::ByteMirror::register_all_types();
         CHECK(Salix::ByteMirror::get_type_info_by_name("Transform")!=nullptr); CHECK(Salix::ByteMirror::get_type_info_by_name("Sprite2D")!=nullptr);
     }
+    // QA-006 teaching: Constructor registry maps exact class name to a factory. Unknown name returns null; a valid result is a newly allocated Element, whose caller must manage ownership.
+    // Observable (CHECK): dynamic_cast<Salix::Transform*>(created.get())!=nullptr.
     TEST_CASE("batch2947 registered Transform constructor creates concrete transform") {
         Salix::ByteMirror::register_all_types(); std::unique_ptr<Salix::Element> created(Salix::ByteMirror::create_element_by_name("Transform"));
         REQUIRE(created!=nullptr); CHECK(dynamic_cast<Salix::Transform*>(created.get())!=nullptr);
     }
+    // QA-006 teaching: Constructor registry maps exact class name to a factory. Unknown name returns null; a valid result is a newly allocated Element, whose caller must manage ownership.
+    // Observable (CHECK): dynamic_cast<Salix::BoxCollider*>(created.get())!=nullptr.
     TEST_CASE("batch2947 registered BoxCollider constructor creates concrete collider") {
         Salix::ByteMirror::register_all_types(); std::unique_ptr<Salix::Element> created(Salix::ByteMirror::create_element_by_name("BoxCollider"));
         REQUIRE(created!=nullptr); CHECK(dynamic_cast<Salix::BoxCollider*>(created.get())!=nullptr);
     }
+    // QA-006 teaching: Constructor registry maps exact class name to a factory. Unknown name returns null; a valid result is a newly allocated Element, whose caller must manage ownership.
+    // Observable (CHECK): dynamic_cast<Salix::Sprite2D*>(created.get())!=nullptr.
     TEST_CASE("batch2947 registered Sprite2D constructor creates concrete sprite") {
         Salix::ByteMirror::register_all_types(); std::unique_ptr<Salix::Element> created(Salix::ByteMirror::create_element_by_name("Sprite2D"));
         REQUIRE(created!=nullptr); CHECK(dynamic_cast<Salix::Sprite2D*>(created.get())!=nullptr);
     }
+    // QA-006 teaching: Constructor registry maps exact class name to a factory. Unknown name returns null; a valid result is a newly allocated Element, whose caller must manage ownership.
+    // Observable (CHECK): dynamic_cast<Salix::CppScript*>(created.get())!=nullptr.
     TEST_CASE("batch2947 registered CppScript constructor creates concrete script") {
         Salix::ByteMirror::register_all_types(); std::unique_ptr<Salix::Element> created(Salix::ByteMirror::create_element_by_name("CppScript"));
         REQUIRE(created!=nullptr); CHECK(dynamic_cast<Salix::CppScript*>(created.get())!=nullptr);
     }
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (REQUIRE): info!=nullptr.
     TEST_CASE("batch2947 Element flattened properties expose id name and visible") {
         Salix::ByteMirror::register_all_types(); const auto* info=Salix::ByteMirror::get_type_info_by_name("Element"); REQUIRE(info!=nullptr);
         const auto props=Salix::ByteMirror::get_all_properties_for_type(info); CHECK(batch1147_has_property(props,"id")); CHECK(batch1147_has_property(props,"name")); CHECK(batch1147_has_property(props,"visible"));
     }
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (REQUIRE): info!=nullptr.
     TEST_CASE("batch2947 Transform flattened properties include local transform and inherited metadata") {
         Salix::ByteMirror::register_all_types(); const auto* info=Salix::ByteMirror::get_type_info_by_name("Transform"); REQUIRE(info!=nullptr);
         const auto props=Salix::ByteMirror::get_all_properties_for_type(info); CHECK(batch1147_has_property(props,"position")); CHECK(batch1147_has_property(props,"rotation")); CHECK(batch1147_has_property(props,"scale")); CHECK(batch1147_has_property(props,"name"));
     }
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): std::find(names.begin(),names.end(),"position")!=names.end().
     TEST_CASE("batch2947 live Transform handles contain each editable local transform property") {
         Salix::ByteMirror::register_all_types(); Salix::Transform transform; const auto handles=Salix::ByteMirror::create_handles_for(&transform); std::vector<std::string> names;
         for(const auto& handle:handles){REQUIRE(handle!=nullptr); names.push_back(handle->get_name());}
         CHECK(std::find(names.begin(),names.end(),"position")!=names.end()); CHECK(std::find(names.begin(),names.end(),"rotation")!=names.end()); CHECK(std::find(names.begin(),names.end(),"scale")!=names.end());
     }
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): std::get<Salix::Vector3>(value)==Salix::Vector3(29.f,47.f,-3.f).
     TEST_CASE("batch2947 reflected Transform position follows latest live mutation") {
         Salix::ByteMirror::register_all_types(); Salix::Transform transform; transform.set_position(Salix::Vector3(29.f,47.f,-3.f));
         const auto value=Salix::ByteMirror::get_property_value(&transform,"position"); REQUIRE(std::holds_alternative<Salix::Vector3>(value)); CHECK(std::get<Salix::Vector3>(value)==Salix::Vector3(29.f,47.f,-3.f));
     }
+    // QA-006 teaching: Descriptor type, UIHint and contained TypeInfo are reflection data used by typed editors, independent of whether a runtime asset or ImGui widget is loaded.
+    // Observable (CHECK): by_type==by_name.
     TEST_CASE("batch2947 exact type lookup and name lookup point to same Transform metadata") {
         Salix::ByteMirror::register_all_types(); const auto* by_type=Salix::ByteMirror::get_type_info(typeid(Salix::Transform)); const auto* by_name=Salix::ByteMirror::get_type_info_by_name("Transform");
         REQUIRE(by_type!=nullptr); REQUIRE(by_name!=nullptr); CHECK(by_type==by_name);
@@ -489,15 +588,35 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch2947") {
 }
 
 TEST_SUITE("Salix::reflection::ByteMirrorBatch3247") {
+ // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+ // Observable (CHECK): info->name=="Salix::ProjectionMode".
  TEST_CASE("batch3247 ProjectionMode reflection record is registered without ancestor") { Salix::ByteMirror::register_all_types(); const auto* info=Salix::ByteMirror::get_type_info(typeid(Salix::ProjectionMode)); REQUIRE(info); CHECK(info->name=="Salix::ProjectionMode"); CHECK(info->ancestor==nullptr); CHECK(info->properties.empty()); }
+ // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+ // Observable (CHECK): info->ancestor->name=="Element".
  TEST_CASE("batch3247 Camera reflection record links Element ancestor") { Salix::ByteMirror::register_all_types(); const auto* info=Salix::ByteMirror::get_type_info_by_name("Camera"); REQUIRE(info); REQUIRE(info->ancestor); CHECK(info->ancestor->name=="Element"); }
+ // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+ // Observable (CHECK): batch1147_has_property(props,"projection_mode").
  TEST_CASE("batch3247 Camera flattened properties expose projection and inherited metadata") { Salix::ByteMirror::register_all_types(); const auto* info=Salix::ByteMirror::get_type_info_by_name("Camera"); REQUIRE(info); const auto props=Salix::ByteMirror::get_all_properties_for_type(info); CHECK(batch1147_has_property(props,"projection_mode")); CHECK(batch1147_has_property(props,"field_of_view")); CHECK(batch1147_has_property(props,"name")); CHECK(batch1147_has_property(props,"visible")); }
+ // QA-006 teaching: Descriptor type, UIHint and contained TypeInfo are reflection data used by typed editors, independent of whether a runtime asset or ImGui widget is loaded.
+ // Observable (CHECK): a==b.
  TEST_CASE("batch3247 CppScript type lookup by type and name shares metadata address") { Salix::ByteMirror::register_all_types(); const auto* a=Salix::ByteMirror::get_type_info(typeid(Salix::CppScript)); const auto* b=Salix::ByteMirror::get_type_info_by_name("CppScript"); REQUIRE(a); REQUIRE(b); CHECK(a==b); }
+ // QA-006 teaching: Descriptor type, UIHint and contained TypeInfo are reflection data used by typed editors, independent of whether a runtime asset or ImGui widget is loaded.
+ // Observable (CHECK): a==b.
  TEST_CASE("batch3247 BoxCollider type lookup by type and name shares metadata address") { Salix::ByteMirror::register_all_types(); const auto* a=Salix::ByteMirror::get_type_info(typeid(Salix::BoxCollider)); const auto* b=Salix::ByteMirror::get_type_info_by_name("BoxCollider"); REQUIRE(a); REQUIRE(b); CHECK(a==b); }
+ // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+ // Observable (CHECK): s.get_script_name()=="Runtime3247".
  TEST_CASE("batch3247 live CppScript handles expose runtime script name") { Salix::ByteMirror::register_all_types(); Salix::CppScript s; auto handles=Salix::ByteMirror::create_handles_for(&s); auto it=std::find_if(handles.begin(),handles.end(),[](const auto& h){return h&&h->get_name()=="script_name";}); REQUIRE(it!=handles.end()); (*it)->set_value(Salix::PropertyValue{std::string("Runtime3247")}); CHECK(s.get_script_name()=="Runtime3247"); }
+ // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+ // Observable (CHECK): std::get<float>(v)==doctest::Approx(73.25f).
  TEST_CASE("batch3247 reflected Camera field of view tracks latest live mutation") { Salix::ByteMirror::register_all_types(); Salix::Camera c; c.set_field_of_view(73.25f); const auto v=Salix::ByteMirror::get_property_value(&c,"field_of_view"); REQUIRE(std::holds_alternative<float>(v)); CHECK(std::get<float>(v)==doctest::Approx(73.25f)); }
+ // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+ // Observable (CHECK_FALSE): std::get<bool>(v).
  TEST_CASE("batch3247 reflected Element visibility tracks latest live mutation") { Salix::ByteMirror::register_all_types(); Salix::BoxCollider c; c.set_visibility(false); auto v=Salix::ByteMirror::get_property_value(&c,"visible"); REQUIRE(std::holds_alternative<bool>(v)); CHECK_FALSE(std::get<bool>(v)); c.set_visibility(true); v=Salix::ByteMirror::get_property_value(&c,"visible"); CHECK(std::get<bool>(v)); }
+ // QA-006 teaching: Constructor registry maps exact class name to a factory. Unknown name returns null; a valid result is a newly allocated Element, whose caller must manage ownership.
+ // Observable (CHECK): Salix::ByteMirror::create_element_by_name("Batch3247Null")==nullptr.
  TEST_CASE("batch3247 custom constructor may intentionally return null") { Salix::ByteMirror::register_constructor("Batch3247Null",[]()->Salix::Element*{return nullptr;}); CHECK(Salix::ByteMirror::create_element_by_name("Batch3247Null")==nullptr); }
+ // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+ // Observable (CHECK): handles[0]->get_name()=="position".
  TEST_CASE("batch3247 YAML unknown element is skipped while known element property survives") { Salix::ByteMirror::register_all_types(); YAML::Node entity,known,unknown; known["Transform"]["position"]["x"]=1.f; known["Transform"]["position"]["y"]=2.f; known["Transform"]["position"]["z"]=3.f; unknown["Batch3247Unknown"]["name"]="Ignored"; entity["elements"].push_back(unknown); entity["elements"].push_back(known); const auto handles=Salix::ByteMirror::create_handles_for_yaml(&entity); REQUIRE(handles.size()==1); REQUIRE(handles[0]); CHECK(handles[0]->get_name()=="position"); }
 }
 #include <Salix/ecs/RenderableElement.h>
@@ -505,6 +624,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch3247") {
 #include <Salix/ecs/ScriptElement.h>
 
 TEST_SUITE("Salix::reflection::ByteMirrorBatch3647") {
+    // QA-006 teaching: Descriptor type, UIHint and contained TypeInfo are reflection data used by typed editors, independent of whether a runtime asset or ImGui widget is loaded.
+    // Observable (CHECK): info->name == "RenderableElement".
     TEST_CASE("batch3647 RenderableElement metadata links directly to Element with no local properties") {
         Salix::ByteMirror::register_all_types();
         const auto* info = Salix::ByteMirror::get_type_info(typeid(Salix::RenderableElement));
@@ -515,6 +636,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch3647") {
         CHECK(info->properties.empty());
     }
 
+    // QA-006 teaching: Descriptor type, UIHint and contained TypeInfo are reflection data used by typed editors, independent of whether a runtime asset or ImGui widget is loaded.
+    // Observable (CHECK): info->name == "RenderableElement2D".
     TEST_CASE("batch3647 RenderableElement2D metadata links to RenderableElement") {
         Salix::ByteMirror::register_all_types();
         const auto* info = Salix::ByteMirror::get_type_info(typeid(Salix::RenderableElement2D));
@@ -525,6 +648,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch3647") {
         CHECK(info->properties.empty());
     }
 
+    // QA-006 teaching: Descriptor type, UIHint and contained TypeInfo are reflection data used by typed editors, independent of whether a runtime asset or ImGui widget is loaded.
+    // Observable (CHECK): info->name == "ScriptElement".
     TEST_CASE("batch3647 ScriptElement metadata links directly to Element") {
         Salix::ByteMirror::register_all_types();
         const auto* info = Salix::ByteMirror::get_type_info(typeid(Salix::ScriptElement));
@@ -534,6 +659,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch3647") {
         CHECK(info->ancestor->name == "Element");
     }
 
+    // QA-006 teaching: Descriptor type, UIHint and contained TypeInfo are reflection data used by typed editors, independent of whether a runtime asset or ImGui widget is loaded.
+    // Observable (CHECK): info->ancestor->name == "ScriptElement".
     TEST_CASE("batch3647 CppScript metadata links ScriptElement and exposes string script name") {
         Salix::ByteMirror::register_all_types();
         const auto* info = Salix::ByteMirror::get_type_info(typeid(Salix::CppScript));
@@ -546,6 +673,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch3647") {
         CHECK(it->type == Salix::PropertyType::String);
     }
 
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (CHECK): sprite->ancestor->name == "RenderableElement2D".
     TEST_CASE("batch3647 Sprite2D metadata preserves complete renderable ancestor chain") {
         Salix::ByteMirror::register_all_types();
         const auto* sprite = Salix::ByteMirror::get_type_info(typeid(Salix::Sprite2D));
@@ -558,6 +687,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch3647") {
         CHECK(sprite->ancestor->ancestor->ancestor->name == "Element");
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): info->derived_properties[0] == "width".
     TEST_CASE("batch3647 Sprite2D derived property list is exactly width then height") {
         Salix::ByteMirror::register_all_types();
         const auto* info = Salix::ByteMirror::get_type_info(typeid(Salix::Sprite2D));
@@ -567,6 +698,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch3647") {
         CHECK(info->derived_properties[1] == "height");
     }
 
+    // QA-006 teaching: Descriptor type, UIHint and contained TypeInfo are reflection data used by typed editors, independent of whether a runtime asset or ImGui widget is loaded.
+    // Observable (CHECK): it->type == Salix::PropertyType::String.
     TEST_CASE("batch3647 Sprite2D texture path property carries image file UI hint") {
         Salix::ByteMirror::register_all_types();
         const auto* info = Salix::ByteMirror::get_type_info(typeid(Salix::Sprite2D));
@@ -578,6 +711,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch3647") {
         CHECK(it->hint == Salix::UIHint::ImageFile);
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): it->type == Salix::PropertyType::Int.
     TEST_CASE("batch3647 Sprite2D width and height metadata are integer read only properties") {
         Salix::ByteMirror::register_all_types();
         const auto* info = Salix::ByteMirror::get_type_info(typeid(Salix::Sprite2D));
@@ -591,6 +726,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch3647") {
         }
     }
 
+    // QA-006 teaching: Descriptor type, UIHint and contained TypeInfo are reflection data used by typed editors, independent of whether a runtime asset or ImGui widget is loaded.
+    // Observable (CHECK): it->type == Salix::PropertyType::EnumClass.
     TEST_CASE("batch3647 Camera projection mode metadata points to registered ProjectionMode type") {
         Salix::ByteMirror::register_all_types();
         const auto* camera = Salix::ByteMirror::get_type_info(typeid(Salix::Camera));
@@ -603,6 +740,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch3647") {
         CHECK(it->contained_type_info == projection);
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): it->type == Salix::PropertyType::GlmMat4.
     TEST_CASE("batch3647 Camera view and projection matrices are advertised as read only GLM matrices") {
         Salix::ByteMirror::register_all_types();
         const auto* camera = Salix::ByteMirror::get_type_info(typeid(Salix::Camera));
@@ -618,32 +757,44 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch3647") {
 }
 
 TEST_SUITE("Salix::reflection::ByteMirrorBatch4047") {
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (CHECK): Salix::ByteMirror::get_all_properties_for_type(nullptr).empty().
     TEST_CASE("batch4047 null type metadata flattens to an empty property list") {
         CHECK(Salix::ByteMirror::get_all_properties_for_type(nullptr).empty());
     }
 
+    // QA-006 teaching: Registry lookups distinguish absent type/name from registered descriptors; null metadata and unknown dynamic type must not fabricate a valid property handle.
+    // Observable (CHECK): Salix::ByteMirror::create_handles_for(nullptr).empty().
     TEST_CASE("batch4047 null live element creates no property handles") {
         Salix::ByteMirror::register_all_types();
         CHECK(Salix::ByteMirror::create_handles_for(nullptr).empty());
     }
 
+    // QA-006 teaching: Registry lookups distinguish absent type/name from registered descriptors; null metadata and unknown dynamic type must not fabricate a valid property handle.
+    // Observable (CHECK): Salix::ByteMirror::create_handles_for(&element).empty().
     TEST_CASE("batch4047 unregistered live element creates no property handles") {
         Salix::ByteMirror::register_all_types();
         Batch1147UnregisteredElement element;
         CHECK(Salix::ByteMirror::create_handles_for(&element).empty());
     }
 
+    // QA-006 teaching: Registry lookups distinguish absent type/name from registered descriptors; null metadata and unknown dynamic type must not fabricate a valid property handle.
+    // Observable (CHECK): Salix::ByteMirror::get_type_info_by_name("") == nullptr.
     TEST_CASE("batch4047 empty and unknown type names remain safe misses") {
         Salix::ByteMirror::register_all_types();
         CHECK(Salix::ByteMirror::get_type_info_by_name("") == nullptr);
         CHECK(Salix::ByteMirror::get_type_info_by_name("Batch4047MissingType") == nullptr);
     }
 
+    // QA-006 teaching: Constructor registry maps exact class name to a factory. Unknown name returns null; a valid result is a newly allocated Element, whose caller must manage ownership.
+    // Observable (CHECK): Salix::ByteMirror::create_element_by_name("Batch4047MissingConstructor") == nullptr.
     TEST_CASE("batch4047 unknown element constructor lookup remains null") {
         Salix::ByteMirror::register_all_types();
         CHECK(Salix::ByteMirror::create_element_by_name("Batch4047MissingConstructor") == nullptr);
     }
 
+    // QA-006 teaching: Constructor registry maps exact class name to a factory. Unknown name returns null; a valid result is a newly allocated Element, whose caller must manage ownership.
+    // Observable (CHECK): dynamic_cast<Salix::BoxCollider*>(created.get()) != nullptr.
     TEST_CASE("batch4047 custom constructor can create a concrete collider") {
         Salix::ByteMirror::register_constructor("Batch4047Collider",
             []() -> Salix::Element* { return new Salix::BoxCollider(); });
@@ -653,6 +804,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch4047") {
         CHECK(dynamic_cast<Salix::BoxCollider*>(created.get()) != nullptr);
     }
 
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (CHECK): properties.size() == 3.
     TEST_CASE("batch4047 Element metadata flattens to exactly its three local properties") {
         Salix::ByteMirror::register_all_types();
         const auto* info = Salix::ByteMirror::get_type_info(typeid(Salix::Element));
@@ -664,6 +817,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch4047") {
         CHECK(batch1147_has_property(properties, "visible"));
     }
 
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (REQUIRE): info != nullptr.
     TEST_CASE("batch4047 BoxCollider flattened metadata contains size plus inherited identity") {
         Salix::ByteMirror::register_all_types();
         const auto* info = Salix::ByteMirror::get_type_info(typeid(Salix::BoxCollider));
@@ -675,6 +830,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch4047") {
         CHECK(batch1147_has_property(properties, "visible"));
     }
 
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (CHECK): std::find(names.begin(), names.end(), "size") != names.end().
     TEST_CASE("batch4047 live collider handles expose local and inherited properties together") {
         Salix::ByteMirror::register_all_types();
         Salix::BoxCollider collider;
@@ -690,6 +847,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch4047") {
         CHECK(std::find(names.begin(), names.end(), "visible") != names.end());
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): std::get<Salix::Vector3>(value) == Salix::Vector3(4.0f, -0.5f, 40.47f).
     TEST_CASE("batch4047 reflected collider size follows latest live mutation") {
         Salix::ByteMirror::register_all_types();
         Salix::BoxCollider collider;
@@ -701,6 +860,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch4047") {
 }
 
 TEST_SUITE("Salix::reflection::ByteMirrorBatch4347") {
+    // QA-006 teaching: Descriptor type, UIHint and contained TypeInfo are reflection data used by typed editors, independent of whether a runtime asset or ImGui widget is loaded.
+    // Observable (CHECK): second->name == "Transform".
     TEST_CASE("batch4347 repeated registration keeps canonical Transform metadata discoverable") {
         Salix::ByteMirror::register_all_types();
         const auto* first = Salix::ByteMirror::get_type_info_by_name("Transform");
@@ -713,6 +874,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch4347") {
         CHECK(*second->type_index == std::type_index(typeid(Salix::Transform)));
     }
 
+    // QA-006 teaching: Registry lookups distinguish absent type/name from registered descriptors; null metadata and unknown dynamic type must not fabricate a valid property handle.
+    // Observable (CHECK): Salix::ByteMirror::get_type_info_by_name("Camera") != nullptr.
     TEST_CASE("batch4347 type name lookup remains case sensitive") {
         Salix::ByteMirror::register_all_types();
         CHECK(Salix::ByteMirror::get_type_info_by_name("Camera") != nullptr);
@@ -720,6 +883,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch4347") {
         CHECK(Salix::ByteMirror::get_type_info_by_name("CAMERA") == nullptr);
     }
 
+    // QA-006 teaching: Constructor registry maps exact class name to a factory. Unknown name returns null; a valid result is a newly allocated Element, whose caller must manage ownership.
+    // Observable (CHECK): std::string(element->get_class_name()) == name.
     TEST_CASE("batch4347 registered constructors preserve requested concrete class identities") {
         Salix::ByteMirror::register_all_types();
         for (const std::string name : {"Transform", "Sprite2D", "Camera", "BoxCollider", "CppScript"}) {
@@ -729,6 +894,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch4347") {
         }
     }
 
+    // QA-006 teaching: Constructor registry maps exact class name to a factory. Unknown name returns null; a valid result is a newly allocated Element, whose caller must manage ownership.
+    // Observable (CHECK): dynamic_cast<Salix::BoxCollider*>(first.get()) != nullptr.
     TEST_CASE("batch4347 custom constructor replacement uses latest registered function") {
         Salix::ByteMirror::register_constructor("Batch4347Replace",
             []() -> Salix::Element* { return new Salix::BoxCollider(); });
@@ -744,6 +911,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch4347") {
         CHECK(dynamic_cast<Salix::CppScript*>(second.get()) != nullptr);
     }
 
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (CHECK): properties[0].name == "size".
     TEST_CASE("batch4347 BoxCollider flattened property order begins local then inherited identity") {
         Salix::ByteMirror::register_all_types();
         const auto* info = Salix::ByteMirror::get_type_info(typeid(Salix::BoxCollider));
@@ -756,6 +925,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch4347") {
         CHECK(batch1147_has_property(properties, "visible"));
     }
 
+    // QA-006 teaching: Descriptor type, UIHint and contained TypeInfo are reflection data used by typed editors, independent of whether a runtime asset or ImGui widget is loaded.
+    // Observable (CHECK): id->display_order == 999.
     TEST_CASE("batch4347 Element metadata preserves editor display ordering contract") {
         Salix::ByteMirror::register_all_types();
         const auto* info = Salix::ByteMirror::get_type_info(typeid(Salix::Element));
@@ -774,6 +945,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch4347") {
         CHECK(visible->display_order == 1);
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (REQUIRE): view != nullptr.
     TEST_CASE("batch4347 live camera handles include read only matrices and editable clip values") {
         Salix::ByteMirror::register_all_types();
         Salix::Camera camera;
@@ -792,11 +965,15 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch4347") {
         CHECK_FALSE(near_clip->is_read_only());
     }
 
+    // QA-006 teaching: YAML handle construction looks up registered property metadata and existing authored keys; unknown type/absent key must not invent reflected fields. Handles borrow the node.
+    // Observable (CHECK): Salix::ByteMirror::create_handles_for_yaml(nullptr).empty().
     TEST_CASE("batch4347 null YAML entity creates no handles") {
         Salix::ByteMirror::register_all_types();
         CHECK(Salix::ByteMirror::create_handles_for_yaml(nullptr).empty());
     }
 
+    // QA-006 teaching: YAML handle construction looks up registered property metadata and existing authored keys; unknown type/absent key must not invent reflected fields. Handles borrow the node.
+    // Observable (CHECK): Salix::ByteMirror::create_handles_for_yaml(&entity).empty().
     TEST_CASE("batch4347 YAML entity without elements creates no handles") {
         Salix::ByteMirror::register_all_types();
         YAML::Node entity;
@@ -804,6 +981,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch4347") {
         CHECK(Salix::ByteMirror::create_handles_for_yaml(&entity).empty());
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): std::find(names.begin(), names.end(), "name") != names.end().
     TEST_CASE("batch4347 YAML collider node exposes only properties actually present in node") {
         Salix::ByteMirror::register_all_types();
         YAML::Node entity;
@@ -827,20 +1006,28 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch4347") {
 }
 
 TEST_SUITE("Salix::reflection::ByteMirrorBatch4847") {
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (CHECK): Salix::ByteMirror::get_all_properties_for_type(nullptr).empty().
     TEST_CASE("batch4847 flattening null type info returns empty property vector") {
         CHECK(Salix::ByteMirror::get_all_properties_for_type(nullptr).empty());
     }
 
+    // QA-006 teaching: Registry lookups distinguish absent type/name from registered descriptors; null metadata and unknown dynamic type must not fabricate a valid property handle.
+    // Observable (CHECK): Salix::ByteMirror::get_type_info_by_name("") == nullptr.
     TEST_CASE("batch4847 empty type name remains an invalid reflection lookup after registration") {
         Salix::ByteMirror::register_all_types();
         CHECK(Salix::ByteMirror::get_type_info_by_name("") == nullptr);
     }
 
+    // QA-006 teaching: Constructor registry maps exact class name to a factory. Unknown name returns null; a valid result is a newly allocated Element, whose caller must manage ownership.
+    // Observable (CHECK): Salix::ByteMirror::create_element_by_name("__Batch4847NeverRegisteredConstructor__") == nullptr.
     TEST_CASE("batch4847 unique never registered constructor key returns null") {
         Salix::ByteMirror::register_all_types();
         CHECK(Salix::ByteMirror::create_element_by_name("__Batch4847NeverRegisteredConstructor__") == nullptr);
     }
 
+    // QA-006 teaching: Constructor registry maps exact class name to a factory. Unknown name returns null; a valid result is a newly allocated Element, whose caller must manage ownership.
+    // Observable (CHECK): dynamic_cast<Salix::BoxCollider*>(created.get()) != nullptr.
     TEST_CASE("batch4847 constructor key containing spaces remains exact and creatable") {
         const std::string key = "Batch4847 Constructor With Spaces";
         Salix::ByteMirror::register_constructor(key, []() -> Salix::Element* { return new Salix::BoxCollider(); });
@@ -849,12 +1036,16 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch4847") {
         CHECK(dynamic_cast<Salix::BoxCollider*>(created.get()) != nullptr);
     }
 
+    // QA-006 teaching: Constructor registry maps exact class name to a factory. Unknown name returns null; a valid result is a newly allocated Element, whose caller must manage ownership.
+    // Observable (CHECK): Salix::ByteMirror::create_element_by_name("Batch4847NullConstructor") == nullptr.
     TEST_CASE("batch4847 constructor returning null remains callable and safely returns null") {
         Salix::ByteMirror::register_constructor("Batch4847NullConstructor",
             []() -> Salix::Element* { return nullptr; });
         CHECK(Salix::ByteMirror::create_element_by_name("Batch4847NullConstructor") == nullptr);
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): std::get<Salix::Vector3>(Salix::ByteMirror::get_property_value(&collider, "size")) == Salix::Vector3(1.0f, 2.0f, 3.0f).
     TEST_CASE("batch4847 reflected BoxCollider size follows a second live mutation") {
         Salix::ByteMirror::register_all_types();
         Salix::BoxCollider collider;
@@ -866,6 +1057,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch4847") {
               Salix::Vector3(-4.0f, 8.0f, 47.0f));
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): std::get<std::string>(Salix::ByteMirror::get_property_value(&collider, "name")) == "ColliderBefore4847".
     TEST_CASE("batch4847 inherited reflected element name observes latest live mutation") {
         Salix::ByteMirror::register_all_types();
         Salix::BoxCollider collider;
@@ -875,6 +1068,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch4847") {
         CHECK(std::get<std::string>(Salix::ByteMirror::get_property_value(&collider, "name")) == "ColliderAfter4847");
     }
 
+    // QA-006 teaching: Registry lookups distinguish absent type/name from registered descriptors; null metadata and unknown dynamic type must not fabricate a valid property handle.
+    // Observable (CHECK): std::holds_alternative<int>(value).
     TEST_CASE("batch4847 missing reflected property on registered element returns default variant") {
         Salix::ByteMirror::register_all_types();
         Salix::BoxCollider collider;
@@ -883,6 +1078,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch4847") {
         CHECK(std::get<int>(value) == 0);
     }
 
+    // QA-006 teaching: YAML handle construction looks up registered property metadata and existing authored keys; unknown type/absent key must not invent reflected fields. Handles borrow the node.
+    // Observable (CHECK): std::find(names.begin(), names.end(), "name") != names.end().
     TEST_CASE("batch4847 YAML unknown element is skipped while following known collider still produces handles") {
         Salix::ByteMirror::register_all_types();
         YAML::Node entity;
@@ -905,6 +1102,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch4847") {
         CHECK(std::find(names.begin(), names.end(), "size") != names.end());
     }
 
+    // QA-006 teaching: Constructor registry maps exact class name to a factory. Unknown name returns null; a valid result is a newly allocated Element, whose caller must manage ownership.
+    // Observable (CHECK): dynamic_cast<Salix::Camera*>(camera.get()) != nullptr.
     TEST_CASE("batch4847 repeated all type registration preserves canonical constructor creation") {
         Salix::ByteMirror::register_all_types();
         Salix::ByteMirror::register_all_types();
@@ -918,6 +1117,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch4847") {
 }
 
 TEST_SUITE("Salix::reflection::ByteMirrorBatch5147") {
+    // QA-006 teaching: Descriptor type, UIHint and contained TypeInfo are reflection data used by typed editors, independent of whether a runtime asset or ImGui widget is loaded.
+    // Observable (CHECK): info->name == "Salix::ProjectionMode".
     TEST_CASE("batch5147 canonical registration exposes projection mode reflection record") {
         Salix::ByteMirror::register_all_types();
         const auto* info = Salix::ByteMirror::get_type_info(typeid(Salix::ProjectionMode));
@@ -927,6 +1128,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch5147") {
         CHECK(info->ancestor == nullptr);
     }
 
+    // QA-006 teaching: Registry lookups distinguish absent type/name from registered descriptors; null metadata and unknown dynamic type must not fabricate a valid property handle.
+    // Observable (CHECK): Salix::ByteMirror::get_type_info_by_name("camera") == nullptr.
     TEST_CASE("batch5147 type name lookup remains case sensitive") {
         Salix::ByteMirror::register_all_types();
         REQUIRE(Salix::ByteMirror::get_type_info_by_name("Camera") != nullptr);
@@ -934,10 +1137,14 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch5147") {
         CHECK(Salix::ByteMirror::get_type_info_by_name("CAMERA") == nullptr);
     }
 
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (CHECK): Salix::ByteMirror::get_all_properties_for_type(nullptr).empty().
     TEST_CASE("batch5147 flattening null reflection record remains empty") {
         CHECK(Salix::ByteMirror::get_all_properties_for_type(nullptr).empty());
     }
 
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (REQUIRE): info != nullptr.
     TEST_CASE("batch5147 BoxCollider flattened properties include own geometry and inherited identity") {
         Salix::ByteMirror::register_all_types();
         const auto* info = Salix::ByteMirror::get_type_info(typeid(Salix::BoxCollider));
@@ -949,6 +1156,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch5147") {
         CHECK(batch1147_has_property(properties, "visible"));
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): std::find(names.begin(), names.end(), "size") != names.end().
     TEST_CASE("batch5147 BoxCollider live handles include geometry and inherited display name") {
         Salix::ByteMirror::register_all_types();
         Salix::BoxCollider collider;
@@ -962,6 +1171,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch5147") {
         CHECK(std::find(names.begin(), names.end(), "name") != names.end());
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): std::get<Salix::Vector3>(value) == Salix::Vector3(5.0f, 14.0f, 7.0f).
     TEST_CASE("batch5147 reflected BoxCollider size reads latest live value") {
         Salix::ByteMirror::register_all_types();
         Salix::BoxCollider collider;
@@ -971,6 +1182,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch5147") {
         CHECK(std::get<Salix::Vector3>(value) == Salix::Vector3(5.0f, 14.0f, 7.0f));
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): std::get<std::string>(value) == "Collider5147".
     TEST_CASE("batch5147 reflected inherited name reads latest live mutation") {
         Salix::ByteMirror::register_all_types();
         Salix::BoxCollider collider;
@@ -980,12 +1193,16 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch5147") {
         CHECK(std::get<std::string>(value) == "Collider5147");
     }
 
+    // QA-006 teaching: Registry lookups distinguish absent type/name from registered descriptors; null metadata and unknown dynamic type must not fabricate a valid property handle.
+    // Observable (CHECK): std::holds_alternative<int>(value).
     TEST_CASE("batch5147 null live element property lookup returns default variant") {
         const auto value = Salix::ByteMirror::get_property_value(nullptr, "name");
         CHECK(std::holds_alternative<int>(value));
         CHECK(std::get<int>(value) == 0);
     }
 
+    // QA-006 teaching: Constructor registry maps exact class name to a factory. Unknown name returns null; a valid result is a newly allocated Element, whose caller must manage ownership.
+    // Observable (CHECK): dynamic_cast<Salix::BoxCollider*>(first.get()) != nullptr.
     TEST_CASE("batch5147 registering same constructor key replaces previous factory") {
         const std::string key = "Batch5147ReplaceConstructor";
         Salix::ByteMirror::register_constructor(key, []() -> Salix::Element* { return new Salix::BoxCollider(); });
@@ -1000,6 +1217,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch5147") {
         CHECK(dynamic_cast<Salix::Camera*>(second.get()) != nullptr);
     }
 
+    // QA-006 teaching: Constructor registry maps exact class name to a factory. Unknown name returns null; a valid result is a newly allocated Element, whose caller must manage ownership.
+    // Observable (CHECK): Salix::ByteMirror::create_element_by_name("Batch5147NullConstructor") == nullptr.
     TEST_CASE("batch5147 null custom constructor and unrelated missing key both return null safely") {
         Salix::ByteMirror::register_constructor(
             "Batch5147NullConstructor", []() -> Salix::Element* { return nullptr; });
@@ -1009,6 +1228,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch5147") {
 }
 
 TEST_SUITE("Salix::reflection::ByteMirrorBatch5547") {
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): Salix::ByteMirror::get_type_info(typeid(Salix::Transform)) != nullptr.
     TEST_CASE("batch5547 canonical registration exposes all primary concrete element records") {
         Salix::ByteMirror::register_all_types();
         CHECK(Salix::ByteMirror::get_type_info(typeid(Salix::Transform)) != nullptr);
@@ -1018,6 +1239,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch5547") {
         CHECK(Salix::ByteMirror::get_type_info(typeid(Salix::CppScript)) != nullptr);
     }
 
+    // QA-006 teaching: Registry lookups distinguish absent type/name from registered descriptors; null metadata and unknown dynamic type must not fabricate a valid property handle.
+    // Observable (CHECK): Salix::ByteMirror::get_type_info_by_name(" Camera") == nullptr.
     TEST_CASE("batch5547 canonical type name lookup rejects whitespace decorated names") {
         Salix::ByteMirror::register_all_types();
         REQUIRE(Salix::ByteMirror::get_type_info_by_name("Camera") != nullptr);
@@ -1025,6 +1248,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch5547") {
         CHECK(Salix::ByteMirror::get_type_info_by_name("Camera ") == nullptr);
     }
 
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (REQUIRE): info != nullptr.
     TEST_CASE("batch5547 Camera flattened properties include projection and inherited identity") {
         Salix::ByteMirror::register_all_types();
         const auto* info = Salix::ByteMirror::get_type_info(typeid(Salix::Camera));
@@ -1037,6 +1262,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch5547") {
         CHECK(batch1147_has_property(properties, "visible"));
     }
 
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (REQUIRE): info != nullptr.
     TEST_CASE("batch5547 Sprite2D flattened properties include visual state and inherited identity") {
         Salix::ByteMirror::register_all_types();
         const auto* info = Salix::ByteMirror::get_type_info(typeid(Salix::Sprite2D));
@@ -1048,6 +1275,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch5547") {
         CHECK(batch1147_has_property(properties, "name"));
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): std::get<float>(value) == doctest::Approx(55.47f).
     TEST_CASE("batch5547 reflected Camera field of view reads latest value") {
         Salix::ByteMirror::register_all_types();
         Salix::Camera camera;
@@ -1057,6 +1286,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch5547") {
         CHECK(std::get<float>(value) == doctest::Approx(55.47f));
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): std::get<int>(value) == -5547.
     TEST_CASE("batch5547 reflected Sprite2D sorting layer reads latest value") {
         Salix::ByteMirror::register_all_types();
         Salix::Sprite2D sprite;
@@ -1066,6 +1297,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch5547") {
         CHECK(std::get<int>(value) == -5547);
     }
 
+    // QA-006 teaching: Registry lookups distinguish absent type/name from registered descriptors; null metadata and unknown dynamic type must not fabricate a valid property handle.
+    // Observable (CHECK): std::holds_alternative<int>(value).
     TEST_CASE("batch5547 missing property on registered element returns default variant") {
         Salix::ByteMirror::register_all_types();
         Salix::Camera camera;
@@ -1074,6 +1307,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch5547") {
         CHECK(std::get<int>(value) == 0);
     }
 
+    // QA-006 teaching: Constructor registry maps exact class name to a factory. Unknown name returns null; a valid result is a newly allocated Element, whose caller must manage ownership.
+    // Observable (CHECK): dynamic_cast<Salix::BoxCollider*>(collider.get()) != nullptr.
     TEST_CASE("batch5547 canonical factory creation returns expected dynamic types") {
         Salix::ByteMirror::register_all_types();
         std::unique_ptr<Salix::Element> collider(Salix::ByteMirror::create_element_by_name("BoxCollider"));
@@ -1084,6 +1319,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch5547") {
         CHECK(dynamic_cast<Salix::Sprite2D*>(sprite.get()) != nullptr);
     }
 
+    // QA-006 teaching: Constructor registry maps exact class name to a factory. Unknown name returns null; a valid result is a newly allocated Element, whose caller must manage ownership.
+    // Observable (CHECK): dynamic_cast<Salix::Camera*>(created.get()) != nullptr.
     TEST_CASE("batch5547 custom constructor key is case sensitive") {
         const std::string key = "Batch5547Factory";
         Salix::ByteMirror::register_constructor(key, []() -> Salix::Element* { return new Salix::Camera(); });
@@ -1093,6 +1330,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch5547") {
         CHECK(Salix::ByteMirror::create_element_by_name("batch5547factory") == nullptr);
     }
 
+    // QA-006 teaching: Constructor registry maps exact class name to a factory. Unknown name returns null; a valid result is a newly allocated Element, whose caller must manage ownership.
+    // Observable (CHECK): first.get() != second.get().
     TEST_CASE("batch5547 repeated canonical registration remains factory stable") {
         Salix::ByteMirror::register_all_types();
         Salix::ByteMirror::register_all_types();
@@ -1107,6 +1346,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch5547") {
 }
 
 TEST_SUITE("Salix::reflection::ByteMirrorBatch5947") {
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): Salix::ByteMirror::get_type_info(typeid(Salix::Transform)) != nullptr.
     TEST_CASE("batch5947 canonical registration exposes primary concrete element records") {
         Salix::ByteMirror::register_all_types();
         CHECK(Salix::ByteMirror::get_type_info(typeid(Salix::Transform)) != nullptr);
@@ -1116,6 +1357,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch5947") {
         CHECK(Salix::ByteMirror::get_type_info(typeid(Salix::CppScript)) != nullptr);
     }
 
+    // QA-006 teaching: Registry lookups distinguish absent type/name from registered descriptors; null metadata and unknown dynamic type must not fabricate a valid property handle.
+    // Observable (CHECK): Salix::ByteMirror::get_type_info_by_name("camera") == nullptr.
     TEST_CASE("batch5947 canonical type name lookup remains case and whitespace sensitive") {
         Salix::ByteMirror::register_all_types();
         REQUIRE(Salix::ByteMirror::get_type_info_by_name("Camera") != nullptr);
@@ -1124,10 +1367,14 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch5947") {
         CHECK(Salix::ByteMirror::get_type_info_by_name("Camera ") == nullptr);
     }
 
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (CHECK): Salix::ByteMirror::get_all_properties_for_type(nullptr).empty().
     TEST_CASE("batch5947 flattening null reflection record remains empty") {
         CHECK(Salix::ByteMirror::get_all_properties_for_type(nullptr).empty());
     }
 
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (REQUIRE): info != nullptr.
     TEST_CASE("batch5947 BoxCollider flattened properties include own and inherited fields") {
         Salix::ByteMirror::register_all_types();
         const auto* info = Salix::ByteMirror::get_type_info(typeid(Salix::BoxCollider));
@@ -1139,6 +1386,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch5947") {
         CHECK(batch1147_has_property(properties, "visible"));
     }
 
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (REQUIRE): info != nullptr.
     TEST_CASE("batch5947 Camera flattened properties include projection and inherited identity") {
         Salix::ByteMirror::register_all_types();
         const auto* info = Salix::ByteMirror::get_type_info(typeid(Salix::Camera));
@@ -1150,6 +1399,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch5947") {
         CHECK(batch1147_has_property(properties, "name"));
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): std::get<Salix::Vector3>(value) == Salix::Vector3(5.0f, 9.0f, 47.0f).
     TEST_CASE("batch5947 reflected BoxCollider size reads latest live value") {
         Salix::ByteMirror::register_all_types();
         Salix::BoxCollider collider;
@@ -1159,6 +1410,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch5947") {
         CHECK(std::get<Salix::Vector3>(value) == Salix::Vector3(5.0f, 9.0f, 47.0f));
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): std::get<float>(value) == doctest::Approx(59.47f).
     TEST_CASE("batch5947 reflected Camera field of view observes latest mutation") {
         Salix::ByteMirror::register_all_types();
         Salix::Camera camera;
@@ -1168,6 +1421,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch5947") {
         CHECK(std::get<float>(value) == doctest::Approx(59.47f));
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): std::get<std::string>(value) == "assets/reflected5947.png".
     TEST_CASE("batch5947 reflected Sprite2D texture path observes latest mutation") {
         Salix::ByteMirror::register_all_types();
         Salix::Sprite2D sprite;
@@ -1177,6 +1432,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch5947") {
         CHECK(std::get<std::string>(value) == "assets/reflected5947.png");
     }
 
+    // QA-006 teaching: Registry lookups distinguish absent type/name from registered descriptors; null metadata and unknown dynamic type must not fabricate a valid property handle.
+    // Observable (CHECK): std::holds_alternative<int>(value).
     TEST_CASE("batch5947 missing reflected property returns default integer variant") {
         Salix::ByteMirror::register_all_types();
         Salix::Camera camera;
@@ -1185,6 +1442,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch5947") {
         CHECK(std::get<int>(value) == 0);
     }
 
+    // QA-006 teaching: Constructor registry maps exact class name to a factory. Unknown name returns null; a valid result is a newly allocated Element, whose caller must manage ownership.
+    // Observable (CHECK): first.get() != second.get().
     TEST_CASE("batch5947 repeated canonical registration keeps constructor factory stable") {
         Salix::ByteMirror::register_all_types();
         Salix::ByteMirror::register_all_types();
@@ -1199,6 +1458,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch5947") {
 }
 
 TEST_SUITE("Salix::reflection::ByteMirrorBatch6047") {
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): std::get<std::string>(value) == "Reflected6047".
     TEST_CASE("batch6047 reflected inherited name observes latest BoxCollider mutation") {
         Salix::ByteMirror::register_all_types();
         Salix::BoxCollider collider;
@@ -1208,6 +1469,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch6047") {
         CHECK(std::get<std::string>(value) == "Reflected6047");
     }
 
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (CHECK_FALSE): std::get<bool>(value).
     TEST_CASE("batch6047 reflected inherited visibility observes both live states") {
         Salix::ByteMirror::register_all_types();
         Salix::BoxCollider collider;
@@ -1220,6 +1483,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch6047") {
         CHECK(std::get<bool>(value));
     }
 
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (CHECK): std::get<std::uint64_t>(value) == 6047007ULL.
     TEST_CASE("batch6047 reflected inherited identifier exposes exact underlying value") {
         Salix::ByteMirror::register_all_types();
         Salix::BoxCollider collider;
@@ -1229,6 +1494,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch6047") {
         CHECK(std::get<std::uint64_t>(value) == 6047007ULL);
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK_FALSE): std::get<bool>(value).
     TEST_CASE("batch6047 reflected Sprite2D flip flag follows latest mutation") {
         Salix::ByteMirror::register_all_types();
         Salix::Sprite2D sprite;
@@ -1241,6 +1508,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch6047") {
         CHECK_FALSE(std::get<bool>(value));
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): std::get<float>(rotation) == doctest::Approx(-60.47f).
     TEST_CASE("batch6047 reflected Sprite2D scalar properties remain independently typed") {
         Salix::ByteMirror::register_all_types();
         Salix::Sprite2D sprite;
@@ -1254,6 +1523,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch6047") {
         CHECK(std::get<int>(layer) == 6047);
     }
 
+    // QA-006 teaching: Descriptor type, UIHint and contained TypeInfo are reflection data used by typed editors, independent of whether a runtime asset or ImGui widget is loaded.
+    // Observable (CHECK): std::get<int>(value) == static_cast<int>(Salix::ProjectionMode::Orthographic).
     TEST_CASE("batch6047 reflected Camera projection mode exposes current enum integer") {
         Salix::ByteMirror::register_all_types();
         Salix::Camera camera;
@@ -1263,6 +1534,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch6047") {
         CHECK(std::get<int>(value) == static_cast<int>(Salix::ProjectionMode::Orthographic));
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): std::get<Salix::Vector3>(value) == Salix::Vector3(-6.047f, 0.0f, 47.06f).
     TEST_CASE("batch6047 reflected Transform position follows complete signed mutation") {
         Salix::ByteMirror::register_all_types();
         Salix::Transform transform;
@@ -1272,12 +1545,16 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch6047") {
         CHECK(std::get<Salix::Vector3>(value) == Salix::Vector3(-6.047f, 0.0f, 47.06f));
     }
 
+    // QA-006 teaching: Constructor registry maps exact class name to a factory. Unknown name returns null; a valid result is a newly allocated Element, whose caller must manage ownership.
+    // Observable (CHECK): Salix::ByteMirror::create_element_by_name("") == nullptr.
     TEST_CASE("batch6047 empty and unknown factory keys remain safely null") {
         Salix::ByteMirror::register_all_types();
         CHECK(Salix::ByteMirror::create_element_by_name("") == nullptr);
         CHECK(Salix::ByteMirror::create_element_by_name("DefinitelyMissing6047") == nullptr);
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): dynamic_cast<Salix::Transform*>(transform.get()) != nullptr.
     TEST_CASE("batch6047 canonical factories create expected Transform and CppScript dynamic types") {
         Salix::ByteMirror::register_all_types();
         std::unique_ptr<Salix::Element> transform(Salix::ByteMirror::create_element_by_name("Transform"));
@@ -1288,6 +1565,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch6047") {
         CHECK(dynamic_cast<Salix::CppScript*>(script.get()) != nullptr);
     }
 
+    // QA-006 teaching: Descriptor type, UIHint and contained TypeInfo are reflection data used by typed editors, independent of whether a runtime asset or ImGui widget is loaded.
+    // Observable (CHECK): by_type == by_name.
     TEST_CASE("batch6047 type and canonical name lookup resolve same Camera metadata") {
         Salix::ByteMirror::register_all_types();
         const auto* by_type = Salix::ByteMirror::get_type_info(typeid(Salix::Camera));
@@ -1299,6 +1578,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch6047") {
 }
 
 TEST_SUITE("Salix::reflection::ByteMirrorBatch6147") {
+    // QA-006 teaching: Descriptor type, UIHint and contained TypeInfo are reflection data used by typed editors, independent of whether a runtime asset or ImGui widget is loaded.
+    // Observable (CHECK): by_type == by_name.
     TEST_CASE("batch6147 BoxCollider type and canonical name lookup resolve same metadata") {
         Salix::ByteMirror::register_all_types();
         const auto* by_type = Salix::ByteMirror::get_type_info(typeid(Salix::BoxCollider));
@@ -1308,6 +1589,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch6147") {
         CHECK(by_type == by_name);
     }
 
+    // QA-006 teaching: Descriptor type, UIHint and contained TypeInfo are reflection data used by typed editors, independent of whether a runtime asset or ImGui widget is loaded.
+    // Observable (CHECK): by_type == by_name.
     TEST_CASE("batch6147 Sprite2D type and canonical name lookup resolve same metadata") {
         Salix::ByteMirror::register_all_types();
         const auto* by_type = Salix::ByteMirror::get_type_info(typeid(Salix::Sprite2D));
@@ -1317,6 +1600,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch6147") {
         CHECK(by_type == by_name);
     }
 
+    // QA-006 teaching: Registry lookups distinguish absent type/name from registered descriptors; null metadata and unknown dynamic type must not fabricate a valid property handle.
+    // Observable (CHECK): Salix::ByteMirror::get_type_info_by_name("camera") == nullptr.
     TEST_CASE("batch6147 canonical name lookup remains case sensitive") {
         Salix::ByteMirror::register_all_types();
         REQUIRE(Salix::ByteMirror::get_type_info_by_name("Camera") != nullptr);
@@ -1324,6 +1609,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch6147") {
         CHECK(Salix::ByteMirror::get_type_info_by_name("CAMERA") == nullptr);
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): std::get<Salix::Vector3>(value) == Salix::Vector3(6.0f, 14.0f, 7.0f).
     TEST_CASE("batch6147 reflected collider size follows second live replacement") {
         Salix::ByteMirror::register_all_types();
         Salix::BoxCollider collider;
@@ -1334,6 +1621,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch6147") {
         CHECK(std::get<Salix::Vector3>(value) == Salix::Vector3(6.0f, 14.0f, 7.0f));
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): std::get<float>(value) == doctest::Approx(61.47f).
     TEST_CASE("batch6147 reflected camera field of view follows second mutation") {
         Salix::ByteMirror::register_all_types();
         Salix::Camera camera;
@@ -1344,6 +1633,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch6147") {
         CHECK(std::get<float>(value) == doctest::Approx(61.47f));
     }
 
+    // QA-006 teaching: Descriptor type, UIHint and contained TypeInfo are reflection data used by typed editors, independent of whether a runtime asset or ImGui widget is loaded.
+    // Observable (CHECK): std::get<std::string>(value).empty().
     TEST_CASE("batch6147 reflected Sprite2D empty texture path observes latest clear") {
         Salix::ByteMirror::register_all_types();
         Salix::Sprite2D sprite;
@@ -1354,6 +1645,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch6147") {
         CHECK(std::get<std::string>(value).empty());
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): std::get<float>(value) == 0.0f.
     TEST_CASE("batch6147 reflected Sprite2D local rotation observes reset to zero") {
         Salix::ByteMirror::register_all_types();
         Salix::Sprite2D sprite;
@@ -1364,6 +1657,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch6147") {
         CHECK(std::get<float>(value) == 0.0f);
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): std::get<int>(value) == -6147.
     TEST_CASE("batch6147 reflected Sprite2D sorting layer preserves negative value") {
         Salix::ByteMirror::register_all_types();
         Salix::Sprite2D sprite;
@@ -1373,6 +1668,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch6147") {
         CHECK(std::get<int>(value) == -6147);
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): dynamic_cast<Salix::BoxCollider*>(collider.get()) != nullptr.
     TEST_CASE("batch6147 canonical factories create distinct BoxCollider and Camera types") {
         Salix::ByteMirror::register_all_types();
         std::unique_ptr<Salix::Element> collider(Salix::ByteMirror::create_element_by_name("BoxCollider"));
@@ -1384,6 +1681,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch6147") {
         CHECK(collider.get() != camera.get());
     }
 
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (REQUIRE): info != nullptr.
     TEST_CASE("batch6147 flattened Sprite2D properties include portable path and inherited name") {
         Salix::ByteMirror::register_all_types();
         const auto* info = Salix::ByteMirror::get_type_info(typeid(Salix::Sprite2D));
@@ -1409,6 +1708,8 @@ std::optional<Salix::Property> batch6947_property(const Salix::TypeInfo* info, c
 }
 
 TEST_SUITE("Salix::reflection::ByteMirrorBatch6947") {
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): transform.get_id() == before.
     TEST_CASE("batch6947 reflected Element id setter is a deliberate no op") {
         Salix::ByteMirror::register_all_types();
         Salix::Transform transform;
@@ -1420,6 +1721,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch6947") {
         CHECK(transform.get_id() == before);
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): transform.get_name() == "Mirror6947".
     TEST_CASE("batch6947 reflected Element name setter writes live element") {
         Salix::ByteMirror::register_all_types();
         Salix::Transform transform;
@@ -1431,6 +1734,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch6947") {
         CHECK(*static_cast<std::string*>(property->get_data(&transform)) == "Mirror6947");
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK_FALSE): transform.is_visible().
     TEST_CASE("batch6947 reflected Element visibility setter writes live element") {
         Salix::ByteMirror::register_all_types();
         Salix::Transform transform;
@@ -1442,6 +1747,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch6947") {
         CHECK_FALSE(*static_cast<bool*>(property->get_data(&transform)));
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): collider.get_size() == size.
     TEST_CASE("batch6947 reflected BoxCollider size setter and getter share live geometry") {
         Salix::ByteMirror::register_all_types();
         Salix::BoxCollider collider;
@@ -1453,6 +1760,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch6947") {
         CHECK(*static_cast<Salix::Vector3*>(property->get_data(&collider)) == size);
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): transform.get_position() == p.
     TEST_CASE("batch6947 reflected Transform position rotation and scale setters execute live lambdas") {
         Salix::ByteMirror::register_all_types();
         Salix::Transform transform;
@@ -1472,6 +1781,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch6947") {
         CHECK(transform.get_scale() == s);
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): sprite.get_color() == c.
     TEST_CASE("batch6947 reflected Sprite2D color offset and pivot setters execute live lambdas") {
         Salix::ByteMirror::register_all_types();
         Salix::Sprite2D sprite;
@@ -1492,6 +1803,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch6947") {
         CHECK(sprite.get_pivot() == p);
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): sprite.get_use_entity_rotation().
     TEST_CASE("batch6947 reflected Sprite2D boolean and rotation setters execute live lambdas") {
         Salix::ByteMirror::register_all_types();
         Salix::Sprite2D sprite;
@@ -1516,6 +1829,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch6947") {
         CHECK(sprite.get_flip_v());
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): sprite.get_sorting_layer() == -6947.
     TEST_CASE("batch6947 reflected Sprite2D sorting path and height getter execute remaining lambdas") {
         Salix::ByteMirror::register_all_types();
         Salix::Sprite2D sprite;
@@ -1538,6 +1853,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch6947") {
         CHECK(sprite.get_texture_height() == 0);
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): camera.get_is_active().
     TEST_CASE("batch6947 reflected Camera mutable setters execute active and scalar lambdas") {
         Salix::ByteMirror::register_all_types();
         Salix::Camera camera;
@@ -1566,6 +1883,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch6947") {
         CHECK(camera.get_far_clip() == doctest::Approx(fc));
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): *static_cast<glm::mat4*>(view->get_data(&camera)) == before_view.
     TEST_CASE("batch6947 reflected Camera read only matrix setters remain no ops while getters execute") {
         Salix::ByteMirror::register_all_types();
         Salix::Camera camera;
@@ -1592,6 +1911,8 @@ public:
 }
 
 TEST_SUITE("Salix::reflection::ByteMirrorBatch7047") {
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): *static_cast<Salix::Vector3*>(p->get_data(&t))==Salix::Vector3(7,0,47).
     TEST_CASE("batch7047 reflected Transform rotation getter returns live vector") {
         Salix::ByteMirror::register_all_types(); Salix::Transform t; t.set_rotation(Salix::Vector3(7,0,47));
         auto p=batch6947_property(Salix::ByteMirror::get_type_info(typeid(Salix::Transform)),"rotation");
@@ -1599,6 +1920,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7047") {
         CHECK(*static_cast<Salix::Vector3*>(p->get_data(&t))==Salix::Vector3(7,0,47));
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): *static_cast<Salix::Vector3*>(p->get_data(&t))==Salix::Vector3(7,4,7).
     TEST_CASE("batch7047 reflected Transform scale getter returns live vector") {
         Salix::ByteMirror::register_all_types(); Salix::Transform t; t.set_scale(Salix::Vector3(7,4,7));
         auto p=batch6947_property(Salix::ByteMirror::get_type_info(typeid(Salix::Transform)),"scale");
@@ -1606,6 +1929,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7047") {
         CHECK(*static_cast<Salix::Vector3*>(p->get_data(&t))==Salix::Vector3(7,4,7));
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): *static_cast<Salix::Color*>(p->get_data(&s))==s.get_color().
     TEST_CASE("batch7047 reflected Sprite color getter returns mutable live color") {
         Salix::ByteMirror::register_all_types(); Salix::Sprite2D s; s.set_color(Salix::Color(0.7f,0.0f,0.4f,0.7f));
         auto p=batch6947_property(Salix::ByteMirror::get_type_info(typeid(Salix::Sprite2D)),"color");
@@ -1613,6 +1938,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7047") {
         CHECK(*static_cast<Salix::Color*>(p->get_data(&s))==s.get_color());
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): *static_cast<Salix::Vector2*>(p->get_data(&s))==Salix::Vector2(70,47).
     TEST_CASE("batch7047 reflected Sprite offset getter returns live Vector2") {
         Salix::ByteMirror::register_all_types(); Salix::Sprite2D s; s.set_offset(Salix::Vector2(70,47));
         auto p=batch6947_property(Salix::ByteMirror::get_type_info(typeid(Salix::Sprite2D)),"offset");
@@ -1620,6 +1947,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7047") {
         CHECK(*static_cast<Salix::Vector2*>(p->get_data(&s))==Salix::Vector2(70,47));
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): *static_cast<bool*>(p->get_data(&s)).
     TEST_CASE("batch7047 reflected Sprite use rotation getter returns live bool") {
         Salix::ByteMirror::register_all_types(); Salix::Sprite2D s; s.set_use_entity_rotation(true);
         auto p=batch6947_property(Salix::ByteMirror::get_type_info(typeid(Salix::Sprite2D)),"use_entity_rotation");
@@ -1627,6 +1956,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7047") {
         CHECK(*static_cast<bool*>(p->get_data(&s)));
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): *static_cast<Salix::Vector2*>(p->get_data(&s))==Salix::Vector2(.7f,.47f).
     TEST_CASE("batch7047 reflected Sprite pivot getter returns live Vector2") {
         Salix::ByteMirror::register_all_types(); Salix::Sprite2D s; s.set_pivot(Salix::Vector2(.7f,.47f));
         auto p=batch6947_property(Salix::ByteMirror::get_type_info(typeid(Salix::Sprite2D)),"pivot");
@@ -1634,6 +1965,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7047") {
         CHECK(*static_cast<Salix::Vector2*>(p->get_data(&s))==Salix::Vector2(.7f,.47f));
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): *static_cast<bool*>(p->get_data(&s)).
     TEST_CASE("batch7047 reflected Sprite vertical flip getter returns live bool") {
         Salix::ByteMirror::register_all_types(); Salix::Sprite2D s; s.set_flip_v(true);
         auto p=batch6947_property(Salix::ByteMirror::get_type_info(typeid(Salix::Sprite2D)),"flip_v");
@@ -1641,6 +1974,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7047") {
         CHECK(*static_cast<bool*>(p->get_data(&s)));
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): *static_cast<bool*>(p->get_data(&c)).
     TEST_CASE("batch7047 reflected Camera active getter returns current state") {
         Salix::ByteMirror::register_all_types(); Salix::Camera c; c.activate();
         auto p=batch6947_property(Salix::ByteMirror::get_type_info(typeid(Salix::Camera)),"active");
@@ -1648,6 +1983,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7047") {
         CHECK(*static_cast<bool*>(p->get_data(&c)));
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): *static_cast<float*>(o->get_data(&c))==doctest::Approx(70.47f).
     TEST_CASE("batch7047 reflected Camera scalar getters return current values") {
         Salix::ByteMirror::register_all_types(); Salix::Camera c;
         c.set_orthographic_size(70.47f); c.set_near_clip(.7047f); c.set_far_clip(7047.f);
@@ -1659,18 +1996,24 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7047") {
         CHECK(*static_cast<float*>(f->get_data(&c))==doctest::Approx(7047.f));
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): std::holds_alternative<int>(value).
     TEST_CASE("batch7047 get property value returns default for unregistered element type") {
         Salix::ByteMirror::register_all_types(); Batch7047UnregisteredElement e;
         const auto value=Salix::ByteMirror::get_property_value(&e,"name");
         CHECK(std::holds_alternative<int>(value)); CHECK(std::get<int>(value)==0);
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): std::holds_alternative<int>(value).
     TEST_CASE("batch7047 get property value returns default for missing property name") {
         Salix::ByteMirror::register_all_types(); Salix::Sprite2D s;
         const auto value=Salix::ByteMirror::get_property_value(&s,"__Missing7047__");
         CHECK(std::holds_alternative<int>(value)); CHECK(std::get<int>(value)==0);
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): std::get<Salix::Vector2>(value)==Salix::Vector2(7,47).
     TEST_CASE("batch7047 get property value converts Sprite offset to Vector2 variant") {
         Salix::ByteMirror::register_all_types(); Salix::Sprite2D s; s.set_offset(Salix::Vector2(7,47));
         const auto value=Salix::ByteMirror::get_property_value(&s,"offset");
@@ -1678,6 +2021,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7047") {
         CHECK(std::get<Salix::Vector2>(value)==Salix::Vector2(7,47));
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): std::get<Salix::Color>(value)==s.get_color().
     TEST_CASE("batch7047 get property value converts Sprite color to Color variant") {
         Salix::ByteMirror::register_all_types(); Salix::Sprite2D s; s.set_color(Salix::Color(.7f,0,.4f,.7f));
         const auto value=Salix::ByteMirror::get_property_value(&s,"color");
@@ -1685,6 +2030,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7047") {
         CHECK(std::get<Salix::Color>(value)==s.get_color());
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): std::get<int>(value)==static_cast<int>(Salix::ProjectionMode::Orthographic).
     TEST_CASE("batch7047 get property value converts Camera projection mode enum class to integer") {
         Salix::ByteMirror::register_all_types(); Salix::Camera c; c.set_projection_mode(Salix::ProjectionMode::Orthographic);
         const auto value=Salix::ByteMirror::get_property_value(&c,"projection_mode");
@@ -1692,6 +2039,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7047") {
         CHECK(std::get<int>(value)==static_cast<int>(Salix::ProjectionMode::Orthographic));
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): std::get<bool>(active).
     TEST_CASE("batch7047 get property value converts Camera active and field of view primitives") {
         Salix::ByteMirror::register_all_types(); Salix::Camera c; c.activate(); c.set_field_of_view(70.47f);
         const auto active=Salix::ByteMirror::get_property_value(&c,"active");
@@ -1767,6 +2116,8 @@ std::optional<Salix::Property> batch7247_value_property(const std::string& name)
 }
 
 TEST_SUITE("Salix::reflection::ByteMirrorBatch7247") {
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): info->name == "Batch7247ValueElement".
     TEST_CASE("batch7247 custom reflected value element registers by type") {
         batch7247_register_value_element();
         const auto* info = Salix::ByteMirror::get_type_info(typeid(Batch7247ValueElement));
@@ -1775,6 +2126,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7247") {
         CHECK(info->type_index.has_value());
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): info->type_index == std::type_index(typeid(Batch7247ValueElement)).
     TEST_CASE("batch7247 custom reflected value element registers by name") {
         batch7247_register_value_element();
         const auto* info = Salix::ByteMirror::get_type_info_by_name("Batch7247ValueElement");
@@ -1782,6 +2135,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7247") {
         CHECK(info->type_index == std::type_index(typeid(Batch7247ValueElement)));
     }
 
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (CHECK): info->ancestor->name == "Element".
     TEST_CASE("batch7247 custom reflected value element keeps Element ancestor") {
         batch7247_register_value_element();
         const auto* info = Salix::ByteMirror::get_type_info(typeid(Batch7247ValueElement));
@@ -1790,6 +2145,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7247") {
         CHECK(info->ancestor->name == "Element");
     }
 
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (CHECK): info->properties.size() == 5.
     TEST_CASE("batch7247 custom reflected value element exposes five own properties") {
         batch7247_register_value_element();
         const auto* info = Salix::ByteMirror::get_type_info(typeid(Batch7247ValueElement));
@@ -1797,6 +2154,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7247") {
         CHECK(info->properties.size() == 5);
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): point.x == 72.
     TEST_CASE("batch7247 get property value reaches Point variant branch") {
         batch7247_register_value_element();
         Batch7247ValueElement element;
@@ -1807,6 +2166,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7247") {
         CHECK(point.y == 47);
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): rect.x == 7.
     TEST_CASE("batch7247 get property value reaches Rect variant branch") {
         batch7247_register_value_element();
         Batch7247ValueElement element;
@@ -1819,6 +2180,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7247") {
         CHECK(rect.h == 7);
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): std::get<int>(value) == 7247.
     TEST_CASE("batch7247 get property value reaches plain Enum integer branch") {
         batch7247_register_value_element();
         Batch7247ValueElement element;
@@ -1827,6 +2190,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7247") {
         CHECK(std::get<int>(value) == 7247);
     }
 
+    // QA-006 teaching: Registry lookups distinguish absent type/name from registered descriptors; null metadata and unknown dynamic type must not fabricate a valid property handle.
+    // Observable (CHECK): std::get<int>(value) == 0.
     TEST_CASE("batch7247 null reflected getter returns default property variant") {
         batch7247_register_value_element();
         Batch7247ValueElement element;
@@ -1835,6 +2200,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7247") {
         CHECK(std::get<int>(value) == 0);
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): std::get<int>(value) == 0.
     TEST_CASE("batch7247 unsupported reflected type reaches default property conversion") {
         batch7247_register_value_element();
         Batch7247ValueElement element;
@@ -1843,6 +2210,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7247") {
         CHECK(std::get<int>(value) == 0);
     }
 
+    // QA-006 teaching: Registry lookups distinguish absent type/name from registered descriptors; null metadata and unknown dynamic type must not fabricate a valid property handle.
+    // Observable (CHECK): std::get<int>(value) == 0.
     TEST_CASE("batch7247 missing custom property still returns default variant") {
         batch7247_register_value_element();
         Batch7247ValueElement element;
@@ -1851,6 +2220,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7247") {
         CHECK(std::get<int>(value) == 0);
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): point.x == -72.
     TEST_CASE("batch7247 Point branch preserves negative coordinates") {
         batch7247_register_value_element();
         Batch7247ValueElement element;
@@ -1862,6 +2233,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7247") {
         CHECK(point.y == -47);
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): rect.x == -7.
     TEST_CASE("batch7247 Rect branch preserves signed geometry") {
         batch7247_register_value_element();
         Batch7247ValueElement element;
@@ -1874,6 +2247,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7247") {
         CHECK(rect.h == 70);
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): std::get<int>(value) == -7247.
     TEST_CASE("batch7247 Enum branch preserves negative integer representation") {
         batch7247_register_value_element();
         Batch7247ValueElement element;
@@ -1883,6 +2258,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7247") {
         CHECK(std::get<int>(value) == -7247);
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): point.x == -7.
     TEST_CASE("batch7247 reflected Point setter feeds value lookup") {
         batch7247_register_value_element();
         Batch7247ValueElement element;
@@ -1896,6 +2273,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7247") {
         CHECK(point.y == 247);
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): rect == replacement.
     TEST_CASE("batch7247 reflected Rect setter feeds value lookup") {
         batch7247_register_value_element();
         Batch7247ValueElement element;
@@ -1908,6 +2287,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7247") {
         CHECK(rect == replacement);
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): std::get<int>( Salix::ByteMirror::get_property_value(&element, "enum7247")) == 247.
     TEST_CASE("batch7247 reflected Enum setter feeds value lookup") {
         batch7247_register_value_element();
         Batch7247ValueElement element;
@@ -1919,6 +2300,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7247") {
             Salix::ByteMirror::get_property_value(&element, "enum7247")) == 247);
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): handles.size() == 8.
     TEST_CASE("batch7247 live handles include custom and inherited properties") {
         batch7247_register_value_element();
         Batch7247ValueElement element;
@@ -1926,6 +2309,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7247") {
         CHECK(handles.size() == 8);
     }
 
+    // QA-006 teaching: Reflection metadata selects the typed getter/setter for the actual Element. Live handle/value lookup reads the current field, using neutral fallback for missing/unsupported data; writes obey the installed callback, not raw offset guesses.
+    // Observable (CHECK): std::get<Salix::Point>(value).x == 72.
     TEST_CASE("batch7247 live handles expose custom Point value") {
         batch7247_register_value_element();
         Batch7247ValueElement element;
@@ -1939,6 +2324,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7247") {
         CHECK(std::get<Salix::Point>(value).x == 72);
     }
 
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (CHECK_FALSE): std::get<bool>(value).
     TEST_CASE("batch7247 inherited visible property converts to Bool") {
         batch7247_register_value_element();
         Batch7247ValueElement element;
@@ -1948,6 +2335,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7247") {
         CHECK_FALSE(std::get<bool>(value));
     }
 
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (CHECK): std::get<std::string>(value) == "ValueElement7247".
     TEST_CASE("batch7247 inherited name property converts to String") {
         batch7247_register_value_element();
         Batch7247ValueElement element;
@@ -1957,6 +2346,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7247") {
         CHECK(std::get<std::string>(value) == "ValueElement7247");
     }
 
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (CHECK): std::holds_alternative<std::uint64_t>(value).
     TEST_CASE("batch7247 inherited id property converts to UInt64") {
         batch7247_register_value_element();
         Batch7247ValueElement element;
@@ -1964,6 +2355,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7247") {
         CHECK(std::holds_alternative<std::uint64_t>(value));
     }
 
+    // QA-006 teaching: Registry lookups distinguish absent type/name from registered descriptors; null metadata and unknown dynamic type must not fabricate a valid property handle.
+    // Observable (CHECK): std::get<int>(value) == 0.
     TEST_CASE("batch7247 null element property lookup remains default") {
         batch7247_register_value_element();
         const auto value = Salix::ByteMirror::get_property_value(nullptr, "point7247");
@@ -1971,6 +2364,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7247") {
         CHECK(std::get<int>(value) == 0);
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): info->properties.size() == 5.
     TEST_CASE("batch7247 repeated custom registration remains stable") {
         batch7247_register_value_element();
         Salix::ByteMirror::register_type<Batch7247ValueElement>();
@@ -1980,6 +2375,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7247") {
         CHECK(info->name == "Batch7247ValueElement");
     }
 
+    // QA-006 teaching: TypeInfo links the actual ancestor metadata; flattened properties visit derived descriptors before ancestor fields. The returned list is a copy, preserving inherited Element identity metadata.
+    // Observable (CHECK): properties.front().name == "point7247".
     TEST_CASE("batch7247 flattened custom properties precede inherited Element fields") {
         batch7247_register_value_element();
         const auto* info = Salix::ByteMirror::get_type_info(typeid(Batch7247ValueElement));
@@ -1990,6 +2387,8 @@ TEST_SUITE("Salix::reflection::ByteMirrorBatch7247") {
         CHECK(properties[5].name == "id");
     }
 
+    // QA-006 teaching: Static ByteMirror registries use canonical type/name keys and replace entries on registration. Built-ins and custom descriptors must remain independently queryable; tests do not execute scripts or alter production ownership.
+    // Observable (CHECK): transform->name == "Transform".
     TEST_CASE("batch7247 custom registration leaves canonical Transform reflection intact") {
         batch7247_register_value_element();
         const auto* transform = Salix::ByteMirror::get_type_info(typeid(Salix::Transform));
