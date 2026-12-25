@@ -1,3 +1,4 @@
+// QA-006 suite contract: Renderer owns native GL context/window and GL resource IDs; active camera is borrowed. Null/missing context and incompatible texture guards differ from real native fixture execution. FBO passes save/restore bindings; planar draws resolve geometry, use explicit logical view and restore caller GL state. Only tests reading framebuffer samples assert pixels; no-throw, handle or state checks do not establish rendered image correctness.
 #include <doctest.h>
 #include <SDL.h>
 #include <filesystem>
@@ -18,31 +19,43 @@
 #include <memory>
 
 TEST_SUITE("Salix::rendering::OpenGLRendererBatch1647") {
+    // QA-006 teaching: Native initialization owns window/context and GL resources; failure bridges or preinit access must remain controlled. Explicit shutdown clears owned handles while the fixture restores ambient setup.
+    // Observable (CHECK): renderer.get_window() == nullptr.
     TEST_CASE("fresh OpenGL renderer has no owned window before initialization") {
         Salix::OpenGLRenderer renderer;
         CHECK(renderer.get_window() == nullptr);
     }
 
+    // QA-006 teaching: Native initialization owns window/context and GL resources; failure bridges or preinit access must remain controlled. Explicit shutdown clears owned handles while the fixture restores ambient setup.
+    // Observable (CHECK): renderer.get_native_handle() == nullptr.
     TEST_CASE("fresh OpenGL renderer exposes no native GL context handle") {
         Salix::OpenGLRenderer renderer;
         CHECK(renderer.get_native_handle() == nullptr);
     }
 
+    // QA-006 teaching: Native initialization owns window/context and GL resources; failure bridges or preinit access must remain controlled. Explicit shutdown clears owned handles while the fixture restores ambient setup.
+    // Observable (CHECK): renderer.get_sdl_gl_context() == nullptr.
     TEST_CASE("fresh OpenGL renderer exposes null SDL GL context") {
         Salix::OpenGLRenderer renderer;
         CHECK(renderer.get_sdl_gl_context() == nullptr);
     }
 
+    // QA-006 teaching: Native initialization owns window/context and GL resources; failure bridges or preinit access must remain controlled. Explicit shutdown clears owned handles while the fixture restores ambient setup.
+    // Observable (CHECK): renderer.get_sdl_window() == nullptr.
     TEST_CASE("fresh OpenGL renderer exposes null SDL window") {
         Salix::OpenGLRenderer renderer;
         CHECK(renderer.get_sdl_window() == nullptr);
     }
 
+    // QA-006 teaching: Native fixture resolves the sprite and camera/view into planar geometry, including parent transform, clipping, UV flips and ordered straight-alpha submissions. Pixel readbacks where present compare the actual framebuffer with the intended footprint rather than relying only on draw-call success.
+    // Observable (CHECK): renderer.get_pixels_per_unit() == doctest::Approx(100.0f).
     TEST_CASE("fresh OpenGL renderer starts with one hundred pixels per unit") {
         Salix::OpenGLRenderer renderer;
         CHECK(renderer.get_pixels_per_unit() == doctest::Approx(100.0f));
     }
 
+    // QA-006 teaching: Native fixture resolves the sprite and camera/view into planar geometry, including parent transform, clipping, UV flips and ordered straight-alpha submissions. Pixel readbacks where present compare the actual framebuffer with the intended footprint rather than relying only on draw-call success.
+    // Observable (CHECK): renderer.get_pixels_per_unit() == doctest::Approx(64.5f).
     TEST_CASE("OpenGL renderer pixels per unit roundtrips without backend initialization") {
         Salix::OpenGLRenderer renderer;
         renderer.set_pixels_per_unit(64.5f);
@@ -51,11 +64,15 @@ TEST_SUITE("Salix::rendering::OpenGLRendererBatch1647") {
         CHECK(renderer.get_pixels_per_unit() == doctest::Approx(0.0f));
     }
 
+    // QA-006 teaching: Camera pointer is borrowed and scalar renderer configuration is independent of native creation. A missing camera takes the guarded draw path; assigning camera/density/line width alone does not render geometry.
+    // Observable (CHECK): renderer.get_active_camera() == nullptr.
     TEST_CASE("fresh OpenGL renderer starts without an active camera") {
         Salix::OpenGLRenderer renderer;
         CHECK(renderer.get_active_camera() == nullptr);
     }
 
+    // QA-006 teaching: Camera pointer is borrowed and scalar renderer configuration is independent of native creation. A missing camera takes the guarded draw path; assigning camera/density/line width alone does not render geometry.
+    // Observable (CHECK): renderer.get_active_camera() == &camera.
     TEST_CASE("OpenGL renderer active camera is a nonowning preinitialization pointer") {
         Salix::OpenGLRenderer renderer;
         MockICamera camera;
@@ -65,6 +82,8 @@ TEST_SUITE("Salix::rendering::OpenGLRendererBatch1647") {
         CHECK(renderer.get_active_camera() == nullptr);
     }
 
+    // QA-006 teaching: Camera pointer is borrowed and scalar renderer configuration is independent of native creation. A missing camera takes the guarded draw path; assigning camera/density/line width alone does not render geometry.
+    // Observable (CHECK): renderer.get_line_width() == doctest::Approx(1.0f).
     TEST_CASE("OpenGL renderer line width state roundtrips before context creation") {
         Salix::OpenGLRenderer renderer;
         CHECK(renderer.get_line_width() == doctest::Approx(1.0f));
@@ -72,6 +91,8 @@ TEST_SUITE("Salix::rendering::OpenGLRendererBatch1647") {
         CHECK(renderer.get_line_width() == doctest::Approx(3.25f));
     }
 
+    // QA-006 teaching: Native initialization owns window/context and GL resources; failure bridges or preinit access must remain controlled. Explicit shutdown clears owned handles while the fixture restores ambient setup.
+    // Observable (CHECK): dynamic_cast<Salix::OpenGLRenderer*>(interface_ptr) == &renderer.
     TEST_CASE("OpenGL renderer self cast and repeated preinit shutdown remain safe") {
         Salix::OpenGLRenderer renderer;
         Salix::IRenderer* interface_ptr = &renderer;
@@ -84,44 +105,64 @@ TEST_SUITE("Salix::rendering::OpenGLRendererBatch1647") {
 }
 
 TEST_SUITE("Salix::rendering::OpenGLRendererBatch7578") {
+    // QA-006 teaching: Texture/sprite paths reject null or incompatible resources before GL draw dispatch where tested. Valid GL fixtures exercise the concrete resource/draw path; a return/no-throw check is not a pixel assertion.
+    // Observable (CHECK): renderer.load_texture("__batch7578_missing_texture__.png") == nullptr.
     TEST_CASE("batch7578 missing texture path returns null before GL dispatch") {
         Salix::OpenGLRenderer renderer;
         CHECK(renderer.load_texture("__batch7578_missing_texture__.png") == nullptr);
     }
+    // QA-006 teaching: Texture/sprite paths reject null or incompatible resources before GL draw dispatch where tested. Valid GL fixtures exercise the concrete resource/draw path; a return/no-throw check is not a pixel assertion.
+    // Observable (CHECK): renderer.load_texture("") == nullptr.
     TEST_CASE("batch7578 empty texture path returns null before GL dispatch") {
         Salix::OpenGLRenderer renderer;
         CHECK(renderer.load_texture("") == nullptr);
     }
+    // QA-006 teaching: Texture/sprite paths reject null or incompatible resources before GL draw dispatch where tested. Valid GL fixtures exercise the concrete resource/draw path; a return/no-throw check is not a pixel assertion.
+    // Observable (CHECK_NOTHROW): renderer.purge_texture(nullptr).
     TEST_CASE("batch7578 purging null texture is a safe no op") {
         Salix::OpenGLRenderer renderer;
         CHECK_NOTHROW(renderer.purge_texture(nullptr));
     }
+    // QA-006 teaching: Texture/sprite paths reject null or incompatible resources before GL draw dispatch where tested. Valid GL fixtures exercise the concrete resource/draw path; a return/no-throw check is not a pixel assertion.
+    // Observable (CHECK_NOTHROW): renderer.draw_sprite(nullptr, &transform, Salix::Color{}, Salix::SpriteFlip::None).
     TEST_CASE("batch7578 transform sprite draw rejects null texture before GL dispatch") {
         Salix::OpenGLRenderer renderer;
         Salix::Transform transform;
         CHECK_NOTHROW(renderer.draw_sprite(nullptr, &transform, Salix::Color{}, Salix::SpriteFlip::None));
     }
+    // QA-006 teaching: Texture/sprite paths reject null or incompatible resources before GL draw dispatch where tested. Valid GL fixtures exercise the concrete resource/draw path; a return/no-throw check is not a pixel assertion.
+    // Observable (CHECK_NOTHROW): renderer.draw_sprite(nullptr, glm::mat4(1.0f), Salix::Color{}).
     TEST_CASE("batch7578 matrix sprite draw rejects null texture before GL dispatch") {
         Salix::OpenGLRenderer renderer;
         CHECK_NOTHROW(renderer.draw_sprite(nullptr, glm::mat4(1.0f), Salix::Color{}));
     }
+    // QA-006 teaching: Camera pointer is borrowed and scalar renderer configuration is independent of native creation. A missing camera takes the guarded draw path; assigning camera/density/line width alone does not render geometry.
+    // Observable (CHECK): renderer.get_active_camera() == nullptr.
     TEST_CASE("batch7578 wire box with no active camera returns before shader access") {
         Salix::OpenGLRenderer renderer;
         CHECK(renderer.get_active_camera() == nullptr);
         CHECK_NOTHROW(renderer.draw_wire_box(glm::mat4(1.0f), Salix::Color{}));
     }
+    // QA-006 teaching: Camera pointer is borrowed and scalar renderer configuration is independent of native creation. A missing camera takes the guarded draw path; assigning camera/density/line width alone does not render geometry.
+    // Observable (CHECK_NOTHROW): renderer.draw_line(glm::vec3(0.0f), glm::vec3(1.0f), Salix::Color{}).
     TEST_CASE("batch7578 line with no active camera returns before shader access") {
         Salix::OpenGLRenderer renderer;
         CHECK_NOTHROW(renderer.draw_line(glm::vec3(0.0f), glm::vec3(1.0f), Salix::Color{}));
     }
+    // QA-006 teaching: Camera pointer is borrowed and scalar renderer configuration is independent of native creation. A missing camera takes the guarded draw path; assigning camera/density/line width alone does not render geometry.
+    // Observable (CHECK_NOTHROW): renderer.draw_sphere(glm::vec3(0.0f), 7.578f, Salix::Color{}, 12).
     TEST_CASE("batch7578 sphere with no active camera returns before shader access") {
         Salix::OpenGLRenderer renderer;
         CHECK_NOTHROW(renderer.draw_sphere(glm::vec3(0.0f), 7.578f, Salix::Color{}, 12));
     }
+    // QA-006 teaching: Offscreen target owns color/depth resources; pass entry saves prior framebuffer binding and exit restores it. Unknown/null IDs and incomplete allocation are guarded; native GL calls require the fixture's active context.
+    // Observable (CHECK_NOTHROW): renderer.draw_cube(7578u, 8757u, 0.0f).
     TEST_CASE("batch7578 framebuffer cube with no active camera returns before GL query") {
         Salix::OpenGLRenderer renderer;
         CHECK_NOTHROW(renderer.draw_cube(7578u, 8757u, 0.0f));
     }
+    // QA-006 teaching: Offscreen target owns color/depth resources; pass entry saves prior framebuffer binding and exit restores it. Unknown/null IDs and incomplete allocation are guarded; native GL calls require the fixture's active context.
+    // Observable (CHECK): renderer.get_framebuffer_texture_id(7578u) == static_cast<ImTextureID>(0).
     TEST_CASE("batch7578 unknown framebuffer operations remain backend free") {
         Salix::OpenGLRenderer renderer;
         CHECK(renderer.get_framebuffer_texture_id(7578u) == static_cast<ImTextureID>(0));
@@ -132,48 +173,68 @@ TEST_SUITE("Salix::rendering::OpenGLRendererBatch7578") {
 }
 
 TEST_SUITE("Salix::rendering::OpenGLRendererBatch7678") {
+    // QA-006 teaching: Texture/sprite paths reject null or incompatible resources before GL draw dispatch where tested. Valid GL fixtures exercise the concrete resource/draw path; a return/no-throw check is not a pixel assertion.
+    // Observable (CHECK_NOTHROW): renderer.draw_texture(nullptr, Salix::Rect{0, 0, 32, 16}).
     TEST_CASE("batch7678 null texture draw rectangle path returns safely") {
         Salix::OpenGLRenderer renderer;
         CHECK_NOTHROW(renderer.draw_texture(nullptr, Salix::Rect{0, 0, 32, 16}));
     }
+    // QA-006 teaching: Texture/sprite paths reject null or incompatible resources before GL draw dispatch where tested. Valid GL fixtures exercise the concrete resource/draw path; a return/no-throw check is not a pixel assertion.
+    // Observable (CHECK_NOTHROW): renderer.draw_texture(nullptr, Salix::Rect{-7, -6, 5, 4}).
     TEST_CASE("batch7678 null texture draw path accepts negative rectangle") {
         Salix::OpenGLRenderer renderer;
         CHECK_NOTHROW(renderer.draw_texture(nullptr, Salix::Rect{-7, -6, 5, 4}));
     }
+    // QA-006 teaching: Texture/sprite paths reject null or incompatible resources before GL draw dispatch where tested. Valid GL fixtures exercise the concrete resource/draw path; a return/no-throw check is not a pixel assertion.
+    // Observable (CHECK_NOTHROW): renderer.draw_texture(nullptr, Salix::Rect{7, 6, 0, 0}).
     TEST_CASE("batch7678 null texture draw path accepts zero extent") {
         Salix::OpenGLRenderer renderer;
         CHECK_NOTHROW(renderer.draw_texture(nullptr, Salix::Rect{7, 6, 0, 0}));
     }
+    // QA-006 teaching: Texture/sprite paths reject null or incompatible resources before GL draw dispatch where tested. Valid GL fixtures exercise the concrete resource/draw path; a return/no-throw check is not a pixel assertion.
+    // Observable (CHECK_NOTHROW): renderer.draw_sprite(&texture, &transform, Salix::Color{}, Salix::SpriteFlip::None).
     TEST_CASE("batch7678 transform sprite rejects non OpenGL texture before GL state") {
         Salix::OpenGLRenderer renderer;
         MockITexture texture;
         Salix::Transform transform;
         CHECK_NOTHROW(renderer.draw_sprite(&texture, &transform, Salix::Color{}, Salix::SpriteFlip::None));
     }
+    // QA-006 teaching: Texture/sprite paths reject null or incompatible resources before GL draw dispatch where tested. Valid GL fixtures exercise the concrete resource/draw path; a return/no-throw check is not a pixel assertion.
+    // Observable (CHECK_NOTHROW): renderer.draw_sprite(&texture, &transform, Salix::Color{}, Salix::SpriteFlip::Horizontal).
     TEST_CASE("batch7678 transform sprite rejects non OpenGL texture with horizontal flip") {
         Salix::OpenGLRenderer renderer;
         MockITexture texture;
         Salix::Transform transform;
         CHECK_NOTHROW(renderer.draw_sprite(&texture, &transform, Salix::Color{}, Salix::SpriteFlip::Horizontal));
     }
+    // QA-006 teaching: Texture/sprite paths reject null or incompatible resources before GL draw dispatch where tested. Valid GL fixtures exercise the concrete resource/draw path; a return/no-throw check is not a pixel assertion.
+    // Observable (CHECK_NOTHROW): renderer.draw_sprite(&texture, glm::mat4(1.0f), Salix::Color{}).
     TEST_CASE("batch7678 matrix sprite rejects non OpenGL texture before camera access") {
         Salix::OpenGLRenderer renderer;
         MockITexture texture;
         CHECK_NOTHROW(renderer.draw_sprite(&texture, glm::mat4(1.0f), Salix::Color{}));
     }
+    // QA-006 teaching: Texture/sprite paths reject null or incompatible resources before GL draw dispatch where tested. Valid GL fixtures exercise the concrete resource/draw path; a return/no-throw check is not a pixel assertion.
+    // Observable (CHECK_NOTHROW): renderer.purge_texture(texture).
     TEST_CASE("batch7678 purge nonnull generic texture deletes through interface") {
         Salix::OpenGLRenderer renderer;
         auto* texture = new MockITexture();
         CHECK_NOTHROW(renderer.purge_texture(texture));
     }
+    // QA-006 teaching: Offscreen target owns color/depth resources; pass entry saves prior framebuffer binding and exit restores it. Unknown/null IDs and incomplete allocation are guarded; native GL calls require the fixture's active context.
+    // Observable (CHECK_NOTHROW): renderer.on_window_resize(0, 7678).
     TEST_CASE("batch7678 zero width resize avoids GL viewport") {
         Salix::OpenGLRenderer renderer;
         CHECK_NOTHROW(renderer.on_window_resize(0, 7678));
     }
+    // QA-006 teaching: Offscreen target owns color/depth resources; pass entry saves prior framebuffer binding and exit restores it. Unknown/null IDs and incomplete allocation are guarded; native GL calls require the fixture's active context.
+    // Observable (CHECK_NOTHROW): renderer.on_window_resize(7678, 0).
     TEST_CASE("batch7678 zero height resize avoids GL viewport") {
         Salix::OpenGLRenderer renderer;
         CHECK_NOTHROW(renderer.on_window_resize(7678, 0));
     }
+    // QA-006 teaching: Offscreen target owns color/depth resources; pass entry saves prior framebuffer binding and exit restores it. Unknown/null IDs and incomplete allocation are guarded; native GL calls require the fixture's active context.
+    // Observable (CHECK_NOTHROW): renderer.on_window_resize(-76, -78).
     TEST_CASE("batch7678 negative resize avoids GL viewport") {
         Salix::OpenGLRenderer renderer;
         CHECK_NOTHROW(renderer.on_window_resize(-76, -78));
@@ -213,44 +274,64 @@ struct Batch7778NativeGLRenderer {
 }
 
 TEST_SUITE("Salix::rendering::OpenGLRendererBatch7778") {
+    // QA-006 teaching: Geometry drawing requires matching context, shader/VAO resources and camera for spatial draws. Missing resources exercise guarded return; check exact observed GL state or no-throw result.
+    // Observable (CHECK): f.renderer.get_window()!=nullptr.
     TEST_CASE("batch7778 real OpenGL renderer initializes geometry shaders and context") {
         Batch7778NativeGLRenderer f; REQUIRE(f.ready); CHECK(f.renderer.get_window()!=nullptr); CHECK(f.renderer.get_sdl_gl_context()!=nullptr);
     }
+    // QA-006 teaching: Native initialization owns window/context and GL resources; failure bridges or preinit access must remain controlled. Explicit shutdown clears owned handles while the fixture restores ambient setup.
+    // Observable (CHECK_NOTHROW): f.renderer.begin_frame().
     TEST_CASE("batch7778 real OpenGL renderer frame lifecycle executes") {
         Batch7778NativeGLRenderer f; REQUIRE(f.ready); CHECK_NOTHROW(f.renderer.begin_frame()); CHECK_NOTHROW(f.renderer.clear_depth_buffer()); CHECK_NOTHROW(f.renderer.end_frame());
     }
+    // QA-006 teaching: Camera pointer is borrowed and scalar renderer configuration is independent of native creation. A missing camera takes the guarded draw path; assigning camera/density/line width alone does not render geometry.
+    // Observable (CHECK): std::isfinite(c.r).
     TEST_CASE("batch7778 real OpenGL clear color roundtrips finite values") {
         Batch7778NativeGLRenderer f; REQUIRE(f.ready); f.renderer.set_clear_color(Salix::Color{64.0f,128.0f,192.0f,255.0f});
         auto c=f.renderer.get_clear_color(); CHECK(std::isfinite(c.r)); CHECK(std::isfinite(c.g)); CHECK(std::isfinite(c.b)); CHECK(std::isfinite(c.a));
     }
+    // QA-006 teaching: Offscreen target owns color/depth resources; pass entry saves prior framebuffer binding and exit restores it. Unknown/null IDs and incomplete allocation are guarded; native GL calls require the fixture's active context.
+    // Observable (CHECK): f.renderer.get_framebuffer_texture_id(id)!=static_cast<ImTextureID>(0).
     TEST_CASE("batch7778 real OpenGL framebuffer lifecycle returns texture id") {
         Batch7778NativeGLRenderer f; REQUIRE(f.ready); auto id=f.renderer.create_framebuffer(40,30); REQUIRE(id!=0u);
         CHECK(f.renderer.get_framebuffer_texture_id(id)!=static_cast<ImTextureID>(0)); f.renderer.bind_framebuffer(id); f.renderer.unbind_framebuffer(); f.renderer.delete_framebuffer(id);
     }
+    // QA-006 teaching: Offscreen target owns color/depth resources; pass entry saves prior framebuffer binding and exit restores it. Unknown/null IDs and incomplete allocation are guarded; native GL calls require the fixture's active context.
+    // Observable (CHECK): f.renderer.get_current_framebuffer_binding()==before.
     TEST_CASE("batch7778 real OpenGL render pass saves and restores framebuffer") {
         Batch7778NativeGLRenderer f; REQUIRE(f.ready); auto id=f.renderer.create_framebuffer(32,32); REQUIRE(id!=0u);
         auto before=f.renderer.get_current_framebuffer_binding(); f.renderer.begin_render_pass(id); f.renderer.end_render_pass();
         CHECK(f.renderer.get_current_framebuffer_binding()==before); f.renderer.delete_framebuffer(id);
     }
+    // QA-006 teaching: Offscreen target owns color/depth resources; pass entry saves prior framebuffer binding and exit restores it. Unknown/null IDs and incomplete allocation are guarded; native GL calls require the fixture's active context.
+    // Observable (CHECK_NOTHROW): f.renderer.set_viewport(0,0,64,48).
     TEST_CASE("batch7778 real OpenGL viewport and framebuffer restore execute") {
         Batch7778NativeGLRenderer f; REQUIRE(f.ready); auto before=f.renderer.get_current_framebuffer_binding();
         CHECK_NOTHROW(f.renderer.set_viewport(0,0,64,48)); CHECK_NOTHROW(f.renderer.restore_framebuffer_binding(before));
     }
+    // QA-006 teaching: Camera pointer is borrowed and scalar renderer configuration is independent of native creation. A missing camera takes the guarded draw path; assigning camera/density/line width alone does not render geometry.
+    // Observable (CHECK_NOTHROW): f.renderer.draw_wire_box(glm::mat4(1.0f),Salix::Color{}).
     TEST_CASE("batch7778 real OpenGL debug primitives render with mock camera") {
         Batch7778NativeGLRenderer f; REQUIRE(f.ready); MockICamera camera; f.renderer.set_active_camera(&camera);
         CHECK_NOTHROW(f.renderer.draw_wire_box(glm::mat4(1.0f),Salix::Color{}));
         CHECK_NOTHROW(f.renderer.draw_line(glm::vec3(0.0f),glm::vec3(1.0f),Salix::Color{}));
         CHECK_NOTHROW(f.renderer.draw_sphere(glm::vec3(0.0f),1.0f,Salix::Color{},8));
     }
+    // QA-006 teaching: Camera pointer is borrowed and scalar renderer configuration is independent of native creation. A missing camera takes the guarded draw path; assigning camera/density/line width alone does not render geometry.
+    // Observable (CHECK_NOTHROW): f.renderer.draw_cube(glm::mat4(1.0f),Salix::Color{}).
     TEST_CASE("batch7778 real OpenGL cube renders with mock camera") {
         Batch7778NativeGLRenderer f; REQUIRE(f.ready); MockICamera camera; f.renderer.set_active_camera(&camera);
         CHECK_NOTHROW(f.renderer.draw_cube(glm::mat4(1.0f),Salix::Color{}));
     }
+    // QA-006 teaching: Geometry drawing requires matching context, shader/VAO resources and camera for spatial draws. Missing resources exercise guarded return; check exact observed GL state or no-throw result.
+    // Observable (CHECK_NOTHROW): f.renderer.draw_rectangle(Salix::Rect{4,5,20,12},Salix::Color{},true).
     TEST_CASE("batch7778 real OpenGL rectangle executes filled and outline paths") {
         Batch7778NativeGLRenderer f; REQUIRE(f.ready);
         CHECK_NOTHROW(f.renderer.draw_rectangle(Salix::Rect{4,5,20,12},Salix::Color{},true));
         CHECK_NOTHROW(f.renderer.draw_rectangle(Salix::Rect{4,5,20,12},Salix::Color{},false));
     }
+    // QA-006 teaching: Native fixture resolves the sprite and camera/view into planar geometry, including parent transform, clipping, UV flips and ordered straight-alpha submissions. Pixel readbacks where present compare the actual framebuffer with the intended footprint rather than relying only on draw-call success.
+    // Observable (CHECK): f.renderer.get_line_width()==doctest::Approx(2.5f).
     TEST_CASE("batch7778 real OpenGL resize line width and pixels per unit remain usable") {
         Batch7778NativeGLRenderer f; REQUIRE(f.ready); CHECK_NOTHROW(f.renderer.on_window_resize(96,72));
         f.renderer.set_line_width(2.5f); CHECK(f.renderer.get_line_width()==doctest::Approx(2.5f));
@@ -273,15 +354,35 @@ Batch7878ImageFile batch7878_write_pnm(bool rgb) {
 }
 
 TEST_SUITE("Salix::rendering::OpenGLRendererBatch7878") {
+    // QA-006 teaching: Camera pointer is borrowed and scalar renderer configuration is independent of native creation. A missing camera takes the guarded draw path; assigning camera/density/line width alone does not render geometry.
+    // Observable (CHECK_NOTHROW): f.renderer.draw_cube(glm::mat4(1.0f),Salix::Color{}).
     TEST_CASE("batch7878 initialized OpenGL cube rejects missing active camera") { Batch7778NativeGLRenderer f;REQUIRE(f.ready);f.renderer.set_active_camera(nullptr);CHECK_NOTHROW(f.renderer.draw_cube(glm::mat4(1.0f),Salix::Color{})); }
+    // QA-006 teaching: Offscreen target owns color/depth resources; pass entry saves prior framebuffer binding and exit restores it. Unknown/null IDs and incomplete allocation are guarded; native GL calls require the fixture's active context.
+    // Observable (CHECK_NOTHROW): f.renderer.draw_cube(a,b,0.0f).
     TEST_CASE("batch7878 framebuffer cube renders first alternating target") { Batch7778NativeGLRenderer f;REQUIRE(f.ready);MockICamera camera;f.renderer.set_active_camera(&camera);auto a=f.renderer.create_framebuffer(32,32),b=f.renderer.create_framebuffer(32,32);REQUIRE(a);REQUIRE(b);CHECK_NOTHROW(f.renderer.draw_cube(a,b,0.0f));f.renderer.delete_framebuffer(a);f.renderer.delete_framebuffer(b); }
+    // QA-006 teaching: Offscreen target owns color/depth resources; pass entry saves prior framebuffer binding and exit restores it. Unknown/null IDs and incomplete allocation are guarded; native GL calls require the fixture's active context.
+    // Observable (CHECK_NOTHROW): f.renderer.draw_cube(a,b,0.75f).
     TEST_CASE("batch7878 framebuffer cube renders second alternating target") { Batch7778NativeGLRenderer f;REQUIRE(f.ready);MockICamera camera;f.renderer.set_active_camera(&camera);auto a=f.renderer.create_framebuffer(32,32),b=f.renderer.create_framebuffer(32,32);REQUIRE(a);REQUIRE(b);CHECK_NOTHROW(f.renderer.draw_cube(a,b,0.75f));f.renderer.delete_framebuffer(a);f.renderer.delete_framebuffer(b); }
+    // QA-006 teaching: Texture/sprite paths reject null or incompatible resources before GL draw dispatch where tested. Valid GL fixtures exercise the concrete resource/draw path; a return/no-throw check is not a pixel assertion.
+    // Observable (CHECK): t->get_width()==2.
     TEST_CASE("batch7878 three channel PPM loads through RGB texture branch") { Batch7778NativeGLRenderer f;REQUIRE(f.ready);auto img=batch7878_write_pnm(true);REQUIRE(std::filesystem::exists(img.path));std::unique_ptr<Salix::ITexture> t(f.renderer.load_texture(img.path.string().c_str()));REQUIRE(t!=nullptr);CHECK(t->get_width()==2);CHECK(t->get_height()==2); }
+    // QA-006 teaching: Native initialization owns window/context and GL resources; failure bridges or preinit access must remain controlled. Explicit shutdown clears owned handles while the fixture restores ambient setup.
+    // Observable (CHECK): f.renderer.load_texture(img.path.string().c_str())==nullptr.
     TEST_CASE("batch7878 grayscale PGM rejects unsupported channel count safely") { Batch7778NativeGLRenderer f;REQUIRE(f.ready);auto img=batch7878_write_pnm(false);REQUIRE(std::filesystem::exists(img.path));CHECK(f.renderer.load_texture(img.path.string().c_str())==nullptr); }
+    // QA-006 teaching: Texture/sprite paths reject null or incompatible resources before GL draw dispatch where tested. Valid GL fixtures exercise the concrete resource/draw path; a return/no-throw check is not a pixel assertion.
+    // Observable (REQUIRE): t!=nullptr.
     TEST_CASE("batch7878 real texture transform draw rejects missing camera before shader bind") { Batch7778NativeGLRenderer f;REQUIRE(f.ready);auto img=batch7878_write_pnm(true);REQUIRE(std::filesystem::exists(img.path));std::unique_ptr<Salix::ITexture> t(f.renderer.load_texture(img.path.string().c_str()));REQUIRE(t!=nullptr);Salix::Transform tr;f.renderer.set_active_camera(nullptr);CHECK_NOTHROW(f.renderer.draw_sprite(t.get(),&tr,Salix::Color{},Salix::SpriteFlip::None)); }
+    // QA-006 teaching: Texture/sprite paths reject null or incompatible resources before GL draw dispatch where tested. Valid GL fixtures exercise the concrete resource/draw path; a return/no-throw check is not a pixel assertion.
+    // Observable (REQUIRE): t!=nullptr.
     TEST_CASE("batch7878 parented transform sprite composes parent world matrix") { Batch7778NativeGLRenderer f;REQUIRE(f.ready);auto img=batch7878_write_pnm(true);REQUIRE(std::filesystem::exists(img.path));std::unique_ptr<Salix::ITexture> t(f.renderer.load_texture(img.path.string().c_str()));REQUIRE(t!=nullptr);MockICamera camera;f.renderer.set_active_camera(&camera);Salix::Transform parent;Salix::Transform child;child.set_parent(&parent);CHECK_NOTHROW(f.renderer.draw_sprite(t.get(),&child,Salix::Color{},Salix::SpriteFlip::Both)); }
+    // QA-006 teaching: Offscreen target owns color/depth resources; pass entry saves prior framebuffer binding and exit restores it. Unknown/null IDs and incomplete allocation are guarded; native GL calls require the fixture's active context.
+    // Observable (CHECK_NOTHROW): f.renderer.shutdown().
     TEST_CASE("batch7878 shutdown deletes framebuffer left owned by renderer") { Batch7778NativeGLRenderer f;REQUIRE(f.ready);auto id=f.renderer.create_framebuffer(24,24);REQUIRE(id);CHECK_NOTHROW(f.renderer.shutdown());f.ready=false; }
+    // QA-006 teaching: Offscreen target owns color/depth resources; pass entry saves prior framebuffer binding and exit restores it. Unknown/null IDs and incomplete allocation are guarded; native GL calls require the fixture's active context.
+    // Observable (CHECK): f.renderer.get_current_framebuffer_binding()==base.
     TEST_CASE("batch7878 nested render passes restore bindings in LIFO order") { Batch7778NativeGLRenderer f;REQUIRE(f.ready);auto a=f.renderer.create_framebuffer(20,20),b=f.renderer.create_framebuffer(18,18);REQUIRE(a);REQUIRE(b);auto base=f.renderer.get_current_framebuffer_binding();f.renderer.begin_render_pass(a);f.renderer.begin_render_pass(b);f.renderer.end_render_pass();f.renderer.end_render_pass();CHECK(f.renderer.get_current_framebuffer_binding()==base);f.renderer.delete_framebuffer(a);f.renderer.delete_framebuffer(b); }
+    // QA-006 teaching: Native initialization owns window/context and GL resources; failure bridges or preinit access must remain controlled. Explicit shutdown clears owned handles while the fixture restores ambient setup.
+    // Observable (CHECK_NOTHROW): f.renderer.on_event(e).
     TEST_CASE("batch7878 initialized resize event reaches renderer event listener") { Batch7778NativeGLRenderer f;REQUIRE(f.ready);SDL_Event native{};native.type=SDL_WINDOWEVENT;native.window.event=SDL_WINDOWEVENT_RESIZED;native.window.data1=88;native.window.data2=66;Salix::WindowResizeEvent e(88,66);CHECK_NOTHROW(f.renderer.on_event(e)); }
 }
 
@@ -315,6 +416,8 @@ uint32_t batch7978_create_probe_framebuffer(Salix::OpenGLRenderer& renderer, int
 }
 
 TEST_SUITE("Salix::rendering::OpenGLRendererBatch7978") {
+    // QA-006 teaching: Native fixture resolves the sprite and camera/view into planar geometry, including parent transform, clipping, UV flips and ordered straight-alpha submissions. Pixel readbacks where present compare the actual framebuffer with the intended footprint rather than relying only on draw-call success.
+    // Observable (CHECK): renderer.get_window() == nullptr.
     TEST_CASE("batch7978 blocked gl init log path returns controlled initialization failure") {
         Batch7978BlockedGLLog cwd; REQUIRE(cwd.ready);
         Salix::OpenGLRenderer renderer; Salix::WindowConfig config;
@@ -322,43 +425,61 @@ TEST_SUITE("Salix::rendering::OpenGLRendererBatch7978") {
         CHECK_FALSE(renderer.initialize(config));
         CHECK(renderer.get_window() == nullptr);
     }
+    // QA-006 teaching: Camera pointer is borrowed and scalar renderer configuration is independent of native creation. A missing camera takes the guarded draw path; assigning camera/density/line width alone does not render geometry.
+    // Observable (CHECK_NOTHROW): renderer.draw_sphere(glm::vec3(0.0f), 1.0f, Salix::Color{}, 8).
     TEST_CASE("batch7978 fresh sphere with active camera reaches missing shader guard") {
         Salix::OpenGLRenderer renderer; MockICamera camera; renderer.set_active_camera(&camera);
         CHECK_NOTHROW(renderer.draw_sphere(glm::vec3(0.0f), 1.0f, Salix::Color{}, 8));
     }
+    // QA-006 teaching: Geometry drawing requires matching context, shader/VAO resources and camera for spatial draws. Missing resources exercise guarded return; check exact observed GL state or no-throw result.
+    // Observable (CHECK_NOTHROW): renderer.draw_sphere(glm::vec3(1.0f), 0.0f, Salix::Color{}, 0).
     TEST_CASE("batch7978 fresh zero radius sphere reaches missing shader guard") {
         Salix::OpenGLRenderer renderer; MockICamera camera; renderer.set_active_camera(&camera);
         CHECK_NOTHROW(renderer.draw_sphere(glm::vec3(1.0f), 0.0f, Salix::Color{}, 0));
     }
+    // QA-006 teaching: Offscreen target owns color/depth resources; pass entry saves prior framebuffer binding and exit restores it. Unknown/null IDs and incomplete allocation are guarded; native GL calls require the fixture's active context.
+    // Observable (CHECK_NOTHROW): renderer.draw_cube(7978u, 8797u, 0.0f).
     TEST_CASE("batch7978 fresh framebuffer cube first phase reaches missing shader guard") {
         Salix::OpenGLRenderer renderer; MockICamera camera; renderer.set_active_camera(&camera);
         CHECK_NOTHROW(renderer.draw_cube(7978u, 8797u, 0.0f));
     }
+    // QA-006 teaching: Offscreen target owns color/depth resources; pass entry saves prior framebuffer binding and exit restores it. Unknown/null IDs and incomplete allocation are guarded; native GL calls require the fixture's active context.
+    // Observable (CHECK_NOTHROW): renderer.draw_cube(7978u, 8797u, 0.75f).
     TEST_CASE("batch7978 fresh framebuffer cube second phase reaches missing shader guard") {
         Salix::OpenGLRenderer renderer; MockICamera camera; renderer.set_active_camera(&camera);
         CHECK_NOTHROW(renderer.draw_cube(7978u, 8797u, 0.75f));
     }
+    // QA-006 teaching: Native fixture resolves the sprite and camera/view into planar geometry, including parent transform, clipping, UV flips and ordered straight-alpha submissions. Pixel readbacks where present compare the actual framebuffer with the intended footprint rather than relying only on draw-call success.
+    // Observable (CHECK): id != static_cast<uint32_t>(-1).
     TEST_CASE("batch7978 real OpenGL zero width framebuffer creation is controlled") {
         Batch7778NativeGLRenderer f; REQUIRE(f.ready);
         const auto id = batch7978_create_probe_framebuffer(f.renderer, 0, 32);
         CHECK(id != static_cast<uint32_t>(-1));
     }
+    // QA-006 teaching: Native fixture resolves the sprite and camera/view into planar geometry, including parent transform, clipping, UV flips and ordered straight-alpha submissions. Pixel readbacks where present compare the actual framebuffer with the intended footprint rather than relying only on draw-call success.
+    // Observable (CHECK): id != static_cast<uint32_t>(-1).
     TEST_CASE("batch7978 real OpenGL zero height framebuffer creation is controlled") {
         Batch7778NativeGLRenderer f; REQUIRE(f.ready);
         const auto id = batch7978_create_probe_framebuffer(f.renderer, 32, 0);
         CHECK(id != static_cast<uint32_t>(-1));
     }
+    // QA-006 teaching: Native fixture resolves the sprite and camera/view into planar geometry, including parent transform, clipping, UV flips and ordered straight-alpha submissions. Pixel readbacks where present compare the actual framebuffer with the intended footprint rather than relying only on draw-call success.
+    // Observable (CHECK): id != static_cast<uint32_t>(-1).
     TEST_CASE("batch7978 real OpenGL zero extent framebuffer creation is controlled") {
         Batch7778NativeGLRenderer f; REQUIRE(f.ready);
         const auto id = batch7978_create_probe_framebuffer(f.renderer, 0, 0);
         CHECK(id != static_cast<uint32_t>(-1));
     }
+    // QA-006 teaching: Native fixture resolves the sprite and camera/view into planar geometry, including parent transform, clipping, UV flips and ordered straight-alpha submissions. Pixel readbacks where present compare the actual framebuffer with the intended footprint rather than relying only on draw-call success.
+    // Observable (CHECK): f.renderer.get_framebuffer_texture_id(id) != static_cast<ImTextureID>(0).
     TEST_CASE("batch7978 real OpenGL one pixel framebuffer remains valid lifecycle") {
         Batch7778NativeGLRenderer f; REQUIRE(f.ready);
         const auto id = f.renderer.create_framebuffer(1, 1); REQUIRE(id != 0u);
         CHECK(f.renderer.get_framebuffer_texture_id(id) != static_cast<ImTextureID>(0));
         f.renderer.delete_framebuffer(id);
     }
+    // QA-006 teaching: Geometry drawing requires matching context, shader/VAO resources and camera for spatial draws. Missing resources exercise guarded return; check exact observed GL state or no-throw result.
+    // Observable (CHECK_NOTHROW): f.renderer.draw_sphere(glm::vec3(2.0f, -1.0f, 0.0f), -1.0f, Salix::Color{}, 3).
     TEST_CASE("batch7978 real OpenGL sphere accepts negative radius with live shader") {
         Batch7778NativeGLRenderer f; REQUIRE(f.ready); MockICamera camera; f.renderer.set_active_camera(&camera);
         CHECK_NOTHROW(f.renderer.draw_sphere(glm::vec3(2.0f, -1.0f, 0.0f), -1.0f, Salix::Color{}, 3));
@@ -366,15 +487,35 @@ TEST_SUITE("Salix::rendering::OpenGLRendererBatch7978") {
 }
 
 TEST_SUITE("Salix::rendering::OpenGLRendererBatch8078") {
+    // QA-006 teaching: Camera pointer is borrowed and scalar renderer configuration is independent of native creation. A missing camera takes the guarded draw path; assigning camera/density/line width alone does not render geometry.
+    // Observable (CHECK_NOTHROW): r.draw_cube(glm::mat4(1.0f),Salix::Color{}).
     TEST_CASE("batch8078 fresh cube with camera reaches missing shader guard identity") { Salix::OpenGLRenderer r; MockICamera c; r.set_active_camera(&c); CHECK_NOTHROW(r.draw_cube(glm::mat4(1.0f),Salix::Color{})); }
+    // QA-006 teaching: Geometry drawing requires matching context, shader/VAO resources and camera for spatial draws. Missing resources exercise guarded return; check exact observed GL state or no-throw result.
+    // Observable (CHECK_NOTHROW): r.draw_cube(glm::mat4(2.0f),Salix::Color{}).
     TEST_CASE("batch8078 fresh cube missing shader accepts translated model") { Salix::OpenGLRenderer r; MockICamera c; r.set_active_camera(&c); CHECK_NOTHROW(r.draw_cube(glm::mat4(2.0f),Salix::Color{})); }
+    // QA-006 teaching: Geometry drawing requires matching context, shader/VAO resources and camera for spatial draws. Missing resources exercise guarded return; check exact observed GL state or no-throw result.
+    // Observable (CHECK_NOTHROW): r.draw_cube(glm::mat4(0.0f),Salix::Color{}).
     TEST_CASE("batch8078 fresh cube missing shader accepts zero matrix") { Salix::OpenGLRenderer r; MockICamera c; r.set_active_camera(&c); CHECK_NOTHROW(r.draw_cube(glm::mat4(0.0f),Salix::Color{})); }
+    // QA-006 teaching: Geometry drawing requires matching context, shader/VAO resources and camera for spatial draws. Missing resources exercise guarded return; check exact observed GL state or no-throw result.
+    // Observable (CHECK_NOTHROW): r.draw_cube(glm::mat4(1.0f),Salix::Color::from_rgba_int(255,255,255,255)).
     TEST_CASE("batch8078 fresh cube missing shader accepts opaque white") { Salix::OpenGLRenderer r; MockICamera c; r.set_active_camera(&c); CHECK_NOTHROW(r.draw_cube(glm::mat4(1.0f),Salix::Color::from_rgba_int(255,255,255,255))); }
+    // QA-006 teaching: Geometry drawing requires matching context, shader/VAO resources and camera for spatial draws. Missing resources exercise guarded return; check exact observed GL state or no-throw result.
+    // Observable (CHECK_NOTHROW): r.draw_cube(glm::mat4(1.0f),Salix::Color::from_rgba_int(0,0,0,0)).
     TEST_CASE("batch8078 fresh cube missing shader accepts transparent color") { Salix::OpenGLRenderer r; MockICamera c; r.set_active_camera(&c); CHECK_NOTHROW(r.draw_cube(glm::mat4(1.0f),Salix::Color::from_rgba_int(0,0,0,0))); }
+    // QA-006 teaching: Camera pointer is borrowed and scalar renderer configuration is independent of native creation. A missing camera takes the guarded draw path; assigning camera/density/line width alone does not render geometry.
+    // Observable (CHECK_NOTHROW): r.draw_cube(glm::mat4(1.0f),Salix::Color{}).
     TEST_CASE("batch8078 cube without camera still returns before GL dispatch") { Salix::OpenGLRenderer r; CHECK_NOTHROW(r.draw_cube(glm::mat4(1.0f),Salix::Color{})); }
+    // QA-006 teaching: Camera pointer is borrowed and scalar renderer configuration is independent of native creation. A missing camera takes the guarded draw path; assigning camera/density/line width alone does not render geometry.
+    // Observable (CHECK): r.get_active_camera()==&c.
     TEST_CASE("batch8078 cube missing shader retains active camera pointer") { Salix::OpenGLRenderer r; MockICamera c; r.set_active_camera(&c); r.draw_cube(glm::mat4(1.0f),Salix::Color{}); CHECK(r.get_active_camera()==&c); }
+    // QA-006 teaching: Geometry drawing requires matching context, shader/VAO resources and camera for spatial draws. Missing resources exercise guarded return; check exact observed GL state or no-throw result.
+    // Observable (CHECK_NOTHROW): r.draw_cube(glm::mat4(1.0f),Salix::Color{}).
     TEST_CASE("batch8078 repeated cube missing shader guard remains stable") { Salix::OpenGLRenderer r; MockICamera c; r.set_active_camera(&c); CHECK_NOTHROW(r.draw_cube(glm::mat4(1.0f),Salix::Color{})); CHECK_NOTHROW(r.draw_cube(glm::mat4(1.0f),Salix::Color{})); }
+    // QA-006 teaching: Camera pointer is borrowed and scalar renderer configuration is independent of native creation. A missing camera takes the guarded draw path; assigning camera/density/line width alone does not render geometry.
+    // Observable (CHECK): r.get_active_camera()==&b.
     TEST_CASE("batch8078 cube guard remains safe after camera replacement") { Salix::OpenGLRenderer r; MockICamera a,b; r.set_active_camera(&a); r.set_active_camera(&b); CHECK_NOTHROW(r.draw_cube(glm::mat4(1.0f),Salix::Color{})); CHECK(r.get_active_camera()==&b); }
+    // QA-006 teaching: Camera pointer is borrowed and scalar renderer configuration is independent of native creation. A missing camera takes the guarded draw path; assigning camera/density/line width alone does not render geometry.
+    // Observable (CHECK_NOTHROW): r.draw_cube(glm::mat4(1.0f),Salix::Color{}).
     TEST_CASE("batch8078 cube guard remains safe after camera clear and restore") { Salix::OpenGLRenderer r; MockICamera c; r.set_active_camera(&c); r.set_active_camera(nullptr); CHECK_NOTHROW(r.draw_cube(glm::mat4(1.0f),Salix::Color{})); r.set_active_camera(&c); CHECK_NOTHROW(r.draw_cube(glm::mat4(1.0f),Salix::Color{})); }
 }
 
@@ -412,46 +553,108 @@ struct Batch8178BrokenSimpleShader {
 }
 
 TEST_SUITE("Salix::rendering::OpenGLRendererBatch8178") {
+    // QA-006 teaching: Planar presentation validates logical extent and native target, uses resolved view/geometry, and restores the caller's relevant GL bindings/state/density. The stated guard or state comparison is the contract; do not infer unmeasured pixels.
+    // Observable (CHECK): f.renderer.get_window()!=nullptr.
     TEST_CASE("batch8178 invalid simple shader still leaves renderer initialization controlled") { Batch8178BrokenSimpleShader f; REQUIRE(f.ready); CHECK(f.renderer.get_window()!=nullptr); }
+    // QA-006 teaching: Geometry drawing requires matching context, shader/VAO resources and camera for spatial draws. Missing resources exercise guarded return; check exact observed GL state or no-throw result.
+    // Observable (CHECK_NOTHROW): f.renderer.draw_cube(glm::mat4(1.0f),Salix::Color{}).
     TEST_CASE("batch8178 invalid simple shader cube reaches missing shader guard") { Batch8178BrokenSimpleShader f; REQUIRE(f.ready); MockICamera c; f.renderer.set_active_camera(&c); CHECK_NOTHROW(f.renderer.draw_cube(glm::mat4(1.0f),Salix::Color{})); }
+    // QA-006 teaching: Geometry drawing requires matching context, shader/VAO resources and camera for spatial draws. Missing resources exercise guarded return; check exact observed GL state or no-throw result.
+    // Observable (CHECK_NOTHROW): f.renderer.draw_sphere(glm::vec3(0.0f),1.0f,Salix::Color{},8).
     TEST_CASE("batch8178 invalid simple shader sphere reaches missing shader guard") { Batch8178BrokenSimpleShader f; REQUIRE(f.ready); MockICamera c; f.renderer.set_active_camera(&c); CHECK_NOTHROW(f.renderer.draw_sphere(glm::vec3(0.0f),1.0f,Salix::Color{},8)); }
+    // QA-006 teaching: Offscreen target owns color/depth resources; pass entry saves prior framebuffer binding and exit restores it. Unknown/null IDs and incomplete allocation are guarded; native GL calls require the fixture's active context.
+    // Observable (CHECK_NOTHROW): f.renderer.draw_cube(1u,2u,0.0f).
     TEST_CASE("batch8178 invalid simple shader framebuffer cube reaches missing shader guard") { Batch8178BrokenSimpleShader f; REQUIRE(f.ready); MockICamera c; f.renderer.set_active_camera(&c); CHECK_NOTHROW(f.renderer.draw_cube(1u,2u,0.0f)); }
+    // QA-006 teaching: Geometry drawing requires matching context, shader/VAO resources and camera for spatial draws. Missing resources exercise guarded return; check exact observed GL state or no-throw result.
+    // Observable (CHECK): f.renderer.get_sdl_gl_context()!=nullptr.
     TEST_CASE("batch8178 invalid simple shader retains live GL context") { Batch8178BrokenSimpleShader f; REQUIRE(f.ready); CHECK(f.renderer.get_sdl_gl_context()!=nullptr); }
+    // QA-006 teaching: Geometry drawing requires matching context, shader/VAO resources and camera for spatial draws. Missing resources exercise guarded return; check exact observed GL state or no-throw result.
+    // Observable (CHECK): f.renderer.get_sdl_window()!=nullptr.
     TEST_CASE("batch8178 invalid simple shader retains SDL window") { Batch8178BrokenSimpleShader f; REQUIRE(f.ready); CHECK(f.renderer.get_sdl_window()!=nullptr); }
+    // QA-006 teaching: Geometry drawing requires matching context, shader/VAO resources and camera for spatial draws. Missing resources exercise guarded return; check exact observed GL state or no-throw result.
+    // Observable (CHECK_NOTHROW): f.renderer.clear().
     TEST_CASE("batch8178 invalid simple shader can clear frame") { Batch8178BrokenSimpleShader f; REQUIRE(f.ready); CHECK_NOTHROW(f.renderer.clear()); }
+    // QA-006 teaching: Geometry drawing requires matching context, shader/VAO resources and camera for spatial draws. Missing resources exercise guarded return; check exact observed GL state or no-throw result.
+    // Observable (CHECK_NOTHROW): f.renderer.begin_frame().
     TEST_CASE("batch8178 invalid simple shader can begin and end frame") { Batch8178BrokenSimpleShader f; REQUIRE(f.ready); CHECK_NOTHROW(f.renderer.begin_frame()); CHECK_NOTHROW(f.renderer.end_frame()); }
+    // QA-006 teaching: Offscreen target owns color/depth resources; pass entry saves prior framebuffer binding and exit restores it. Unknown/null IDs and incomplete allocation are guarded; native GL calls require the fixture's active context.
+    // Observable (REQUIRE): f.ready.
     TEST_CASE("batch8178 invalid simple shader framebuffer lifecycle remains available") { Batch8178BrokenSimpleShader f; REQUIRE(f.ready); auto id=f.renderer.create_framebuffer(8,8); REQUIRE(id); f.renderer.delete_framebuffer(id); }
+    // QA-006 teaching: Geometry drawing requires matching context, shader/VAO resources and camera for spatial draws. Missing resources exercise guarded return; check exact observed GL state or no-throw result.
+    // Observable (CHECK): f.renderer.get_native_handle()==nullptr.
     TEST_CASE("batch8178 invalid simple shader shutdown clears native context") { Batch8178BrokenSimpleShader f; REQUIRE(f.ready); f.renderer.shutdown(); f.ready=false; CHECK(f.renderer.get_native_handle()==nullptr); }
 }
 
 TEST_SUITE("Salix::rendering::OpenGLRendererBatch8278") {
+    // QA-006 teaching: Geometry drawing requires matching context, shader/VAO resources and camera for spatial draws. Missing resources exercise guarded return; check exact observed GL state or no-throw result.
+    // Observable (CHECK_NOTHROW): f.renderer.draw_cube(glm::mat4(1.0f),Salix::Color{}).
     TEST_CASE("batch8278 broken simple shader cube remains guarded with identity matrix") { Batch8178BrokenSimpleShader f; REQUIRE(f.ready); MockICamera c; f.renderer.set_active_camera(&c); CHECK_NOTHROW(f.renderer.draw_cube(glm::mat4(1.0f),Salix::Color{})); }
+    // QA-006 teaching: Geometry drawing requires matching context, shader/VAO resources and camera for spatial draws. Missing resources exercise guarded return; check exact observed GL state or no-throw result.
+    // Observable (CHECK_NOTHROW): f.renderer.draw_cube(glm::mat4(8.278f),Salix::Color{}).
     TEST_CASE("batch8278 broken simple shader cube remains guarded with scaled matrix") { Batch8178BrokenSimpleShader f; REQUIRE(f.ready); MockICamera c; f.renderer.set_active_camera(&c); CHECK_NOTHROW(f.renderer.draw_cube(glm::mat4(8.278f),Salix::Color{})); }
+    // QA-006 teaching: Geometry drawing requires matching context, shader/VAO resources and camera for spatial draws. Missing resources exercise guarded return; check exact observed GL state or no-throw result.
+    // Observable (CHECK_NOTHROW): f.renderer.draw_sphere(glm::vec3(0.0f),1.0f,Salix::Color{},0).
     TEST_CASE("batch8278 broken simple shader sphere remains guarded at zero segments") { Batch8178BrokenSimpleShader f; REQUIRE(f.ready); MockICamera c; f.renderer.set_active_camera(&c); CHECK_NOTHROW(f.renderer.draw_sphere(glm::vec3(0.0f),1.0f,Salix::Color{},0)); }
+    // QA-006 teaching: Geometry drawing requires matching context, shader/VAO resources and camera for spatial draws. Missing resources exercise guarded return; check exact observed GL state or no-throw result.
+    // Observable (CHECK_NOTHROW): f.renderer.draw_sphere(glm::vec3(1.0f),2.0f,Salix::Color{},32).
     TEST_CASE("batch8278 broken simple shader sphere remains guarded at high segments") { Batch8178BrokenSimpleShader f; REQUIRE(f.ready); MockICamera c; f.renderer.set_active_camera(&c); CHECK_NOTHROW(f.renderer.draw_sphere(glm::vec3(1.0f),2.0f,Salix::Color{},32)); }
+    // QA-006 teaching: Offscreen target owns color/depth resources; pass entry saves prior framebuffer binding and exit restores it. Unknown/null IDs and incomplete allocation are guarded; native GL calls require the fixture's active context.
+    // Observable (CHECK_NOTHROW): f.renderer.draw_cube(8278u,8728u,1.0f).
     TEST_CASE("batch8278 broken simple shader framebuffer cube remains guarded with full interpolation") { Batch8178BrokenSimpleShader f; REQUIRE(f.ready); MockICamera c; f.renderer.set_active_camera(&c); CHECK_NOTHROW(f.renderer.draw_cube(8278u,8728u,1.0f)); }
+    // QA-006 teaching: Offscreen target owns color/depth resources; pass entry saves prior framebuffer binding and exit restores it. Unknown/null IDs and incomplete allocation are guarded; native GL calls require the fixture's active context.
+    // Observable (CHECK): f.renderer.get_framebuffer_texture_id(id)!=static_cast<ImTextureID>(0).
     TEST_CASE("batch8278 broken simple shader retains framebuffer creation") { Batch8178BrokenSimpleShader f; REQUIRE(f.ready); auto id=f.renderer.create_framebuffer(12,12); REQUIRE(id); CHECK(f.renderer.get_framebuffer_texture_id(id)!=static_cast<ImTextureID>(0)); f.renderer.delete_framebuffer(id); }
+    // QA-006 teaching: Offscreen target owns color/depth resources; pass entry saves prior framebuffer binding and exit restores it. Unknown/null IDs and incomplete allocation are guarded; native GL calls require the fixture's active context.
+    // Observable (CHECK_NOTHROW): f.renderer.get_current_framebuffer_binding().
     TEST_CASE("batch8278 broken simple shader retains current framebuffer query") { Batch8178BrokenSimpleShader f; REQUIRE(f.ready); CHECK_NOTHROW(f.renderer.get_current_framebuffer_binding()); }
+    // QA-006 teaching: Offscreen target owns color/depth resources; pass entry saves prior framebuffer binding and exit restores it. Unknown/null IDs and incomplete allocation are guarded; native GL calls require the fixture's active context.
+    // Observable (CHECK_NOTHROW): f.renderer.set_viewport(0,0,64,48).
     TEST_CASE("batch8278 broken simple shader accepts viewport update") { Batch8178BrokenSimpleShader f; REQUIRE(f.ready); CHECK_NOTHROW(f.renderer.set_viewport(0,0,64,48)); }
+    // QA-006 teaching: Geometry drawing requires matching context, shader/VAO resources and camera for spatial draws. Missing resources exercise guarded return; check exact observed GL state or no-throw result.
+    // Observable (CHECK_NOTHROW): f.renderer.clear_depth_buffer().
     TEST_CASE("batch8278 broken simple shader clear depth remains callable") { Batch8178BrokenSimpleShader f; REQUIRE(f.ready); CHECK_NOTHROW(f.renderer.clear_depth_buffer()); }
+    // QA-006 teaching: Native initialization owns window/context and GL resources; failure bridges or preinit access must remain controlled. Explicit shutdown clears owned handles while the fixture restores ambient setup.
+    // Observable (CHECK): r.get_window()==nullptr.
     TEST_CASE("batch8278 blocked GL log still fails before owning a window") { Batch7978BlockedGLLog cwd; REQUIRE(cwd.ready); Salix::OpenGLRenderer r; Salix::WindowConfig wc; wc.title="Batch8278 blocked"; wc.width=48; wc.height=48; CHECK_FALSE(r.initialize(wc)); CHECK(r.get_window()==nullptr); }
 }
 
 TEST_SUITE("Salix::rendering::OpenGLRendererBatch8378") {
+    // QA-006 teaching: Camera pointer is borrowed and scalar renderer configuration is independent of native creation. A missing camera takes the guarded draw path; assigning camera/density/line width alone does not render geometry.
+    // Observable (CHECK_NOTHROW): r.draw_cube(glm::mat4(1.0f),Salix::Color{}).
     TEST_CASE("batch8378 fresh renderer cube remains safe without active camera") { Salix::OpenGLRenderer r;CHECK_NOTHROW(r.draw_cube(glm::mat4(1.0f),Salix::Color{})); }
+    // QA-006 teaching: Camera pointer is borrowed and scalar renderer configuration is independent of native creation. A missing camera takes the guarded draw path; assigning camera/density/line width alone does not render geometry.
+    // Observable (CHECK_NOTHROW): r.draw_cube(glm::mat4(1.0f),Salix::Color{}).
     TEST_CASE("batch8378 fresh renderer cube remains safe with camera and no shader") { Salix::OpenGLRenderer r;MockICamera c;r.set_active_camera(&c);CHECK_NOTHROW(r.draw_cube(glm::mat4(1.0f),Salix::Color{})); }
+    // QA-006 teaching: Geometry drawing requires matching context, shader/VAO resources and camera for spatial draws. Missing resources exercise guarded return; check exact observed GL state or no-throw result.
+    // Observable (CHECK): f.renderer.get_sdl_gl_context()!=nullptr.
     TEST_CASE("batch8378 broken shader renderer retains nonnull GL context") { Batch8178BrokenSimpleShader f;REQUIRE(f.ready);CHECK(f.renderer.get_sdl_gl_context()!=nullptr); }
+    // QA-006 teaching: Geometry drawing requires matching context, shader/VAO resources and camera for spatial draws. Missing resources exercise guarded return; check exact observed GL state or no-throw result.
+    // Observable (CHECK): f.renderer.get_sdl_window()!=nullptr.
     TEST_CASE("batch8378 broken shader renderer retains nonnull SDL window") { Batch8178BrokenSimpleShader f;REQUIRE(f.ready);CHECK(f.renderer.get_sdl_window()!=nullptr); }
+    // QA-006 teaching: Geometry drawing requires matching context, shader/VAO resources and camera for spatial draws. Missing resources exercise guarded return; check exact observed GL state or no-throw result.
+    // Observable (CHECK_NOTHROW): f.renderer.draw_cube(glm::mat4(8.378f),Salix::Color{}).
     TEST_CASE("batch8378 broken shader renderer cube guard remains stable") { Batch8178BrokenSimpleShader f;REQUIRE(f.ready);MockICamera c;f.renderer.set_active_camera(&c);CHECK_NOTHROW(f.renderer.draw_cube(glm::mat4(8.378f),Salix::Color{})); }
+    // QA-006 teaching: Geometry drawing requires matching context, shader/VAO resources and camera for spatial draws. Missing resources exercise guarded return; check exact observed GL state or no-throw result.
+    // Observable (CHECK_NOTHROW): f.renderer.draw_sphere(glm::vec3(0.0f),.8378f,Salix::Color{},12).
     TEST_CASE("batch8378 broken shader renderer sphere guard remains stable") { Batch8178BrokenSimpleShader f;REQUIRE(f.ready);MockICamera c;f.renderer.set_active_camera(&c);CHECK_NOTHROW(f.renderer.draw_sphere(glm::vec3(0.0f),.8378f,Salix::Color{},12)); }
+    // QA-006 teaching: Offscreen target owns color/depth resources; pass entry saves prior framebuffer binding and exit restores it. Unknown/null IDs and incomplete allocation are guarded; native GL calls require the fixture's active context.
+    // Observable (CHECK_NOTHROW): f.renderer.set_viewport(1,2,83,78).
     TEST_CASE("batch8378 broken shader renderer viewport remains callable") { Batch8178BrokenSimpleShader f;REQUIRE(f.ready);CHECK_NOTHROW(f.renderer.set_viewport(1,2,83,78)); }
+    // QA-006 teaching: Geometry drawing requires matching context, shader/VAO resources and camera for spatial draws. Missing resources exercise guarded return; check exact observed GL state or no-throw result.
+    // Observable (CHECK_NOTHROW): f.renderer.begin_frame().
     TEST_CASE("batch8378 broken shader renderer frame remains callable") { Batch8178BrokenSimpleShader f;REQUIRE(f.ready);CHECK_NOTHROW(f.renderer.begin_frame());CHECK_NOTHROW(f.renderer.end_frame()); }
+    // QA-006 teaching: Camera pointer is borrowed and scalar renderer configuration is independent of native creation. A missing camera takes the guarded draw path; assigning camera/density/line width alone does not render geometry.
+    // Observable (CHECK): f.renderer.get_active_camera()==nullptr.
     TEST_CASE("batch8378 broken shader renderer active camera can be cleared") { Batch8178BrokenSimpleShader f;REQUIRE(f.ready);MockICamera c;f.renderer.set_active_camera(&c);f.renderer.set_active_camera(nullptr);CHECK(f.renderer.get_active_camera()==nullptr); }
+    // QA-006 teaching: Native initialization owns window/context and GL resources; failure bridges or preinit access must remain controlled. Explicit shutdown clears owned handles while the fixture restores ambient setup.
+    // Observable (CHECK_FALSE): r.initialize(wc).
     TEST_CASE("batch8378 blocked GL log initialization still fails cleanly") { Batch7978BlockedGLLog cwd;REQUIRE(cwd.ready);Salix::OpenGLRenderer r;Salix::WindowConfig wc;wc.title="Batch8378 blocked";wc.width=83;wc.height=78;CHECK_FALSE(r.initialize(wc)); }
 }
 
 
 TEST_SUITE("Salix::rendering::OpenGLRendererBatch8678") {
+    // QA-006 teaching: Native initialization owns window/context and GL resources; failure bridges or preinit access must remain controlled. Explicit shutdown clears owned handles while the fixture restores ambient setup.
+    // Observable (CHECK): renderer.get_sdl_gl_context() == nullptr.
     TEST_CASE("batch8678 forced OpenGL context failure reaches initialization error branch") {
         Batch7778RendererCwd cwd;
         Batch7778RendererSDL sdl;
@@ -470,6 +673,8 @@ TEST_SUITE("Salix::rendering::OpenGLRendererBatch8678") {
         renderer.shutdown();
     }
 
+    // QA-006 teaching: Native initialization owns window/context and GL resources; failure bridges or preinit access must remain controlled. Explicit shutdown clears owned handles while the fixture restores ambient setup.
+    // Observable (CHECK): renderer.get_sdl_gl_context() != nullptr.
     TEST_CASE("batch8678 forced GLAD failure reaches initialization error branch") {
         Batch7778RendererCwd cwd;
         Batch7778RendererSDL sdl;
@@ -488,6 +693,8 @@ TEST_SUITE("Salix::rendering::OpenGLRendererBatch8678") {
         renderer.shutdown();
     }
 
+    // QA-006 teaching: Geometry drawing requires matching context, shader/VAO resources and camera for spatial draws. Missing resources exercise guarded return; check exact observed GL state or no-throw result.
+    // Observable (REQUIRE): original != 0u.
     TEST_CASE("batch8678 zero cube VAO reaches guarded draw return") {
         Batch7778NativeGLRenderer fixture;
         REQUIRE(fixture.ready);
@@ -503,6 +710,8 @@ TEST_SUITE("Salix::rendering::OpenGLRendererBatch8678") {
 
 // CRI072c: rejected sprite draws must not disturb the caller's GL state.
 TEST_SUITE("CRI072c") {
+    // QA-006 teaching: Camera pointer is borrowed and scalar renderer configuration is independent of native creation. A missing camera takes the guarded draw path; assigning camera/density/line width alone does not render geometry.
+    // Observable (CHECK): actual_depth == expected.
     TEST_CASE("OpenGL missing camera preserves depth-write mask and shader program") {
         Batch7778NativeGLRenderer f;
         REQUIRE(f.ready);
@@ -636,6 +845,8 @@ namespace {
 }
 
 TEST_SUITE("CRI072d") {
+    // QA-006 teaching: Native fixture resolves the sprite and camera/view into planar geometry, including parent transform, clipping, UV flips and ordered straight-alpha submissions. Pixel readbacks where present compare the actual framebuffer with the intended footprint rather than relying only on draw-call success.
+    // Observable (helper or smoke boundary): CRI072dGLSpriteFixture::pixel reads real GL RGB at top-left-adjusted coordinates with tolerance. Subcases check normal/flipped/rotated/tinted quadrants and the exterior black sample.
     TEST_CASE("OpenGL transform sprite matches planar SDL pixel expectations") {
         CRI072dGLSpriteFixture f;
         Salix::Transform tr;
@@ -671,6 +882,8 @@ TEST_SUITE("CRI072d") {
         f.pixel(x-10,y,0,0,0);
     }
 
+    // QA-006 teaching: Native fixture resolves the sprite and camera/view into planar geometry, including parent transform, clipping, UV flips and ordered straight-alpha submissions. Pixel readbacks where present compare the actual framebuffer with the intended footprint rather than relying only on draw-call success.
+    // Observable (helper or smoke boundary): Fixture reads the four expected RGB quadrants at the translated matrix footprint plus an exterior black sample.
     TEST_CASE("OpenGL matrix sprite draws equivalent resolved planar geometry") {
         CRI072dGLSpriteFixture f;
         glm::mat4 model(1.0f);
@@ -685,6 +898,8 @@ TEST_SUITE("CRI072d") {
         f.pixel(f.cx-20,f.cy,0,0,0);
     }
 
+    // QA-006 teaching: Native fixture resolves the sprite and camera/view into planar geometry, including parent transform, clipping, UV flips and ordered straight-alpha submissions. Pixel readbacks where present compare the actual framebuffer with the intended footprint rather than relying only on draw-call success.
+    // Observable (helper or smoke boundary): Fixture reads two colored samples at the inherited parent-translated footprint and verifies the exterior remains black.
     TEST_CASE("OpenGL transform sprite preserves planar parent translation") {
         CRI072dGLSpriteFixture f;
         Salix::Transform parent,child;
@@ -700,6 +915,8 @@ TEST_SUITE("CRI072d") {
 }
 
 TEST_SUITE("CRI073e") {
+    // QA-006 teaching: Native fixture resolves the sprite and camera/view into planar geometry, including parent transform, clipping, UV flips and ordered straight-alpha submissions. Pixel readbacks where present compare the actual framebuffer with the intended footprint rather than relying only on draw-call success.
+    // Observable (CHECK): expected.x==doctest::Approx(20.0).
     TEST_CASE("real orthographic Camera frames bottom-left world origin and pans without moving sprite") {
         Salix::Entity camera_owner;
         auto* camera = camera_owner.add_element<Salix::Camera>();
@@ -740,6 +957,8 @@ TEST_SUITE("CRI073e") {
         CHECK(sprite.get_position().y==doctest::Approx(2.0f));
     }
 
+    // QA-006 teaching: Native fixture resolves the sprite and camera/view into planar geometry, including parent transform, clipping, UV flips and ordered straight-alpha submissions. Pixel readbacks where present compare the actual framebuffer with the intended footprint rather than relying only on draw-call success.
+    // Observable (CHECK): sprite.get_model_matrix()==model.
     TEST_CASE("real orthographic Camera roll changes only observed sprite orientation") {
         Salix::Entity camera_owner;
         auto* camera = camera_owner.add_element<Salix::Camera>();
@@ -769,6 +988,8 @@ TEST_SUITE("CRI073e") {
 }
 
 TEST_SUITE("CRI073f") {
+    // QA-006 teaching: Native fixture resolves the sprite and camera/view into planar geometry, including parent transform, clipping, UV flips and ordered straight-alpha submissions. Pixel readbacks where present compare the actual framebuffer with the intended footprint rather than relying only on draw-call success.
+    // Observable (CHECK): sprite.get_model_matrix()==model.
     TEST_CASE("real attached orthographic Camera follows parent movement in native OpenGL") {
         Salix::Entity rig, camera_owner;
         camera_owner.set_parent(&rig);
@@ -799,6 +1020,8 @@ TEST_SUITE("CRI073f") {
 
 TEST_SUITE("CRI074b") {
     using namespace Salix;
+    // QA-006 teaching: Native fixture resolves the sprite and camera/view into planar geometry, including parent transform, clipping, UV flips and ordered straight-alpha submissions. Pixel readbacks where present compare the actual framebuffer with the intended footprint rather than relying only on draw-call success.
+    // Observable (CHECK): f.run.renderer.get_active_camera()==nullptr.
     TEST_CASE("OpenGL resolved camera view draws asymmetric rotated sprite without active camera") {
         CRI072dGLSpriteFixture f;
         Entity owner;
@@ -838,6 +1061,8 @@ TEST_SUITE("CRI074b") {
         CHECK(f.run.renderer.get_pixels_per_unit()==doctest::Approx(123));
     }
 
+    // QA-006 teaching: Planar presentation validates logical extent and native target, uses resolved view/geometry, and restores the caller's relevant GL bindings/state/density. The stated guard or state comparison is the contract; do not infer unmeasured pixels.
+    // Observable (CHECK): enabled(GL_DEPTH_TEST)==GL_TRUE.
     TEST_CASE("OpenGL planar draw preserves caller depth blend culling and bindings") {
         CRI072dGLSpriteFixture f;
         const auto get=reinterpret_cast<PFNGLGETINTEGERVPROC>(SDL_GL_GetProcAddress("glGetIntegerv"));
@@ -890,6 +1115,8 @@ TEST_SUITE("CRI074b") {
 
 TEST_SUITE("CRI074c") {
     using namespace Salix;
+    // QA-006 teaching: Native fixture resolves the sprite and camera/view into planar geometry, including parent transform, clipping, UV flips and ordered straight-alpha submissions. Pixel readbacks where present compare the actual framebuffer with the intended footprint rather than relying only on draw-call success.
+    // Observable (helper or smoke boundary): PlanarParityFixtures overlap draws red then half-alpha blue and checks (127,0,128), then reverses order and checks opaque red; exterior remains black.
     TEST_CASE("OpenGL planar overlap follows submission order with straight alpha") {
         CRI072dGLSpriteFixture f;
         Cri074c::overlap(f.run.renderer,f.texture.get(),f.width,f.height,
@@ -897,6 +1124,8 @@ TEST_SUITE("CRI074c") {
             [&]{f.clear_buffers(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);});
     }
 
+    // QA-006 teaching: Native fixture resolves the sprite and camera/view into planar geometry, including parent transform, clipping, UV flips and ordered straight-alpha submissions. Pixel readbacks where present compare the actual framebuffer with the intended footprint rather than relying only on draw-call success.
+    // Observable (CHECK): texture->get_width()==8.
     TEST_CASE("OpenGL planar texture alpha preserves transparent texels") {
         CRI072dGLSpriteFixture f;
         Batch7878ImageFile alpha{f.file.path.string()+".tga"};
@@ -909,6 +1138,8 @@ TEST_SUITE("CRI074c") {
             [&](int x,int y,int r,int g,int b,int t){f.pixel(x,y,r,g,b,t);});
     }
 
+    // QA-006 teaching: Camera pointer is borrowed and scalar renderer configuration is independent of native creation. A missing camera takes the guarded draw path; assigning camera/density/line width alone does not render geometry.
+    // Observable (helper or smoke boundary): PlanarParityFixtures reflection reads quadrant RGB for opposite-facing camera, vertical flip, and both UV flips, keeping geometric reflection independent.
     TEST_CASE("OpenGL opposite facing camera reflects geometry independently of UV flips") {
         CRI072dGLSpriteFixture f;
         Cri074c::reflection(f.run.renderer,f.texture.get(),f.width,f.height,
@@ -916,6 +1147,8 @@ TEST_SUITE("CRI074c") {
             [&]{f.clear_buffers(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);});
     }
 
+    // QA-006 teaching: Native fixture resolves the sprite and camera/view into planar geometry, including parent transform, clipping, UV flips and ordered straight-alpha submissions. Pixel readbacks where present compare the actual framebuffer with the intended footprint rather than relying only on draw-call success.
+    // Observable (helper or smoke boundary): PlanarParityFixtures canvas_edge checks surviving clipped quadrant pixels and black exterior, then entirely outside sprite leaves black samples.
     TEST_CASE("OpenGL planar sprites clip at the logical canvas edge") {
         CRI072dGLSpriteFixture f;
         Cri074c::canvas_edge(f.run.renderer,f.texture.get(),f.width,f.height,
@@ -923,6 +1156,8 @@ TEST_SUITE("CRI074c") {
             [&]{f.clear_buffers(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);});
     }
 
+    // QA-006 teaching: Planar presentation validates logical extent and native target, uses resolved view/geometry, and restores the caller's relevant GL bindings/state/density. The stated guard or state comparison is the contract; do not infer unmeasured pixels.
+    // Observable (CHECK): after_program==program.
     TEST_CASE("OpenGL planar submission preserves active legacy shader uniforms and scissor") {
         CRI072dGLSpriteFixture f;
         const auto get=reinterpret_cast<PFNGLGETINTEGERVPROC>(SDL_GL_GetProcAddress("glGetIntegerv"));
@@ -999,6 +1234,8 @@ TEST_SUITE("CRI074c") {
 
 #include <Tests/SalixEngine/rendering/PlanarSpritePassFixtures.h>
 TEST_SUITE("CRI075b") {
+    // QA-006 teaching: Native fixture resolves the sprite and camera/view into planar geometry, including parent transform, clipping, UV flips and ordered straight-alpha submissions. Pixel readbacks where present compare the actual framebuffer with the intended footprint rather than relying only on draw-call success.
+    // Observable (helper or smoke boundary): PlanarSpritePassFixtures authored_pass builds a Realm with loaded sprites and verifies submission counts and sampled native RGB through the fixture pixel callback.
     TEST_CASE("OpenGL native authored Realm uses shared planar sprite pass") {
         CRI072dGLSpriteFixture f;
         Cri075b::authored_pass(f.run.renderer,f.file.path,f.width,f.height,
@@ -1010,6 +1247,8 @@ TEST_SUITE("CRI075b") {
 #include <Tests/SalixEngine/rendering/DrawableFitFixtures.h>
 TEST_SUITE("CRI076b") {
     using namespace Salix;
+    // QA-006 teaching: Native fixture resolves the sprite and camera/view into planar geometry, including parent transform, clipping, UV flips and ordered straight-alpha submissions. Pixel readbacks where present compare the actual framebuffer with the intended footprint rather than relying only on draw-call success.
+    // Observable (CHECK): actual[0]==origin.x.
     TEST_CASE("OpenGL common viewport supports offset Fit and clips bars") {
         CRI072dGLSpriteFixture f;
         IRenderer& renderer=f.run.renderer;
@@ -1037,6 +1276,8 @@ TEST_SUITE("CRI076b") {
 
 TEST_SUITE("CRI076c") {
     using namespace Salix;
+    // QA-006 teaching: Planar presentation validates logical extent and native target, uses resolved view/geometry, and restores the caller's relevant GL bindings/state/density. The stated guard or state comparison is the contract; do not infer unmeasured pixels.
+    // Observable (CHECK): result->submitted==1.
     TEST_CASE("OpenGL explicit Fit pass clears bars and restores viewport scissor and color mask") {
         CRI072dGLSpriteFixture f;
         IRenderer& renderer=f.run.renderer;
@@ -1084,6 +1325,8 @@ TEST_SUITE("CRI076c") {
         Cri076c::expect_pixels(*fit,[&](int x,int y,int r,int g,int b,int t){f.pixel(x,y,r,g,b,t);});
     }
 
+    // QA-006 teaching: Planar presentation validates logical extent and native target, uses resolved view/geometry, and restores the caller's relevant GL bindings/state/density. The stated guard or state comparison is the contract; do not infer unmeasured pixels.
+    // Observable (CHECK_FALSE): present_planar_sprites(authored.realm,f.run.renderer,*fit,authored.view).has_value().
     TEST_CASE("OpenGL mismatched target and invalid logical view reject before color clear") {
         CRI072dGLSpriteFixture f;
         Cri076c::AuthoredPass authored(f.run.renderer,f.file.path);
@@ -1102,6 +1345,8 @@ TEST_SUITE("CRI076c") {
 
 #include <Tests/SalixEngine/rendering/RealmPlanarViewFixtures.h>
 TEST_SUITE("CRI076d") {
+    // QA-006 teaching: Native fixture resolves the sprite and camera/view into planar geometry, including parent transform, clipping, UV flips and ordered straight-alpha submissions. Pixel readbacks where present compare the actual framebuffer with the intended footprint rather than relying only on draw-call success.
+    // Observable (CHECK): f.run.renderer.get_active_camera()==&f.camera.
     TEST_CASE("OpenGL selected Realm camera and default framing reach native Fit presentation") {
         CRI072dGLSpriteFixture f;
         Cri076d::camera_pixels(f.run.renderer,f.file.path,f.width,f.height,
@@ -1116,6 +1361,8 @@ TEST_SUITE("CRI076d") {
 
 TEST_SUITE("CRI076e") {
     using namespace Salix;
+    // QA-006 teaching: Native fixture resolves the sprite and camera/view into planar geometry, including parent transform, clipping, UV flips and ordered straight-alpha submissions. Pixel readbacks where present compare the actual framebuffer with the intended footprint rather than relying only on draw-call success.
+    // Observable (CHECK): snapshot->window_extent==glm::ivec2(ww,wh).
     TEST_CASE("OpenGL measures real window drawable and presents default framing") {
         // Use the actual window rather than the FBO fixture.
         Batch7778NativeGLRenderer f; REQUIRE(f.ready);
@@ -1166,6 +1413,8 @@ TEST_SUITE("CRI076e") {
         CHECK_FALSE(planar_window_to_world(*frame,{-1,0}).has_value());
     }
 
+    // QA-006 teaching: Offscreen target owns color/depth resources; pass entry saves prior framebuffer binding and exit restores it. Unknown/null IDs and incomplete allocation are guarded; native GL calls require the fixture's active context.
+    // Observable (CHECK): f.run.renderer.get_current_framebuffer_binding()==target.
     TEST_CASE("OpenGL window measurement rejects bound FBO and uninitialized renderer") {
         OpenGLRenderer fresh;
         CHECK_FALSE(prepare_planar_window(fresh));
@@ -1180,6 +1429,8 @@ TEST_SUITE("CRI076e") {
 }
 
 TEST_SUITE("CRI077b") {
+    // QA-006 teaching: Texture/sprite paths reject null or incompatible resources before GL draw dispatch where tested. Valid GL fixtures exercise the concrete resource/draw path; a return/no-throw check is not a pixel assertion.
+    // Observable (helper or smoke boundary): PlanarSpritePassFixtures signed_scale_pixels checks one valid submission and reflected RGB quadrants for signed inherited scale with entity rotation disabled.
     TEST_CASE("OpenGL authored Sprite2D inherits signed scale without Entity rotation") {
         CRI072dGLSpriteFixture f;
         Cri077b::signed_scale_pixels(f.run.renderer,f.file.path,f.width,f.height,
@@ -1190,6 +1441,8 @@ TEST_SUITE("CRI077b") {
 
 TEST_SUITE("CRI077c1") {
     using namespace Salix;
+    // QA-006 teaching: Planar presentation validates logical extent and native target, uses resolved view/geometry, and restores the caller's relevant GL bindings/state/density. The stated guard or state comparison is the contract; do not infer unmeasured pixels.
+    // Observable (CHECK): f.renderer.get_pixels_per_unit()==80.
     TEST_CASE("OpenGL planar session restores density and leaves native viewport unchanged") {
         Batch7778NativeGLRenderer f;
         REQUIRE(f.ready);

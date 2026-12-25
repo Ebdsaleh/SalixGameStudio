@@ -1,3 +1,4 @@
+// QA-006 suite contract: World Tree represents authored archetypes and hierarchy, uses full persistent IDs for ImGui identity and selection, and updates YAML/snapshot status through manager. Deferred actions capture original IDs and lifetime; activation changes invalidate stale work. Drop validation rejects missing/self/cyclic/current-parent targets before delegation. UI rename cancel/confirm and creation/purge actions use headless ImGui fixtures, not physical interaction or gameplay scripting.
 // Tests for Editor/panels/WorldTreePanel.
 #include "../fixtures/HeadlessGuiFixtures.h"
 #include <cstring>
@@ -16,42 +17,62 @@ struct TreeFixture { PanelContext c; TreeProbe panel; TempRealm file;
 };
 }
 TEST_SUITE("EditorCRI002_WorldTreePanel") {
+    // QA-006 teaching: Construction and initialization establish panel identity/visibility and borrowed context. Realm activation resets transient interaction; model ownership remains with the editor realm manager.
+    // Observable (CHECK): p.get_name()=="World Tree Panel".
     TEST_CASE("CRI002 WorldTreePanel: constructor sets window identity and flags") {
         TreeProbe p; CHECK(p.get_name()=="World Tree Panel"); CHECK(p.get_title()=="World Tree"); CHECK(p.is_panel_derived()); CHECK(p.flags()==ImGuiWindowFlags_None);
     }
 
+    // QA-006 teaching: Construction and initialization establish panel identity/visibility and borrowed context. Realm activation resets transient interaction; model ownership remains with the editor realm manager.
+    // Observable (CHECK_FALSE): p.get_visibility().
     TEST_CASE("CRI002 WorldTreePanel: null init preserves existing visibility") {
         TreeProbe p; p.set_visibility(false); p.initialize(nullptr); CHECK_FALSE(p.get_visibility());
     }
 
+    // QA-006 teaching: Construction and initialization establish panel identity/visibility and borrowed context. Realm activation resets transient interaction; model ownership remains with the editor realm manager.
+    // Observable (CHECK): p.get_visibility().
     TEST_CASE("CRI002 WorldTreePanel: initialization restores visibility and unlocked icon") {
         PanelContext c; TreeProbe p; p.set_visibility(false); p.initialize(&c.ctx); CHECK(p.get_visibility()); CHECK(p.get_current_lock_icon_path()=="unlocked.png");
     }
 
+    // QA-006 teaching: Full 64-bit IDs identify GUI items and selected owner/component; owner change clears stale element selection. Menu/click/headless interaction observes actual model/ID routing, not OS input.
+    // Observable (CHECK_FALSE): f.c.ctx.selected_element_id.is_valid().
     TEST_CASE("CRI002 WorldTreePanel: entity selection updates shared context and clears element") {
         TreeFixture f; f.c.ctx.selected_element_id=id(77); EntitySelectedEvent e(id(11)); f.panel.on_event(e); CHECK(f.c.ctx.selected_entity_id==id(11)); CHECK_FALSE(f.c.ctx.selected_element_id.is_valid());
     }
 
+    // QA-006 teaching: Construction and initialization establish panel identity/visibility and borrowed context. Realm activation resets transient interaction; model ownership remains with the editor realm manager.
+    // Observable (CHECK): f.c.ctx.selected_entity_id==id(11).
     TEST_CASE("CRI002 WorldTreePanel: element event delivered through subscription") {
         TreeFixture f; ElementSelectedEvent e(id(12),id(11)); f.c.events.dispatch(e); f.c.events.process_queue(); CHECK(f.c.ctx.selected_entity_id==id(11)); CHECK(f.c.ctx.selected_element_id==id(12));
     }
 
+    // QA-006 teaching: Full 64-bit IDs identify GUI items and selected owner/component; owner change clears stale element selection. Menu/click/headless interaction observes actual model/ID routing, not OS input.
+    // Observable (CHECK_FALSE): f.c.ctx.selected_entity_id.is_valid().
     TEST_CASE("CRI002 WorldTreePanel: deselection clears stable IDs") {
         TreeFixture f; f.c.ctx.selected_entity_id=id(11); f.c.ctx.selected_element_id=id(12); EntitySelectedEvent e(SimpleGuid::invalid()); f.panel.on_event(e); CHECK_FALSE(f.c.ctx.selected_entity_id.is_valid()); CHECK_FALSE(f.c.ctx.selected_element_id.is_valid());
     }
 
+    // QA-006 teaching: Authoring changes update the named archetype/YAML field and compare against the clean snapshot. Confirm commits input; cancel keeps stored values. Render/selection alone must not erase dirty state, and unrelated typed fields stay intact.
+    // Observable (CHECK): f.root()->elements[0].name=="Renamed".
     TEST_CASE("CRI002 WorldTreePanel: name change updates YAML and dirty states") {
         TreeFixture f; f.change(11,12,"name",std::string("Renamed")); REQUIRE(f.root()); REQUIRE(f.root()->elements.size()==1); CHECK(f.root()->elements[0].name=="Renamed"); CHECK(f.root()->elements[0].data["name"].as<std::string>()=="Renamed"); CHECK(f.root()->state==ArchetypeState::Modified);
     }
 
+    // QA-006 teaching: Authoring changes update the named archetype/YAML field and compare against the clean snapshot. Confirm commits input; cancel keeps stored values. Render/selection alone must not erase dirty state, and unrelated typed fields stay intact.
+    // Observable (CHECK): f.root()->state==ArchetypeState::UnModified.
     TEST_CASE("CRI002 WorldTreePanel: restoring original name clears modified states") {
         TreeFixture f; f.change(11,12,"name",std::string("Renamed")); f.change(11,12,"name",std::string("Original")); REQUIRE(f.root()); CHECK(f.root()->state==ArchetypeState::UnModified); CHECK(f.root()->elements[0].state==ArchetypeState::UnModified);
     }
 
+    // QA-006 teaching: Construction and initialization establish panel identity/visibility and borrowed context. Realm activation resets transient interaction; model ownership remains with the editor realm manager.
+    // Observable (CHECK_FALSE): f.c.ctx.editor_realm_manager->is_dirty().
     TEST_CASE("CRI002 WorldTreePanel: missing IDs and unrelated event do not mutate realm") {
         TreeFixture f; f.change(99,12,"name",std::string("Bad")); f.change(11,99,"name",std::string("Bad")); WindowResizeEvent e(5,5); f.panel.on_event(e); REQUIRE(f.root()); CHECK(f.root()->elements[0].name=="Original"); CHECK_FALSE(f.c.ctx.editor_realm_manager->is_dirty());
     }
 
+    // QA-006 teaching: Tree traversal reads current authored roots/components and displays state without adding/removing data or clearing the snapshot. Missing manager or empty hierarchy is a controlled rendering path.
+    // Observable (CHECK_FALSE): f.c.ctx.editor_realm_manager->is_dirty().
     TEST_CASE("CRI002 WorldTreePanel: offscreen hierarchy drawing preserves the model") {
         GuiFrame g; TreeFixture f; CHECK(g.draw([&]{f.panel.content();})>0); CHECK(f.c.ctx.editor_realm_manager->get_realm_size()==1); CHECK_FALSE(f.c.ctx.editor_realm_manager->is_dirty());
     }
@@ -60,42 +81,62 @@ TEST_SUITE("EditorCRI002_WorldTreePanel") {
 
 
 TEST_SUITE("EditorCRI006_WorldTreePanel") {
+    // QA-006 teaching: Construction and initialization establish panel identity/visibility and borrowed context. Realm activation resets transient interaction; model ownership remains with the editor realm manager.
+    // Observable (CHECK): n["x"].as<float>()==2.
     TEST_CASE("CRI006 WorldTreePanel: position event preserves vector components") {
         TreeFixture f; f.change(11,12,"position",Vector3(2,3,4)); auto n=f.root()->elements[0].data["position"]; CHECK(n["x"].as<float>()==2); CHECK(n["y"].as<float>()==3); CHECK(n["z"].as<float>()==4);
     }
 
+    // QA-006 teaching: Authoring changes update the named archetype/YAML field and compare against the clean snapshot. Confirm commits input; cancel keeps stored values. Render/selection alone must not erase dirty state, and unrelated typed fields stay intact.
+    // Observable (CHECK): f.root()->elements[0].name=="Original".
     TEST_CASE("CRI006 WorldTreePanel: visibility event changes YAML without replacing name") {
         TreeFixture f; f.change(11,12,"visible",false); CHECK_FALSE(f.root()->elements[0].data["visible"].as<bool>()); CHECK(f.root()->elements[0].name=="Original");
     }
 
+    // QA-006 teaching: Authoring changes update the named archetype/YAML field and compare against the clean snapshot. Confirm commits input; cancel keeps stored values. Render/selection alone must not erase dirty state, and unrelated typed fields stay intact.
+    // Observable (CHECK): f.root()->elements[0].data["projection_mode"].as<std::string>()=="Orthographic".
     TEST_CASE("CRI006 WorldTreePanel: projection event does not overwrite stored enum string") {
         TreeFixture f; f.root()->elements[0].data["projection_mode"]="Orthographic"; f.change(11,12,"projection_mode",0); CHECK(f.root()->elements[0].data["projection_mode"].as<std::string>()=="Orthographic");
     }
 
+    // QA-006 teaching: Construction and initialization establish panel identity/visibility and borrowed context. Realm activation resets transient interaction; model ownership remains with the editor realm manager.
+    // Observable (CHECK): f.root()->elements[0].name=="Original".
     TEST_CASE("CRI006 WorldTreePanel: nonstring name event preserves mirrored name") {
         TreeFixture f; f.change(11,12,"name",42); CHECK(f.root()->elements[0].name=="Original");
     }
 
+    // QA-006 teaching: Tree traversal reads current authored roots/components and displays state without adding/removing data or clearing the snapshot. Missing manager or empty hierarchy is a controlled rendering path.
+    // Observable (CHECK): f.c.ctx.editor_realm_manager->realm_is_empty().
     TEST_CASE("CRI006 WorldTreePanel: empty hierarchy renders without new entities") {
         GuiFrame g; TreeFixture f; f.c.ctx.editor_realm_manager->clear_realm(); CHECK(g.draw([&]{f.panel.content();})>0); CHECK(f.c.ctx.editor_realm_manager->realm_is_empty());
     }
 
+    // QA-006 teaching: Full 64-bit IDs identify GUI items and selected owner/component; owner change clears stale element selection. Menu/click/headless interaction observes actual model/ID routing, not OS input.
+    // Observable (CHECK_FALSE): f.c.ctx.editor_realm_manager->is_dirty().
     TEST_CASE("CRI006 WorldTreePanel: selected root rendered without changing selection") {
         GuiFrame g; TreeFixture f; EntitySelectedEvent e(id(11)); f.panel.on_event(e); CHECK(g.draw([&]{f.panel.content();})>0); CHECK(f.c.ctx.selected_entity_id==id(11)); CHECK_FALSE(f.c.ctx.editor_realm_manager->is_dirty());
     }
 
+    // QA-006 teaching: Tree traversal reads current authored roots/components and displays state without adding/removing data or clearing the snapshot. Missing manager or empty hierarchy is a controlled rendering path.
+    // Observable (CHECK): g.draw([&]{f.panel.content();})==0.
     TEST_CASE("CRI006 WorldTreePanel: missing manager suppresses content") {
         GuiFrame g; TreeFixture f; f.c.ctx.editor_realm_manager.reset(); CHECK(g.draw([&]{f.panel.content();})==0);
     }
 
+    // QA-006 teaching: Tree traversal reads current authored roots/components and displays state without adding/removing data or clearing the snapshot. Missing manager or empty hierarchy is a controlled rendering path.
+    // Observable (CHECK): f.c.ctx.editor_realm_manager->get_archetype(id(20))->state==ArchetypeState::New.
     TEST_CASE("CRI006 WorldTreePanel: new root rendered with its unsaved state") {
         GuiFrame g; TreeFixture f; auto a=entity(20,"Unsaved"); a.state=ArchetypeState::New; f.c.ctx.editor_realm_manager->add_entity(a); CHECK(g.draw([&]{f.panel.content();})>0); CHECK(f.c.ctx.editor_realm_manager->get_archetype(id(20))->state==ArchetypeState::New);
     }
 
+    // QA-006 teaching: Authoring changes update the named archetype/YAML field and compare against the clean snapshot. Confirm commits input; cancel keeps stored values. Render/selection alone must not erase dirty state, and unrelated typed fields stay intact.
+    // Observable (CHECK): f.root()->state==ArchetypeState::Modified.
     TEST_CASE("CRI006 WorldTreePanel: modified root rendered without clearing dirty state") {
         GuiFrame g; TreeFixture f; f.root()->name="Edited"; f.root()->state=ArchetypeState::Modified; CHECK(g.draw([&]{f.panel.content();})>0); CHECK(f.root()->state==ArchetypeState::Modified); CHECK(f.c.ctx.editor_realm_manager->is_dirty());
     }
 
+    // QA-006 teaching: Tree traversal reads current authored roots/components and displays state without adding/removing data or clearing the snapshot. Missing manager or empty hierarchy is a controlled rendering path.
+    // Observable (CHECK): r[0].id==id(11).
     TEST_CASE("CRI006 WorldTreePanel: multiple root entries stay in model order after rendering") {
         GuiFrame g; TreeFixture f; f.c.ctx.editor_realm_manager->add_entity(entity(20,"Second")); f.c.ctx.editor_realm_manager->add_entity(entity(21,"Third")); CHECK(g.draw([&]{f.panel.content();})>0); const auto& r=f.c.ctx.editor_realm_manager->get_realm(); REQUIRE(r.size()==3); CHECK(r[0].id==id(11)); CHECK(r[1].id==id(20)); CHECK(r[2].id==id(21));
     }
@@ -119,42 +160,62 @@ void open_root(GuiFrame& g,TreeFixture& f) {
 } // namespace
 TEST_SUITE("EditorCRI007_WorldTreePanel") {
     using namespace EditorCri;
+    // QA-006 teaching: Authoring changes update the named archetype/YAML field and compare against the clean snapshot. Confirm commits input; cancel keeps stored values. Render/selection alone must not erase dirty state, and unrelated typed fields stay intact.
+    // Observable (CHECK_FALSE): f.c.ctx.editor_realm_manager->is_dirty().
     TEST_CASE("CRI007 WorldTreePanel: expanded root renders original component without dirtying snapshot") {
         GuiFrame g; TreeFixture f; open_root(g,f); CHECK(f.root()->elements[0].name=="Original"); CHECK_FALSE(f.c.ctx.editor_realm_manager->is_dirty());
     }
 
+    // QA-006 teaching: Full 64-bit IDs identify GUI items and selected owner/component; owner change clears stale element selection. Menu/click/headless interaction observes actual model/ID routing, not OS input.
+    // Observable (CHECK): f.c.ctx.selected_entity_id==id(11).
     TEST_CASE("CRI007 WorldTreePanel: expanded root renders selected element without replacing owner selection") {
         GuiFrame g; TreeFixture f; ElementSelectedEvent e(id(12),id(11)); f.panel.on_event(e); open_root(g,f); CHECK(f.c.ctx.selected_entity_id==id(11)); CHECK(f.c.ctx.selected_element_id==id(12));
     }
 
+    // QA-006 teaching: Authoring changes update the named archetype/YAML field and compare against the clean snapshot. Confirm commits input; cancel keeps stored values. Render/selection alone must not erase dirty state, and unrelated typed fields stay intact.
+    // Observable (CHECK): f.root()->elements[0].state==ArchetypeState::Modified.
     TEST_CASE("CRI007 WorldTreePanel: expanded modified element retains dirty state") {
         GuiFrame g; TreeFixture f; f.change(11,12,"name",std::string("Edited")); open_root(g,f); CHECK(f.root()->elements[0].state==ArchetypeState::Modified); CHECK(f.c.ctx.editor_realm_manager->is_dirty());
     }
 
+    // QA-006 teaching: Tree traversal reads current authored roots/components and displays state without adding/removing data or clearing the snapshot. Missing manager or empty hierarchy is a controlled rendering path.
+    // Observable (CHECK): f.root()->elements.back().state==ArchetypeState::New.
     TEST_CASE("CRI007 WorldTreePanel: expanded new component retains unsaved state") {
         GuiFrame g; TreeFixture f; auto a=element("Sprite2D",20); a.state=ArchetypeState::New; f.root()->elements.push_back(a); open_root(g,f); CHECK(f.root()->elements.back().state==ArchetypeState::New); CHECK(f.root()->elements.size()==2);
     }
 
+    // QA-006 teaching: Tree traversal reads current authored roots/components and displays state without adding/removing data or clearing the snapshot. Missing manager or empty hierarchy is a controlled rendering path.
+    // Observable (CHECK): f.c.ctx.editor_realm_manager->get_archetype(id(20))->parent_id==id(11).
     TEST_CASE("CRI007 WorldTreePanel: expanded root traverses child with stable parent reference") {
         GuiFrame g; TreeFixture f; auto a=entity(20,"Child"); a.parent_id=id(11); f.c.ctx.editor_realm_manager->add_child_entity(a); open_root(g,f); REQUIRE(f.c.ctx.editor_realm_manager->get_archetype(id(20))); CHECK(f.c.ctx.editor_realm_manager->get_archetype(id(20))->parent_id==id(11)); CHECK(f.root()->child_ids.size()==1);
     }
 
+    // QA-006 teaching: Tree traversal reads current authored roots/components and displays state without adding/removing data or clearing the snapshot. Missing manager or empty hierarchy is a controlled rendering path.
+    // Observable (CHECK): f.root()->elements[0].id==id(12).
     TEST_CASE("CRI007 WorldTreePanel: expanded hierarchy preserves child and component ordering") {
         GuiFrame g; TreeFixture f; auto a=entity(20,"Child"); a.parent_id=id(11); f.c.ctx.editor_realm_manager->add_child_entity(a); f.root()->elements.push_back(element("BoxCollider",21)); open_root(g,f); REQUIRE(f.root()->elements.size()==2); CHECK(f.root()->elements[0].id==id(12)); CHECK(f.root()->elements[1].id==id(21)); CHECK(f.root()->child_ids[0]==id(20));
     }
 
+    // QA-006 teaching: Tree traversal reads current authored roots/components and displays state without adding/removing data or clearing the snapshot. Missing manager or empty hierarchy is a controlled rendering path.
+    // Observable (CHECK): f.c.ctx.editor_realm_manager->get_archetype(id(99))==nullptr.
     TEST_CASE("CRI007 WorldTreePanel: expanded tree tolerates missing child reference") {
         GuiFrame g; TreeFixture f; f.root()->child_ids.push_back(id(99)); open_root(g,f); CHECK(f.c.ctx.editor_realm_manager->get_archetype(id(99))==nullptr); CHECK(f.root()->child_ids[0]==id(99));
     }
 
+    // QA-006 teaching: Authoring changes update the named archetype/YAML field and compare against the clean snapshot. Confirm commits input; cancel keeps stored values. Render/selection alone must not erase dirty state, and unrelated typed fields stay intact.
+    // Observable (CHECK_FALSE): f.c.ctx.editor_realm_manager->is_dirty().
     TEST_CASE("CRI007 WorldTreePanel: multiple edits on same property restore snapshot and state") {
         TreeFixture f; f.change(11,12,"name",std::string("A")); f.change(11,12,"name",std::string("B")); CHECK(f.root()->elements[0].state==ArchetypeState::Modified); f.change(11,12,"name",std::string("Original")); CHECK_FALSE(f.c.ctx.editor_realm_manager->is_dirty());
     }
 
+    // QA-006 teaching: Construction and initialization establish panel identity/visibility and borrowed context. Realm activation resets transient interaction; model ownership remains with the editor realm manager.
+    // Observable (CHECK): f.root()->elements[0].state==ArchetypeState::New.
     TEST_CASE("CRI007 WorldTreePanel: editing new component does not lose new-state indicator") {
         TreeFixture f; f.root()->elements[0].state=ArchetypeState::New; f.root()->state=ArchetypeState::New; f.change(11,12,"name",std::string("Renamed")); CHECK(f.root()->elements[0].state==ArchetypeState::New); CHECK(f.root()->state==ArchetypeState::New);
     }
 
+    // QA-006 teaching: Authoring changes update the named archetype/YAML field and compare against the clean snapshot. Confirm commits input; cancel keeps stored values. Render/selection alone must not erase dirty state, and unrelated typed fields stay intact.
+    // Observable (CHECK): p.get_name()=="World Tree Panel".
     TEST_CASE("CRI007 WorldTreePanel: entity and property events before initialization are harmless") {
         TreeProbe p; EntitySelectedEvent e(id(11)); p.on_event(e); PropertyValueChangedEvent change(id(11),id(12),"Transform","name",std::string("A")); p.on_event(change); CHECK(p.get_name()=="World Tree Panel");
     }
@@ -172,42 +233,62 @@ struct DropFixture {
 }
 TEST_SUITE("EditorCRI009_WorldTreePanel") {
     using namespace EditorCri;
+    // QA-006 teaching: Drop preflight resolves full stable IDs and rejects missing, self, descendant or unchanged-parent targets; valid drops delegate hierarchy mutation. Deferred execution must use the originally captured IDs, not later selection.
+    // Observable (CHECK_FALSE): f.c.ctx.editor_realm_manager->is_dirty().
     TEST_CASE("CRI009 WorldTreePanel: missing dragged ID queues no action") {
         DropFixture f; f.drop(99,14); CHECK(f.c.events.is_queue_empty()); CHECK_FALSE(f.c.ctx.editor_realm_manager->is_dirty());
     }
 
+    // QA-006 teaching: Drop preflight resolves full stable IDs and rejects missing, self, descendant or unchanged-parent targets; valid drops delegate hierarchy mutation. Deferred execution must use the originally captured IDs, not later selection.
+    // Observable (CHECK_FALSE): f.c.ctx.editor_realm_manager->is_dirty().
     TEST_CASE("CRI009 WorldTreePanel: same parent drop preserves clean model") {
         DropFixture f; f.drop(12,11); CHECK(f.get(12)->parent_id==id(11)); CHECK(f.c.events.is_queue_empty()); CHECK_FALSE(f.c.ctx.editor_realm_manager->is_dirty());
     }
 
+    // QA-006 teaching: Drop preflight resolves full stable IDs and rejects missing, self, descendant or unchanged-parent targets; valid drops delegate hierarchy mutation. Deferred execution must use the originally captured IDs, not later selection.
+    // Observable (CHECK_FALSE): f.get(11)->parent_id.is_valid().
     TEST_CASE("CRI009 WorldTreePanel: self drop does not create a cycle") {
         DropFixture f; f.drop(11,11); CHECK_FALSE(f.get(11)->parent_id.is_valid()); CHECK(f.c.events.is_queue_empty());
     }
 
+    // QA-006 teaching: Drop preflight resolves full stable IDs and rejects missing, self, descendant or unchanged-parent targets; valid drops delegate hierarchy mutation. Deferred execution must use the originally captured IDs, not later selection.
+    // Observable (CHECK_FALSE): f.get(11)->parent_id.is_valid().
     TEST_CASE("CRI009 WorldTreePanel: direct descendant drop rejected") {
         DropFixture f; f.drop(11,12); CHECK_FALSE(f.get(11)->parent_id.is_valid()); CHECK(f.get(12)->parent_id==id(11)); CHECK(f.c.events.is_queue_empty());
     }
 
+    // QA-006 teaching: Drop preflight resolves full stable IDs and rejects missing, self, descendant or unchanged-parent targets; valid drops delegate hierarchy mutation. Deferred execution must use the originally captured IDs, not later selection.
+    // Observable (CHECK_FALSE): f.get(11)->parent_id.is_valid().
     TEST_CASE("CRI009 WorldTreePanel: deep descendant drop rejected") {
         DropFixture f; f.drop(11,13); CHECK_FALSE(f.get(11)->parent_id.is_valid()); CHECK(f.get(13)->parent_id==id(12)); CHECK(f.c.events.is_queue_empty());
     }
 
+    // QA-006 teaching: Construction and initialization establish panel identity/visibility and borrowed context. Realm activation resets transient interaction; model ownership remains with the editor realm manager.
+    // Observable (CHECK_FALSE): f.c.ctx.editor_realm_manager->is_dirty().
     TEST_CASE("CRI009 WorldTreePanel: missing target leaves original hierarchy intact") {
         DropFixture f; f.drop(12,99); CHECK(f.get(12)->parent_id==id(11)); CHECK(f.c.events.is_queue_empty()); CHECK_FALSE(f.c.ctx.editor_realm_manager->is_dirty());
     }
 
+    // QA-006 teaching: Drop preflight resolves full stable IDs and rejects missing, self, descendant or unchanged-parent targets; valid drops delegate hierarchy mutation. Deferred execution must use the originally captured IDs, not later selection.
+    // Observable (CHECK_FALSE): f.c.events.is_queue_empty().
     TEST_CASE("CRI009 WorldTreePanel: valid drop marks old parent new parent and child modified") {
         DropFixture f; f.drop(12,14); CHECK(f.get(12)->parent_id==id(14)); CHECK(f.get(11)->state==ArchetypeState::Modified); CHECK(f.get(14)->state==ArchetypeState::Modified); CHECK(f.get(12)->state==ArchetypeState::Modified); CHECK_FALSE(f.c.events.is_queue_empty());
     }
 
+    // QA-006 teaching: Drop preflight resolves full stable IDs and rejects missing, self, descendant or unchanged-parent targets; valid drops delegate hierarchy mutation. Deferred execution must use the originally captured IDs, not later selection.
+    // Observable (CHECK_FALSE): f.get(12)->parent_id.is_valid().
     TEST_CASE("CRI009 WorldTreePanel: drop to root keeps child subtree intact") {
         DropFixture f; f.drop(12,0); CHECK_FALSE(f.get(12)->parent_id.is_valid()); CHECK(f.get(13)->parent_id==id(12)); CHECK(f.get(11)->child_ids.empty()); CHECK(f.c.ctx.editor_realm_manager->get_hierarchy().size()==3);
     }
 
+    // QA-006 teaching: Drop preflight resolves full stable IDs and rejects missing, self, descendant or unchanged-parent targets; valid drops delegate hierarchy mutation. Deferred execution must use the originally captured IDs, not later selection.
+    // Observable (CHECK): f.get(12)->state==ArchetypeState::New.
     TEST_CASE("CRI009 WorldTreePanel: drop preserves new unsaved entity and parent states") {
         DropFixture f; f.get(12)->state=ArchetypeState::New; f.get(14)->state=ArchetypeState::New; f.drop(12,14); CHECK(f.get(12)->state==ArchetypeState::New); CHECK(f.get(14)->state==ArchetypeState::New); CHECK(f.get(12)->parent_id==id(14));
     }
 
+    // QA-006 teaching: Drop preflight resolves full stable IDs and rejects missing, self, descendant or unchanged-parent targets; valid drops delegate hierarchy mutation. Deferred execution must use the originally captured IDs, not later selection.
+    // Observable (CHECK): p.get_name()=="World Tree Panel".
     TEST_CASE("CRI009 WorldTreePanel: drop before initialization performs no work") {
         TreeProbe p; CHECK_NOTHROW(p.process_entity_drop_for_testing(id(11),id(14))); CHECK(p.get_name()=="World Tree Panel");
     }
@@ -239,42 +320,62 @@ void add_tree_component(const char* type) {
 }
 TEST_SUITE("EditorCRI011_WorldTreePanel") {
     using namespace EditorCri;
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK_FALSE): f.c.ctx.selected_element_id.is_valid().
     TEST_CASE("CRI011 WorldTreePanel: root menu command defers actual creation and selects new root") {
         TreeFixture f; SimpleGuid::update_next_id(100000); f.c.ctx.selected_element_id=id(12); f.panel.queue_add_root_for_testing(); CHECK(f.c.ctx.editor_realm_manager->get_realm_size()==1); run_tree_commands(f); REQUIRE(f.c.ctx.editor_realm_manager->get_realm_size()==2); auto selected=f.c.ctx.selected_entity_id; CHECK(selected!=id(11)); CHECK_FALSE(f.c.ctx.selected_element_id.is_valid()); REQUIRE(f.c.ctx.editor_realm_manager->get_archetype(selected)); CHECK_FALSE(f.c.ctx.editor_realm_manager->get_archetype(selected)->parent_id.is_valid());
     }
 
+    // QA-006 teaching: Full 64-bit IDs identify GUI items and selected owner/component; owner change clears stale element selection. Menu/click/headless interaction observes actual model/ID routing, not OS input.
+    // Observable (helper or smoke boundary): Shared helper queues the reflected component, checks count unchanged before draining, then checks one added component with type, owner 11, valid GUID, selected owner and queued event.
     TEST_CASE("CRI011 WorldTreePanel: transform menu adds component to selected owner") {
         add_tree_component("Transform");
     }
 
+    // QA-006 teaching: Construction and initialization establish panel identity/visibility and borrowed context. Realm activation resets transient interaction; model ownership remains with the editor realm manager.
+    // Observable (helper or smoke boundary): Shared helper queues the reflected component, checks count unchanged before draining, then checks one added component with type, owner 11, valid GUID, selected owner and queued event.
     TEST_CASE("CRI011 WorldTreePanel: collider menu adds actual reflected BoxCollider") {
         add_tree_component("BoxCollider");
     }
 
+    // QA-006 teaching: Construction and initialization establish panel identity/visibility and borrowed context. Realm activation resets transient interaction; model ownership remains with the editor realm manager.
+    // Observable (helper or smoke boundary): Shared helper queues the reflected component, checks count unchanged before draining, then checks one added component with type, owner 11, valid GUID, selected owner and queued event.
     TEST_CASE("CRI011 WorldTreePanel: sprite menu adds actual reflected Sprite2D") {
         add_tree_component("Sprite2D");
     }
 
+    // QA-006 teaching: Construction and initialization establish panel identity/visibility and borrowed context. Realm activation resets transient interaction; model ownership remains with the editor realm manager.
+    // Observable (helper or smoke boundary): Shared helper queues the reflected component, checks count unchanged before draining, then checks one added component with type, owner 11, valid GUID, selected owner and queued event.
     TEST_CASE("CRI011 WorldTreePanel: camera menu adds actual reflected Camera") {
         add_tree_component("Camera");
     }
 
+    // QA-006 teaching: Full 64-bit IDs identify GUI items and selected owner/component; owner change clears stale element selection. Menu/click/headless interaction observes actual model/ID routing, not OS input.
+    // Observable (CHECK): f.root()->elements.size()==1.
     TEST_CASE("CRI011 WorldTreePanel: unknown component type does not change selection or model") {
         TreeFixture f; f.c.ctx.selected_entity_id=id(99); f.panel.queue_add_element_for_testing(id(11),"CRI011Unknown"); run_tree_commands(f); CHECK(f.root()->elements.size()==1); CHECK(f.c.ctx.selected_entity_id==id(99)); CHECK(f.c.events.is_queue_empty());
     }
 
+    // QA-006 teaching: Construction and initialization establish panel identity/visibility and borrowed context. Realm activation resets transient interaction; model ownership remains with the editor realm manager.
+    // Observable (CHECK): f.c.ctx.editor_realm_manager->get_realm_size()==0.
     TEST_CASE("CRI011 WorldTreePanel: removed owner invalidates deferred command safely") {
         TreeFixture f; f.panel.queue_add_element_for_testing(id(11),"Sprite2D"); f.c.ctx.editor_realm_manager->purge_entity(id(11)); run_tree_commands(f); CHECK(f.c.ctx.editor_realm_manager->get_realm_size()==0);
     }
 
+    // QA-006 teaching: Construction and initialization establish panel identity/visibility and borrowed context. Realm activation resets transient interaction; model ownership remains with the editor realm manager.
+    // Observable (CHECK): f.root()->has_element_of_type("Camera").
     TEST_CASE("CRI011 WorldTreePanel: queued component commands retain original owners") {
         TreeFixture f; SimpleGuid::update_next_id(100000); f.c.ctx.editor_realm_manager->add_entity(entity(21,"Other")); f.panel.queue_add_element_for_testing(id(11),"Camera"); f.panel.queue_add_element_for_testing(id(21),"Sprite2D"); run_tree_commands(f); CHECK(f.root()->has_element_of_type("Camera")); CHECK(f.c.ctx.editor_realm_manager->get_archetype(id(21))->has_element_of_type("Sprite2D"));
     }
 
+    // QA-006 teaching: Construction and initialization establish panel identity/visibility and borrowed context. Realm activation resets transient interaction; model ownership remains with the editor realm manager.
+    // Observable (CHECK): r[1].id!=r[2].id.
     TEST_CASE("CRI011 WorldTreePanel: two queued root commands create distinct identities") {
         TreeFixture f; SimpleGuid::update_next_id(100000); f.panel.queue_add_root_for_testing(); f.panel.queue_add_root_for_testing(); run_tree_commands(f); const auto& r=f.c.ctx.editor_realm_manager->get_realm(); REQUIRE(r.size()==3); CHECK(r[1].id!=r[2].id); CHECK(f.c.ctx.selected_entity_id==r[2].id);
     }
 
+    // QA-006 teaching: Construction and initialization establish panel identity/visibility and borrowed context. Realm activation resets transient interaction; model ownership remains with the editor realm manager.
+    // Observable (CHECK_NOTHROW): p.queue_add_root_for_testing().
     TEST_CASE("CRI011 WorldTreePanel: uninitialized command handlers leave queue untouched") {
         TreeProbe p; CHECK_NOTHROW(p.queue_add_root_for_testing()); CHECK_NOTHROW(p.queue_add_element_for_testing(id(11),"Camera"));
     }
@@ -283,42 +384,62 @@ TEST_SUITE("EditorCRI011_WorldTreePanel") {
 
 TEST_SUITE("EditorCRI013_WorldTreePanel") {
     using namespace EditorCri;
+    // QA-006 teaching: Authoring changes update the named archetype/YAML field and compare against the clean snapshot. Confirm commits input; cancel keeps stored values. Render/selection alone must not erase dirty state, and unrelated typed fields stay intact.
+    // Observable (CHECK): f.root()->name=="Renamed".
     TEST_CASE("CRI013 WorldTreePanel: entity rename updates model and dirty state") {
         TreeFixture f;f.panel.rename_entity_for_testing(id(11),"Renamed");CHECK(f.root()->name=="Renamed");CHECK(f.root()->state==ArchetypeState::Modified);CHECK(f.c.ctx.editor_realm_manager->is_dirty());
     }
 
+    // QA-006 teaching: Authoring changes update the named archetype/YAML field and compare against the clean snapshot. Confirm commits input; cancel keeps stored values. Render/selection alone must not erase dirty state, and unrelated typed fields stay intact.
+    // Observable (CHECK_FALSE): f.c.ctx.editor_realm_manager->is_dirty().
     TEST_CASE("CRI013 WorldTreePanel: entity rename restoration clears dirty state") {
         TreeFixture f;f.panel.rename_entity_for_testing(id(11),"Changed");f.panel.rename_entity_for_testing(id(11),"Root");CHECK_FALSE(f.c.ctx.editor_realm_manager->is_dirty());CHECK(f.root()->state==ArchetypeState::UnModified);
     }
 
+    // QA-006 teaching: Authoring changes update the named archetype/YAML field and compare against the clean snapshot. Confirm commits input; cancel keeps stored values. Render/selection alone must not erase dirty state, and unrelated typed fields stay intact.
+    // Observable (CHECK): f.root()->state==ArchetypeState::New.
     TEST_CASE("CRI013 WorldTreePanel: new entity keeps unsaved indicator when renamed") {
         TreeFixture f;f.root()->state=ArchetypeState::New;f.panel.rename_entity_for_testing(id(11),"New name");CHECK(f.root()->state==ArchetypeState::New);CHECK(f.root()->name=="New name");
     }
 
+    // QA-006 teaching: Authoring changes update the named archetype/YAML field and compare against the clean snapshot. Confirm commits input; cancel keeps stored values. Render/selection alone must not erase dirty state, and unrelated typed fields stay intact.
+    // Observable (CHECK): e->get_name()=="Preview name".
     TEST_CASE("CRI013 WorldTreePanel: entity rename updates existing preview instance") {
         TreeFixture f;f.c.ctx.preview_realm=std::make_unique<Realm>("Preview");auto* e=f.c.ctx.preview_realm->create_entity(id(11),"Root");f.panel.rename_entity_for_testing(id(11),"Preview name");CHECK(e->get_name()=="Preview name");
     }
 
+    // QA-006 teaching: Authoring changes update the named archetype/YAML field and compare against the clean snapshot. Confirm commits input; cancel keeps stored values. Render/selection alone must not erase dirty state, and unrelated typed fields stay intact.
+    // Observable (CHECK_FALSE): f.c.events.is_queue_empty().
     TEST_CASE("CRI013 WorldTreePanel: component rename updates YAML and dispatches change") {
         TreeFixture f;f.panel.rename_element_for_testing(id(11),id(12),"Renamed");CHECK(f.root()->elements[0].name=="Renamed");CHECK(f.root()->elements[0].data["name"].as<std::string>()=="Renamed");CHECK_FALSE(f.c.events.is_queue_empty());
     }
 
+    // QA-006 teaching: Authoring changes update the named archetype/YAML field and compare against the clean snapshot. Confirm commits input; cancel keeps stored values. Render/selection alone must not erase dirty state, and unrelated typed fields stay intact.
+    // Observable (CHECK_FALSE): f.c.ctx.editor_realm_manager->is_dirty().
     TEST_CASE("CRI013 WorldTreePanel: component rename restoration clears owner and component state") {
         TreeFixture f;f.panel.rename_element_for_testing(id(11),id(12),"Changed");f.panel.rename_element_for_testing(id(11),id(12),"Original");CHECK(f.root()->elements[0].state==ArchetypeState::UnModified);CHECK_FALSE(f.c.ctx.editor_realm_manager->is_dirty());
     }
 
+    // QA-006 teaching: Authoring changes update the named archetype/YAML field and compare against the clean snapshot. Confirm commits input; cancel keeps stored values. Render/selection alone must not erase dirty state, and unrelated typed fields stay intact.
+    // Observable (CHECK): f.root()->elements[0].state==ArchetypeState::New.
     TEST_CASE("CRI013 WorldTreePanel: new component keeps unsaved indicator during rename") {
         TreeFixture f;f.root()->elements[0].state=ArchetypeState::New;f.panel.rename_element_for_testing(id(11),id(12),"New component");CHECK(f.root()->elements[0].state==ArchetypeState::New);CHECK(f.root()->state==ArchetypeState::Modified);
     }
 
+    // QA-006 teaching: Authoring changes update the named archetype/YAML field and compare against the clean snapshot. Confirm commits input; cancel keeps stored values. Render/selection alone must not erase dirty state, and unrelated typed fields stay intact.
+    // Observable (CHECK_FALSE): f.c.ctx.editor_realm_manager->is_dirty().
     TEST_CASE("CRI013 WorldTreePanel: identical names do not enqueue property changes") {
         TreeFixture f;f.panel.rename_entity_for_testing(id(11),"Root");f.panel.rename_element_for_testing(id(11),id(12),"Original");CHECK(f.c.events.is_queue_empty());CHECK_FALSE(f.c.ctx.editor_realm_manager->is_dirty());
     }
 
+    // QA-006 teaching: Construction and initialization establish panel identity/visibility and borrowed context. Realm activation resets transient interaction; model ownership remains with the editor realm manager.
+    // Observable (CHECK): f.root()->name=="Root".
     TEST_CASE("CRI013 WorldTreePanel: missing owner and component cannot mutate existing record") {
         TreeFixture f;f.panel.rename_entity_for_testing(id(99),"Absent");f.panel.rename_element_for_testing(id(11),id(99),"Absent");f.panel.rename_element_for_testing(id(99),id(12),"Absent");CHECK(f.root()->name=="Root");CHECK(f.root()->elements[0].name=="Original");CHECK(f.c.events.is_queue_empty());
     }
 
+    // QA-006 teaching: Authoring changes update the named archetype/YAML field and compare against the clean snapshot. Confirm commits input; cancel keeps stored values. Render/selection alone must not erase dirty state, and unrelated typed fields stay intact.
+    // Observable (CHECK_NOTHROW): p.rename_entity_for_testing(id(11),"Absent").
     TEST_CASE("CRI013 WorldTreePanel: rename before initialization is safe") {
         TreeProbe p;CHECK_NOTHROW(p.rename_entity_for_testing(id(11),"Absent"));CHECK_NOTHROW(p.rename_element_for_testing(id(11),id(12),"Absent"));
     }
@@ -339,42 +460,62 @@ struct TreeActionFixture {
 }
 TEST_SUITE("EditorCRI014_WorldTreePanel") {
     using namespace EditorCri;
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK): x.manager().get_realm().back().parent_id==id(11).
     TEST_CASE("CRI014 WorldTreePanel: add child command creates a child of original owner") {
         TreeActionFixture x;x.act(11,TreeEntityAction::AddChild);REQUIRE(x.manager().get_realm_size()==5);CHECK(x.manager().get_realm().back().parent_id==id(11));CHECK(x.get(11)->child_ids.size()==2);
     }
 
+    // QA-006 teaching: Construction and initialization establish panel identity/visibility and borrowed context. Realm activation resets transient interaction; model ownership remains with the editor realm manager.
+    // Observable (CHECK_FALSE): x.get(12)->parent_id.is_valid().
     TEST_CASE("CRI014 WorldTreePanel: release command detaches only requested child") {
         TreeActionFixture x;x.act(12,TreeEntityAction::Release);CHECK_FALSE(x.get(12)->parent_id.is_valid());CHECK(x.get(13)->parent_id==id(12));
     }
 
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK_FALSE): x.manager().get_realm().back().parent_id.is_valid().
     TEST_CASE("CRI014 WorldTreePanel: duplicate command creates independent root") {
         TreeActionFixture x;x.act(11,TreeEntityAction::Duplicate);REQUIRE(x.manager().get_realm_size()==5);CHECK(x.manager().get_realm().back().id!=id(11));CHECK_FALSE(x.manager().get_realm().back().parent_id.is_valid());
     }
 
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK): x.manager().get_realm().back().parent_id==id(11).
     TEST_CASE("CRI014 WorldTreePanel: duplicate sibling preserves source parent") {
         TreeActionFixture x;x.act(12,TreeEntityAction::DuplicateSibling);REQUIRE(x.manager().get_realm_size()==5);CHECK(x.manager().get_realm().back().parent_id==id(11));
     }
 
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK): x.manager().get_realm_size()==7.
     TEST_CASE("CRI014 WorldTreePanel: duplicate family copies the descendant chain") {
         TreeActionFixture x;x.act(11,TreeEntityAction::DuplicateFamily);CHECK(x.manager().get_realm_size()==7);CHECK(x.get(13)->parent_id==id(12));
     }
 
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK): x.manager().get_realm_size()==6.
     TEST_CASE("CRI014 WorldTreePanel: duplicate family as sibling retains original parent") {
         TreeActionFixture x;x.act(12,TreeEntityAction::DuplicateFamilySibling);CHECK(x.manager().get_realm_size()==6);CHECK(x.get(11)->child_ids.size()==2);
     }
 
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK_FALSE): x.get(13)->parent_id.is_valid().
     TEST_CASE("CRI014 WorldTreePanel: purge single entity retains and releases its child") {
         TreeActionFixture x;x.act(12,TreeEntityAction::Purge);CHECK(x.get(12)==nullptr);REQUIRE(x.get(13));CHECK_FALSE(x.get(13)->parent_id.is_valid());
     }
 
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK): x.get(12)==nullptr.
     TEST_CASE("CRI014 WorldTreePanel: purge descendants retains requested owner") {
         TreeActionFixture x;x.act(11,TreeEntityAction::PurgeDescendants);REQUIRE(x.get(11));CHECK(x.get(11)->child_ids.empty());CHECK(x.get(12)==nullptr);CHECK(x.get(13)==nullptr);CHECK(x.get(14)!=nullptr);
     }
 
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK_FALSE): x.f.c.ctx.selected_entity_id.is_valid().
     TEST_CASE("CRI014 WorldTreePanel: purge family clears selected descendant and preserves other roots") {
         TreeActionFixture x;x.f.c.ctx.selected_entity_id=id(13);x.f.c.ctx.selected_element_id=id(23);x.act(12,TreeEntityAction::PurgeFamily);CHECK(x.get(12)==nullptr);CHECK(x.get(13)==nullptr);CHECK(x.get(11)!=nullptr);CHECK_FALSE(x.f.c.ctx.selected_entity_id.is_valid());CHECK_FALSE(x.f.c.ctx.selected_element_id.is_valid());
     }
 
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK_FALSE): x.f.c.ctx.selected_entity_id.is_valid().
     TEST_CASE("CRI014 WorldTreePanel: purge bloodline removes selected family but not independent root") {
         TreeActionFixture x;x.f.c.ctx.selected_entity_id=id(11);x.act(13,TreeEntityAction::PurgeBloodline);CHECK(x.manager().get_realm_size()==1);CHECK(x.get(14)!=nullptr);CHECK_FALSE(x.f.c.ctx.selected_entity_id.is_valid());
     }
@@ -432,6 +573,8 @@ struct TreePopupFixture {
 }
 TEST_SUITE("EditorCRI016_WorldTreePanel") {
     using namespace EditorCri;
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK): c.ctx.editor_realm_manager->realm_is_empty().
     TEST_CASE("CRI016 WorldTreePanel: destroyed panel cancels pending root creation") {
         PanelContext c;
         {
@@ -445,6 +588,8 @@ TEST_SUITE("EditorCRI016_WorldTreePanel") {
         CHECK(c.events.is_queue_empty());
     }
 
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK): c.events.is_queue_empty().
     TEST_CASE("CRI016 WorldTreePanel: destroyed panel cancels pending component creation") {
         PanelContext c;
         TempRealm file;
@@ -461,6 +606,8 @@ TEST_SUITE("EditorCRI016_WorldTreePanel") {
         CHECK(c.events.is_queue_empty());
     }
 
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK_FALSE): c.ctx.editor_realm_manager->is_dirty().
     TEST_CASE("CRI016 WorldTreePanel: destroyed panel cancels pending family purge") {
         PanelContext c;
         TempRealm file;
@@ -476,6 +623,8 @@ TEST_SUITE("EditorCRI016_WorldTreePanel") {
         CHECK_FALSE(c.ctx.editor_realm_manager->is_dirty());
     }
 
+    // QA-006 teaching: Construction and initialization establish panel identity/visibility and borrowed context. Realm activation resets transient interaction; model ownership remains with the editor realm manager.
+    // Observable (CHECK): old_context.ctx.editor_realm_manager->realm_is_empty().
     TEST_CASE("CRI016 WorldTreePanel: reinitialization invalidates commands from previous context") {
         PanelContext old_context, new_context;
         TreeProbe panel;
@@ -490,6 +639,8 @@ TEST_SUITE("EditorCRI016_WorldTreePanel") {
         CHECK(new_context.events.is_queue_empty());
     }
 
+    // QA-006 teaching: Construction and initialization establish panel identity/visibility and borrowed context. Realm activation resets transient interaction; model ownership remains with the editor realm manager.
+    // Observable (CHECK_FALSE): f.c.ctx.editor_realm_manager->is_dirty().
     TEST_CASE("CRI016 WorldTreePanel: missing event manager at execution prevents partial mutation") {
         TreeFixture f;
         f.panel.queue_add_root_for_testing();
@@ -505,6 +656,8 @@ TEST_SUITE("EditorCRI016_WorldTreePanel") {
         CHECK_FALSE(f.c.ctx.editor_realm_manager->is_dirty());
     }
 
+    // QA-006 teaching: Construction and initialization establish panel identity/visibility and borrowed context. Realm activation resets transient interaction; model ownership remains with the editor realm manager.
+    // Observable (CHECK_FALSE): f.c.ctx.editor_realm_manager->is_dirty().
     TEST_CASE("CRI016 WorldTreePanel: missing realm manager at execution cancels all commands") {
         TreeFixture f;
         f.panel.queue_add_root_for_testing();
@@ -519,6 +672,8 @@ TEST_SUITE("EditorCRI016_WorldTreePanel") {
         CHECK_FALSE(f.c.ctx.editor_realm_manager->is_dirty());
     }
 
+    // QA-006 teaching: Full 64-bit IDs identify GUI items and selected owner/component; owner change clears stale element selection. Menu/click/headless interaction observes actual model/ID routing, not OS input.
+    // Observable (CHECK_FALSE): f.tree.c.ctx.editor_realm_manager->is_dirty().
     TEST_CASE("CRI016 WorldTreePanel: real empty space popup does not add entity until chosen") {
         TreePopupFixture f;
         f.prepare();
@@ -528,6 +683,8 @@ TEST_SUITE("EditorCRI016_WorldTreePanel") {
         CHECK_FALSE(f.tree.c.ctx.editor_realm_manager->is_dirty());
     }
 
+    // QA-006 teaching: Full 64-bit IDs identify GUI items and selected owner/component; owner change clears stale element selection. Menu/click/headless interaction observes actual model/ID routing, not OS input.
+    // Observable (CHECK_FALSE): f.tree.c.ctx.editor_realm_manager->is_dirty().
     TEST_CASE("CRI016 WorldTreePanel: real collapsed entity popup preserves authored selection") {
         TreePopupFixture f;
         f.tree.c.ctx.selected_entity_id = id(11);
@@ -538,6 +695,8 @@ TEST_SUITE("EditorCRI016_WorldTreePanel") {
         CHECK_FALSE(f.tree.c.ctx.editor_realm_manager->is_dirty());
     }
 
+    // QA-006 teaching: Full 64-bit IDs identify GUI items and selected owner/component; owner change clears stale element selection. Menu/click/headless interaction observes actual model/ID routing, not OS input.
+    // Observable (CHECK_FALSE): f.tree.c.ctx.editor_realm_manager->is_dirty().
     TEST_CASE("CRI016 WorldTreePanel: real expanded camera entity popup preserves camera component") {
         TreePopupFixture f;
         auto camera = element("Camera", 21);
@@ -550,6 +709,8 @@ TEST_SUITE("EditorCRI016_WorldTreePanel") {
         CHECK_FALSE(f.tree.c.ctx.editor_realm_manager->is_dirty());
     }
 
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK_FALSE): f.tree.c.ctx.editor_realm_manager->is_dirty().
     TEST_CASE("CRI016 WorldTreePanel: real camera component popup does not activate or purge without choice") {
         TreePopupFixture f;
         auto camera = element("Camera", 21);
@@ -616,6 +777,8 @@ struct TreeMenuActionFixture : TreePopupFixture {
 }
 TEST_SUITE("EditorCRI017_WorldTreePanel") {
     using namespace EditorCri;
+    // QA-006 teaching: Full 64-bit IDs identify GUI items and selected owner/component; owner change clears stale element selection. Menu/click/headless interaction observes actual model/ID routing, not OS input.
+    // Observable (CHECK_FALSE): f.manager().get_archetype(selected)->parent_id.is_valid().
     TEST_CASE("CRI017 WorldTreePanel: actual root popup action creates root only after deferred processing") {
         TreeMenuActionFixture f;
         SimpleGuid::update_next_id(300000);
@@ -631,6 +794,8 @@ TEST_SUITE("EditorCRI017_WorldTreePanel") {
         CHECK_FALSE(f.manager().get_archetype(selected)->parent_id.is_valid());
     }
 
+    // QA-006 teaching: Construction and initialization establish panel identity/visibility and borrowed context. Realm activation resets transient interaction; model ownership remains with the editor realm manager.
+    // Observable (CHECK_FALSE): f.manager().is_dirty().
     TEST_CASE("CRI017 WorldTreePanel: disabled refresh menu cannot queue model work") {
         TreeMenuActionFixture f;
         f.prepare();
@@ -641,6 +806,8 @@ TEST_SUITE("EditorCRI017_WorldTreePanel") {
         CHECK(f.manager().get_realm_size() == 1);
     }
 
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK): f.manager().get_realm_size() == 4.
     TEST_CASE("CRI017 WorldTreePanel: actual entity menu adds child to original root") {
         TreeMenuActionFixture f;
         f.family();
@@ -654,6 +821,8 @@ TEST_SUITE("EditorCRI017_WorldTreePanel") {
         CHECK(f.tree.root()->child_ids.size() == 2);
     }
 
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK_FALSE): copy.parent_id.is_valid().
     TEST_CASE("CRI017 WorldTreePanel: actual duplicate menu creates detached copy") {
         TreeMenuActionFixture f;
         f.family();
@@ -668,6 +837,8 @@ TEST_SUITE("EditorCRI017_WorldTreePanel") {
         CHECK(copy.child_ids.empty());
     }
 
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK): f.manager().get_realm_size() == 4.
     TEST_CASE("CRI017 WorldTreePanel: actual family duplicate menu retains original descendants") {
         TreeMenuActionFixture f;
         f.family();
@@ -682,6 +853,8 @@ TEST_SUITE("EditorCRI017_WorldTreePanel") {
         CHECK(f.manager().get_realm()[6].parent_id == f.manager().get_realm()[5].id);
     }
 
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK): f.manager().get_realm_size() == 4.
     TEST_CASE("CRI017 WorldTreePanel: actual descendants purge menu preserves owner and independent root") {
         TreeMenuActionFixture f;
         f.family();
@@ -697,6 +870,8 @@ TEST_SUITE("EditorCRI017_WorldTreePanel") {
         CHECK(f.manager().get_archetype(id(14)) != nullptr);
     }
 
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK_FALSE): f.tree.c.ctx.selected_entity_id.is_valid().
     TEST_CASE("CRI017 WorldTreePanel: actual family purge menu clears selection of removed descendant") {
         TreeMenuActionFixture f;
         f.family();
@@ -710,6 +885,8 @@ TEST_SUITE("EditorCRI017_WorldTreePanel") {
         CHECK_FALSE(f.tree.c.ctx.selected_entity_id.is_valid());
     }
 
+    // QA-006 teaching: Full 64-bit IDs identify GUI items and selected owner/component; owner change clears stale element selection. Menu/click/headless interaction observes actual model/ID routing, not OS input.
+    // Observable (CHECK_FALSE): f.manager().is_dirty().
     TEST_CASE("CRI017 WorldTreePanel: actual entity camera menu dispatches selected owner") {
         TreeMenuActionFixture f;
         EditorEventCapture<OnMainCameraChangedEvent> capture;
@@ -725,6 +902,8 @@ TEST_SUITE("EditorCRI017_WorldTreePanel") {
         CHECK_FALSE(f.manager().is_dirty());
     }
 
+    // QA-006 teaching: Construction and initialization establish panel identity/visibility and borrowed context. Realm activation resets transient interaction; model ownership remains with the editor realm manager.
+    // Observable (CHECK_FALSE): f.manager().is_dirty().
     TEST_CASE("CRI017 WorldTreePanel: actual component camera menu publishes owning entity identity") {
         TreeMenuActionFixture f;
         EditorEventCapture<OnMainCameraChangedEvent> capture;
@@ -739,6 +918,8 @@ TEST_SUITE("EditorCRI017_WorldTreePanel") {
         CHECK_FALSE(f.manager().is_dirty());
     }
 
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK): copy.type_name == "Camera".
     TEST_CASE("CRI017 WorldTreePanel: actual component duplicate menu creates a fresh component ID") {
         TreeMenuActionFixture f;
         f.camera_menu();
@@ -752,6 +933,8 @@ TEST_SUITE("EditorCRI017_WorldTreePanel") {
         CHECK(copy.id != id(21));
     }
 
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK): f.tree.root()->elements[0].id == id(12).
     TEST_CASE("CRI017 WorldTreePanel: actual component purge menu removes only selected component") {
         TreeMenuActionFixture f;
         f.camera_menu();
@@ -764,6 +947,8 @@ TEST_SUITE("EditorCRI017_WorldTreePanel") {
         CHECK(f.manager().is_dirty());
     }
 
+    // QA-006 teaching: Authoring changes update the named archetype/YAML field and compare against the clean snapshot. Confirm commits input; cancel keeps stored values. Render/selection alone must not erase dirty state, and unrelated typed fields stay intact.
+    // Observable (CHECK_FALSE): f.manager().is_dirty().
     TEST_CASE("CRI017 WorldTreePanel: actual rename menu enters edit mode without changing stored name") {
         TreeMenuActionFixture f;
         f.entity_menu();
@@ -798,15 +983,23 @@ void add_through_actual_tree_menu(const char* type, const char* entry, const cha
 }
 }
 TEST_SUITE("EditorCRI017_WorldTreeComponentMenus") {
+    // QA-006 teaching: Construction and initialization establish panel identity/visibility and borrowed context. Realm activation resets transient interaction; model ownership remains with the editor realm manager.
+    // Observable (helper or smoke boundary): Actual menu helper selects the Add Element entry, checks deferred count, drains, and asserts type, owner, fresh GUID, selected owner and dirty snapshot.
     TEST_CASE("CRI017 WorldTreePanel: actual Add Element submenu creates reflected transform") {
         add_through_actual_tree_menu("Transform", "Transform##AddTransform");
     }
+    // QA-006 teaching: Construction and initialization establish panel identity/visibility and borrowed context. Realm activation resets transient interaction; model ownership remains with the editor realm manager.
+    // Observable (helper or smoke boundary): Actual menu helper selects the Add Element entry, checks deferred count, drains, and asserts type, owner, fresh GUID, selected owner and dirty snapshot.
     TEST_CASE("CRI017 WorldTreePanel: actual nested Collider submenu creates reflected box collider") {
         add_through_actual_tree_menu("BoxCollider", "Box Collider##AddBoxCollider", "Collider##AddColliderMenu");
     }
+    // QA-006 teaching: Construction and initialization establish panel identity/visibility and borrowed context. Realm activation resets transient interaction; model ownership remains with the editor realm manager.
+    // Observable (helper or smoke boundary): Actual menu helper selects the Add Element entry, checks deferred count, drains, and asserts type, owner, fresh GUID, selected owner and dirty snapshot.
     TEST_CASE("CRI017 WorldTreePanel: actual Add Element submenu creates reflected sprite") {
         add_through_actual_tree_menu("Sprite2D", "Sprite2D##AddSprite2D");
     }
+    // QA-006 teaching: Construction and initialization establish panel identity/visibility and borrowed context. Realm activation resets transient interaction; model ownership remains with the editor realm manager.
+    // Observable (helper or smoke boundary): Actual menu helper selects the Add Element entry, checks deferred count, drains, and asserts type, owner, fresh GUID, selected owner and dirty snapshot.
     TEST_CASE("CRI017 WorldTreePanel: actual Add Element submenu creates reflected camera") {
         add_through_actual_tree_menu("Camera", "Camera##AddCamera");
     }
@@ -875,6 +1068,8 @@ struct TreeInteractionFixture : TreeMenuActionFixture {
 }
 TEST_SUITE("EditorCRI018_WorldTreePanel") {
     using namespace EditorCri;
+    // QA-006 teaching: Construction and initialization establish panel identity/visibility and borrowed context. Realm activation resets transient interaction; model ownership remains with the editor realm manager.
+    // Observable (CHECK_FALSE): f.manager().get_archetype(id(12))->parent_id.is_valid().
     TEST_CASE("CRI018 WorldTreePanel: actual child release menu detaches subtree") {
         TreeInteractionFixture f;
         f.child_menu(); f.queue("Release From Parent##ReleaseFromParent");
@@ -885,6 +1080,8 @@ TEST_SUITE("EditorCRI018_WorldTreePanel") {
         CHECK(f.tree.root()->child_ids.empty());
         CHECK(f.manager().get_hierarchy().size() == 3);
     }
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK): copy.parent_id == id(11).
     TEST_CASE("CRI018 WorldTreePanel: actual sibling duplicate menu preserves external parent") {
         TreeInteractionFixture f;
         f.child_menu(); f.queue("Duplicate As Sibling##DuplicateEntityAsSibling"); f.run();
@@ -893,6 +1090,8 @@ TEST_SUITE("EditorCRI018_WorldTreePanel") {
         CHECK(copy.parent_id == id(11)); CHECK(copy.id != id(12));
         CHECK(copy.child_ids.empty()); CHECK(f.tree.root()->child_ids.size() == 2);
     }
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK): copy.parent_id == id(11).
     TEST_CASE("CRI018 WorldTreePanel: actual sibling family duplicate retains both branches") {
         TreeInteractionFixture f;
         f.child_menu(); f.queue("Duplicate Family As Sibling##DuplicateFamilyAsSibling"); f.run();
@@ -903,6 +1102,8 @@ TEST_SUITE("EditorCRI018_WorldTreePanel") {
         CHECK(f.manager().get_archetype(copy.child_ids[0])->parent_id == copy.id);
         CHECK(f.manager().get_archetype(id(13))->parent_id == id(12));
     }
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK_FALSE): f.manager().get_archetype(id(13))->parent_id.is_valid().
     TEST_CASE("CRI018 WorldTreePanel: actual single purge menu orphans rather than deletes descendants") {
         TreeInteractionFixture f;
         f.child_menu(); f.queue("Purge##PurgeEntity"); f.run();
@@ -912,12 +1113,16 @@ TEST_SUITE("EditorCRI018_WorldTreePanel") {
         CHECK_FALSE(f.manager().get_archetype(id(13))->parent_id.is_valid());
         CHECK(f.tree.root()->child_ids.empty());
     }
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK): f.manager().get_realm()[0].id == id(14).
     TEST_CASE("CRI018 WorldTreePanel: actual bloodline purge preserves independent root") {
         TreeInteractionFixture f;
         f.child_menu(); f.queue("Purge Entity Bloodline##PurgeEntityBloodline"); f.run();
         REQUIRE(f.manager().get_realm_size() == 1);
         CHECK(f.manager().get_realm()[0].id == id(14));
     }
+    // QA-006 teaching: Authoring changes update the named archetype/YAML field and compare against the clean snapshot. Confirm commits input; cancel keeps stored values. Render/selection alone must not erase dirty state, and unrelated typed fields stay intact.
+    // Observable (CHECK): f.tree.root()->name == "Root".
     TEST_CASE("CRI018 WorldTreePanel: real entity rename confirms typed text on Enter") {
         TreeInteractionFixture f;
         f.begin_rename(false); f.replace_text("Renamed Root");
@@ -926,12 +1131,16 @@ TEST_SUITE("EditorCRI018_WorldTreePanel") {
         CHECK(f.tree.root()->name == "Renamed Root");
         CHECK(f.tree.root()->state == ArchetypeState::Modified); CHECK(f.manager().is_dirty());
     }
+    // QA-006 teaching: Authoring changes update the named archetype/YAML field and compare against the clean snapshot. Confirm commits input; cancel keeps stored values. Render/selection alone must not erase dirty state, and unrelated typed fields stay intact.
+    // Observable (CHECK_FALSE): f.manager().is_dirty().
     TEST_CASE("CRI018 WorldTreePanel: real entity rename Escape cancels typed text") {
         TreeInteractionFixture f;
         f.begin_rename(false); f.replace_text("Cancelled");
         f.key(ImGuiKey_Escape, true); f.key(ImGuiKey_Escape, false);
         CHECK(f.tree.root()->name == "Root"); CHECK_FALSE(f.manager().is_dirty());
     }
+    // QA-006 teaching: Authoring changes update the named archetype/YAML field and compare against the clean snapshot. Confirm commits input; cancel keeps stored values. Render/selection alone must not erase dirty state, and unrelated typed fields stay intact.
+    // Observable (CHECK_FALSE): f.tree.c.events.is_queue_empty().
     TEST_CASE("CRI018 WorldTreePanel: real component rename confirms typed text and mirrored YAML") {
         TreeInteractionFixture f;
         f.begin_rename(true); f.replace_text("New Transform");
@@ -941,6 +1150,8 @@ TEST_SUITE("EditorCRI018_WorldTreePanel") {
         CHECK(f.tree.root()->elements[0].data["name"].as<std::string>() == "New Transform");
         CHECK(f.manager().is_dirty()); CHECK_FALSE(f.tree.c.events.is_queue_empty());
     }
+    // QA-006 teaching: Authoring changes update the named archetype/YAML field and compare against the clean snapshot. Confirm commits input; cancel keeps stored values. Render/selection alone must not erase dirty state, and unrelated typed fields stay intact.
+    // Observable (CHECK_FALSE): f.manager().is_dirty().
     TEST_CASE("CRI018 WorldTreePanel: real component rename Escape preserves YAML and clean snapshot") {
         TreeInteractionFixture f;
         f.begin_rename(true); f.replace_text("Cancelled");
@@ -949,6 +1160,8 @@ TEST_SUITE("EditorCRI018_WorldTreePanel") {
         CHECK(f.tree.root()->elements[0].data["name"].as<std::string>() == "Original");
         CHECK_FALSE(f.manager().is_dirty());
     }
+    // QA-006 teaching: Full 64-bit IDs identify GUI items and selected owner/component; owner change clears stale element selection. Menu/click/headless interaction observes actual model/ID routing, not OS input.
+    // Observable (CHECK_FALSE): f.tree.c.ctx.selected_element_id.is_valid().
     TEST_CASE("CRI018 WorldTreePanel: actual entity click clears prior component selection") {
         TreeInteractionFixture f;
         EditorEventCapture<EntitySelectedEvent> capture;
@@ -960,6 +1173,8 @@ TEST_SUITE("EditorCRI018_WorldTreePanel") {
         f.tree.c.events.process_queue(); REQUIRE(capture.count() == 1);
         CHECK_FALSE(f.manager().is_dirty());
     }
+    // QA-006 teaching: Full 64-bit IDs identify GUI items and selected owner/component; owner change clears stale element selection. Menu/click/headless interaction observes actual model/ID routing, not OS input.
+    // Observable (CHECK_FALSE): f.manager().is_dirty().
     TEST_CASE("CRI018 WorldTreePanel: actual component click selects component and owner") {
         TreeInteractionFixture f;
         EditorEventCapture<ElementSelectedEvent> capture;
@@ -974,9 +1189,13 @@ TEST_SUITE("EditorCRI018_WorldTreePanel") {
 #include <Editor/camera/EditorCamera.h>
 TEST_SUITE("EditorCRI018_WorldTreeExtraInteractions") {
     using namespace EditorCri;
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (helper or smoke boundary): Actual menu helper selects the Add Element entry, checks deferred count, drains, and asserts type, owner, fresh GUID, selected owner and dirty snapshot.
     TEST_CASE("CRI018 WorldTreePanel: actual nested Script menu creates reflected CppScript") {
         add_through_actual_tree_menu("CppScript", "C++ Script##AddCPPScript", "Script##AddScriptMenu");
     }
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK_FALSE): f.manager().is_dirty().
     TEST_CASE("CRI018 WorldTreePanel: unregistered Python Script menu cannot insert invalid component") {
         TreeMenuActionFixture f;
         REQUIRE(ByteMirror::get_type_info_by_name("PythonScript") == nullptr);
@@ -989,6 +1208,8 @@ TEST_SUITE("EditorCRI018_WorldTreeExtraInteractions") {
         CHECK_FALSE(f.manager().is_dirty());
         CHECK(f.tree.c.events.is_queue_empty());
     }
+    // QA-006 teaching: Full 64-bit IDs identify GUI items and selected owner/component; owner change clears stale element selection. Menu/click/headless interaction observes actual model/ID routing, not OS input.
+    // Observable (CHECK_FALSE): f.tree.c.ctx.selected_element_id.is_valid().
     TEST_CASE("CRI018 WorldTreePanel: actual entity right click selects owner and opens context menu") {
         TreeInteractionFixture f;
         f.tree.c.ctx.selected_element_id = id(12);
@@ -1003,6 +1224,8 @@ TEST_SUITE("EditorCRI018_WorldTreeExtraInteractions") {
         CHECK(f.gui.current->OpenPopupStack[0].PopupId == f.entity_popup(false));
         CHECK_FALSE(f.manager().is_dirty());
     }
+    // QA-006 teaching: Full 64-bit IDs identify GUI items and selected owner/component; owner change clears stale element selection. Menu/click/headless interaction observes actual model/ID routing, not OS input.
+    // Observable (CHECK_FALSE): f.manager().is_dirty().
     TEST_CASE("CRI018 WorldTreePanel: actual entity double click focuses live preview transform") {
         TreeInteractionFixture f;
         EditorCamera camera;
@@ -1083,6 +1306,8 @@ struct TreeDragFixture : TreeInteractionFixture {
 }
 TEST_SUITE("EditorCRI022_WorldTreePanel") {
     using namespace EditorCri;
+    // QA-006 teaching: Drop preflight resolves full stable IDs and rejects missing, self, descendant or unchanged-parent targets; valid drops delegate hierarchy mutation. Deferred execution must use the originally captured IDs, not later selection.
+    // Observable (CHECK_FALSE): f.manager().get_archetype(id(11))->parent_id.is_valid().
     TEST_CASE("CRI022 WorldTreePanel: actual drag and drop onto another root defers reparenting"){
         TreeDragFixture f;f.roots();
         f.begin_drag(0,11);
@@ -1095,6 +1320,8 @@ TEST_SUITE("EditorCRI022_WorldTreePanel") {
         CHECK(f.manager().get_archetype(id(14))->child_ids[0]==id(11));
         CHECK(f.manager().get_hierarchy().size()==2);
     }
+    // QA-006 teaching: Drop preflight resolves full stable IDs and rejects missing, self, descendant or unchanged-parent targets; valid drops delegate hierarchy mutation. Deferred execution must use the originally captured IDs, not later selection.
+    // Observable (CHECK_FALSE): f.manager().get_archetype(id(11))->parent_id.is_valid().
     TEST_CASE("CRI022 WorldTreePanel: actual drag and drop onto self cannot change hierarchy"){
         TreeDragFixture f;f.roots();
         f.begin_drag(0,11);
@@ -1103,6 +1330,8 @@ TEST_SUITE("EditorCRI022_WorldTreePanel") {
         CHECK_FALSE(f.manager().get_archetype(id(11))->parent_id.is_valid());
         CHECK_FALSE(f.manager().is_dirty());
     }
+    // QA-006 teaching: Drop preflight resolves full stable IDs and rejects missing, self, descendant or unchanged-parent targets; valid drops delegate hierarchy mutation. Deferred execution must use the originally captured IDs, not later selection.
+    // Observable (CHECK_FALSE): f.manager().is_dirty().
     TEST_CASE("CRI022 WorldTreePanel: actual drag onto empty background does not reparent"){
         TreeDragFixture f;f.roots();
         f.begin_drag(0,11);
@@ -1112,6 +1341,8 @@ TEST_SUITE("EditorCRI022_WorldTreePanel") {
         CHECK(f.manager().get_hierarchy().size()==3);
         CHECK_FALSE(f.manager().is_dirty());
     }
+    // QA-006 teaching: Drop preflight resolves full stable IDs and rejects missing, self, descendant or unchanged-parent targets; valid drops delegate hierarchy mutation. Deferred execution must use the originally captured IDs, not later selection.
+    // Observable (CHECK_FALSE): f.manager().get_archetype(id(12))->parent_id.is_valid().
     TEST_CASE("CRI022 WorldTreePanel: actual child drag to root gap releases its parent"){
         TreeDragFixture f;
         f.family();f.prepare(true);
@@ -1126,6 +1357,8 @@ TEST_SUITE("EditorCRI022_WorldTreePanel") {
         CHECK(f.tree.root()->child_ids.empty());
         CHECK(f.manager().get_hierarchy().size()==3);
     }
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK_FALSE): f.manager().is_dirty().
     TEST_CASE("CRI022 WorldTreePanel: actual right click in empty tree opens creation menu"){
         TreeDragFixture f;f.roots();
         auto p=f.row_position(2);p.y+=180.f;
@@ -1139,6 +1372,8 @@ TEST_SUITE("EditorCRI022_WorldTreePanel") {
 
 TEST_SUITE("EditorCRI026_WorldTreePanel") {
     using namespace EditorCri;
+    // QA-006 teaching: Tree traversal reads current authored roots/components and displays state without adding/removing data or clearing the snapshot. Missing manager or empty hierarchy is a controlled rendering path.
+    // Observable (CHECK_FALSE): f.manager().is_dirty().
     TEST_CASE("CRI026 WorldTreePanel: hovering disabled refresh displays explanatory tooltip without mutating realm") {
         TreeMenuActionFixture f;
         f.prepare();
@@ -1163,6 +1398,8 @@ TEST_SUITE("EditorCRI026_WorldTreePanel") {
         CHECK_FALSE(f.manager().is_dirty());
         CHECK(f.manager().get_realm_size()==1);
     }
+    // QA-006 teaching: Authoring changes update the named archetype/YAML field and compare against the clean snapshot. Confirm commits input; cancel keeps stored values. Render/selection alone must not erase dirty state, and unrelated typed fields stay intact.
+    // Observable (CHECK_FALSE): f.c.ctx.editor_realm_manager->get_snapshot()->is_entity_modified(*f.root()).
     TEST_CASE("CRI026 WorldTreePanel: restoring entity name retains pending component modified indicator") {
         TreeFixture f;
         f.panel.rename_entity_for_testing(id(11),"Edited");
@@ -1184,6 +1421,8 @@ TEST_SUITE("EditorCRI026_WorldTreePanel") {
 
 TEST_SUITE("EditorCRI034_WorldTreePanel") {
     using namespace EditorCri;
+    // QA-006 teaching: Authoring changes update the named archetype/YAML field and compare against the clean snapshot. Confirm commits input; cancel keeps stored values. Render/selection alone must not erase dirty state, and unrelated typed fields stay intact.
+    // Observable (CHECK): high_popup!=low_popup.
     TEST_CASE("CRI034 WorldTreePanel: high-bit root identity owns its own real context menu and rename") {
         TreeDragFixture f;
         constexpr uint64_t high=4294967307ULL; // 2^32 + 11
@@ -1214,6 +1453,8 @@ TEST_SUITE("EditorCRI034_WorldTreePanel") {
         CHECK(f.tree.root()->name=="Low");
         CHECK(f.manager().is_dirty());
     }
+    // QA-006 teaching: Full 64-bit IDs identify GUI items and selected owner/component; owner change clears stale element selection. Menu/click/headless interaction observes actual model/ID routing, not OS input.
+    // Observable (CHECK): low->name=="Original".
     TEST_CASE("CRI034 WorldTreePanel: components sharing low ID bits have independent popup actions") {
         TreeInteractionFixture f;
         constexpr uint64_t high=4294967308ULL; // 2^32 + 12
@@ -1249,6 +1490,8 @@ TEST_SUITE("EditorCRI034_WorldTreePanel") {
 TEST_SUITE("EditorCRI052_WorldTreePanel") {
     using namespace EditorCri;
 
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK): manager.get_realm_size()==original_count.
     TEST_CASE("CRI052 WorldTreePanel: failed default component creation leaves parent unchanged and permits retry") {
         TreeActionFixture fixture;
         auto& manager=fixture.manager();
@@ -1298,6 +1541,8 @@ TEST_SUITE("EditorCRI052_WorldTreePanel") {
 TEST_SUITE("EditorCRI053_WorldTreePanel") {
     using namespace EditorCri;
 
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK): manager.get_realm_size()==count.
     TEST_CASE("CRI053 WorldTreePanel: queued child creations retain separate original parents across selection changes") {
         TreeActionFixture f;
         auto& manager=f.manager();
@@ -1343,6 +1588,8 @@ TEST_SUITE("EditorCRI053_WorldTreePanel") {
 
 TEST_SUITE("CRI077h3b1_RealmScope") {
     using namespace EditorCri;
+    // QA-006 teaching: Tree actions resolve original owner ID through the manager when deferred work executes. Distinct purge/duplicate modes have different hierarchy scope; failed construction or expired activation cannot change an unrelated entity. Reflected script creation is provisional metadata, not gameplay execution.
+    // Observable (CHECK): f.root()->name=="Other Realm".
     TEST_CASE("Old World Tree commands cannot purge an overlapping ID after activation changes") {
         TreeFixture f;
         f.panel.queue_entity_action_for_testing(id(11),TreeEntityAction::Purge);

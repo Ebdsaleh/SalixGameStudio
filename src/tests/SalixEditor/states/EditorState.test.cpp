@@ -1,3 +1,4 @@
+// QA-006 suite contract: One EditorState owns one session and workspace; entry validates dependencies and authored source before binding preview/context. Frame processing coordinates deferred commands, sync queues, events and active GUI interactions. Open/new/activate/close stage work and must respect captured project/Realm identity. Save Project, authored Realm save, draft, runtime export and workspace-reference save are distinct. Exit/close gates unsaved work, pending interactions and lease authorization; saved document references never imply saved authored edits. Native-format fixtures and headless UI actions do not establish full OS or GPU acceptance.
 #include <Salix/management/RealmFormat.h>
 // Tests for Editor/states/EditorState.
 #include "../fixtures/HeadlessGuiFixtures.h"
@@ -36,42 +37,62 @@ struct StateFixture{TempRealm temp;ScopedWorkingDir cwd;EngineProbe engine;GuiPr
 };
 }
 TEST_SUITE("EditorCRI002_EditorState") {
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (helper or smoke boundary): StateFixture::expect checks the missing dependency FATAL log, absence of systems-created log and zero renderer allocations, then exits.
     TEST_CASE("CRI002 EditorState: entry rejects missing engine before any allocation") {
         StateFixture f;f.init.engine=nullptr;f.expect("engine");
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (helper or smoke boundary): StateFixture::expect checks the missing dependency FATAL log, absence of systems-created log and zero renderer allocations, then exits.
     TEST_CASE("CRI002 EditorState: entry rejects missing GUI") {
         StateFixture f;f.init.gui=nullptr;f.expect("gui");
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (helper or smoke boundary): StateFixture::expect checks the missing dependency FATAL log, absence of systems-created log and zero renderer allocations, then exits.
     TEST_CASE("CRI002 EditorState: entry rejects missing renderer") {
         StateFixture f;f.init.renderer=nullptr;f.expect("renderer");
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (helper or smoke boundary): StateFixture::expect checks the missing dependency FATAL log, absence of systems-created log and zero renderer allocations, then exits.
     TEST_CASE("CRI002 EditorState: entry rejects missing asset manager") {
         StateFixture f;f.init.asset_manager=nullptr;f.expect("asset_manager");
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (helper or smoke boundary): StateFixture::expect checks the missing dependency FATAL log, absence of systems-created log and zero renderer allocations, then exits.
     TEST_CASE("CRI002 EditorState: entry rejects missing event manager") {
         StateFixture f;f.init.event_manager=nullptr;f.expect("event_manager");
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (helper or smoke boundary): StateFixture::expect checks the missing dependency FATAL log, absence of systems-created log and zero renderer allocations, then exits.
     TEST_CASE("CRI002 EditorState: entry rejects missing project manager") {
         StateFixture f;f.init.project_manager=nullptr;f.expect("project_manager");
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (helper or smoke boundary): StateFixture::expect checks the missing dependency FATAL log, absence of systems-created log and zero renderer allocations, then exits.
     TEST_CASE("CRI002 EditorState: entry rejects missing theme manager") {
         StateFixture f;f.init.theme_manager=nullptr;f.expect("theme_manager");
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (helper or smoke boundary): StateFixture::expect checks the missing dependency FATAL log, absence of systems-created log and zero renderer allocations, then exits.
     TEST_CASE("CRI002 EditorState: entry rejects missing font manager") {
         StateFixture f;f.init.font_manager=nullptr;f.expect("font_manager");
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (CHECK): std::filesystem::is_directory("editor_init.log").
     TEST_CASE("CRI002 EditorState: entry fails safely when log path is a directory") {
         StateFixture f;REQUIRE(std::filesystem::create_directory("editor_init.log"));f.state.on_enter(f.init);CHECK(std::filesystem::is_directory("editor_init.log"));CHECK(f.renderer.creates==0);f.state.on_exit();
     }
 
+    // QA-006 teaching: Exit/close resolves current documents and configuration, pending queues and UI before authorizing state replacement. Cancel or stale discard consent retains work; explicit save and lease checks are distinct from native close delivery.
+    // Observable (CHECK): f.renderer.clears==0.
     TEST_CASE("CRI002 EditorState: failed entry can exit and accept another rejected request") {
         StateFixture f;f.init.engine=nullptr;f.expect("engine");f.init.engine=&f.engine;f.init.gui=nullptr;f.expect("gui");f.state.render(nullptr);CHECK(f.renderer.clears==0);
     }
@@ -83,42 +104,62 @@ TEST_SUITE("EditorCRI002_EditorState") {
 
 TEST_SUITE("EditorCRI006_EditorState") {
     using namespace EditorCri;
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (helper or smoke boundary): StateFixture::expect checks the missing dependency FATAL log, absence of systems-created log and zero renderer allocations, then exits.
     TEST_CASE("CRI006 EditorState: entry rejects missing window before creating panels") {
         StateFixture f; f.expect("window");
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (helper or smoke boundary): Direct smoke probe calls update and on_exit on an unentered state with no explicit assertion; this does not measure frame output.
     TEST_CASE("CRI006 EditorState: unentered update does not require ImGui") {
         EditorState s; s.update(.016f); s.on_exit();
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (CHECK): renderer.clears==0.
     TEST_CASE("CRI006 EditorState: unentered render does not invoke renderer") {
         EditorState s; RenderProbe renderer; s.render(&renderer); CHECK(renderer.clears==0); CHECK(renderer.begins==0);
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (CHECK_FALSE): entity.is_purged().
     TEST_CASE("CRI006 EditorState: unentered entity purge event is harmless") {
         EditorState s; Entity entity; BeforeEntityPurgedEvent e(&entity); s.on_event(e); CHECK_FALSE(entity.is_purged());
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (CHECK_FALSE): e.handled.
     TEST_CASE("CRI006 EditorState: unentered element purge event is harmless") {
         EditorState s; BeforeElementPurgedEvent e(id(2),id(1)); s.on_event(e); CHECK_FALSE(e.handled);
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (CHECK): f.renderer.creates==0.
     TEST_CASE("CRI006 EditorState: failed engine entry cannot execute frame update") {
         StateFixture f; f.init.engine=nullptr; f.expect("engine"); f.state.update(.1f); CHECK(f.renderer.creates==0); CHECK(f.events.is_queue_empty());
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (CHECK): f.renderer.clears==0.
     TEST_CASE("CRI006 EditorState: failed renderer entry cannot issue render calls") {
         StateFixture f; f.init.renderer=nullptr; f.expect("renderer"); f.state.render(&f.renderer); CHECK(f.renderer.clears==0); CHECK(f.renderer.begins==0);
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (CHECK_FALSE): e.handled.
     TEST_CASE("CRI006 EditorState: failed GUI entry ignores purge notification") {
         StateFixture f; f.init.gui=nullptr; f.expect("gui"); BeforeElementPurgedEvent e(id(2),id(1)); f.state.on_event(e); CHECK_FALSE(e.handled); CHECK(f.events.is_queue_empty());
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (CHECK): f.engine.get_mode()==mode.
     TEST_CASE("CRI006 EditorState: failed font entry does not change engine mode") {
         StateFixture f; f.init.font_manager=nullptr; auto mode=f.engine.get_mode(); f.expect("font_manager"); f.state.update(.016f); CHECK(f.engine.get_mode()==mode);
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (CHECK): f.renderer.clears==0.
     TEST_CASE("CRI006 EditorState: log open failure leaves render and event callbacks inert") {
         StateFixture f; REQUIRE(std::filesystem::create_directory("editor_init.log")); f.state.on_enter(f.init); f.state.render(&f.renderer); f.state.update(0); BeforeEntityPurgedEvent e(nullptr); f.state.on_event(e); CHECK(f.renderer.clears==0); CHECK(f.events.is_queue_empty());
     }
@@ -197,42 +238,62 @@ struct StartupFixture {
 } // namespace
 TEST_SUITE("EditorCRI007_EditorState") {
     using namespace EditorCri;
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (CHECK): s.log().find("engine_context.app_config is NULL!")!=std::string::npos.
     TEST_CASE("CRI007 EditorState: entry rejects missing application configuration") {
         StartupFixture s; s.f.init.app_config=nullptr; s.enter(); CHECK(s.log().find("engine_context.app_config is NULL!")!=std::string::npos); CHECK(s.renderer.creates==0);
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (CHECK): s.log().find("Editor requires an OpenGL renderer")!=std::string::npos.
     TEST_CASE("CRI007 EditorState: entry rejects non OpenGL renderer after dependency checks") {
         StartupFixture s; s.f.init.renderer=&s.f.renderer; s.enter(); CHECK(s.log().find("Editor requires an OpenGL renderer")!=std::string::npos); CHECK(s.f.renderer.creates==0); CHECK(s.window.resizes==0);
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (CHECK): s.f.engine.get_mode()==EngineMode::Editor.
     TEST_CASE("CRI007 EditorState: successful startup changes engine mode and creates panels") {
         StartupFixture s; s.enter(); CHECK(s.f.engine.get_mode()==EngineMode::Editor); CHECK(s.renderer.creates==2); CHECK(s.log().find("FINISHED successfully")!=std::string::npos);
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (CHECK): s.window.resizes==1.
     TEST_CASE("CRI007 EditorState: startup synchronizes window and renderer dimensions") {
         StartupFixture s; s.enter(); CHECK(s.window.resizes==1); CHECK(s.window.width==640); CHECK(s.window.height==480); CHECK(s.renderer.resize_calls==1); CHECK(s.renderer.width==640); CHECK(s.renderer.height==480);
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (CHECK): dynamic_cast<EditorCamera*>(s.renderer.camera)!=nullptr.
     TEST_CASE("CRI007 EditorState: startup installs actual editor camera") {
         StartupFixture s; s.enter(); REQUIRE(s.renderer.camera); CHECK(dynamic_cast<EditorCamera*>(s.renderer.camera)!=nullptr); CHECK(s.renderer.camera->get_is_active());
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (CHECK): log.find(name)!=std::string::npos.
     TEST_CASE("CRI007 EditorState: startup registers all six workflow panels") {
         StartupFixture s; s.enter(); auto log=s.log(); for(const char* name:{"WorldTreePanel registered","ScryingMirrorPanel registered","RealmDesignerPanel registered","RealmPotalPanel registered","ThemeEditorPanel registered","ProjectSettingsPanel registered"})CHECK(log.find(name)!=std::string::npos);
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (CHECK): s.f.gui.get_dialog("SelectIconImage")!=nullptr.
     TEST_CASE("CRI007 EditorState: startup registers theme image dialog through GUI interface") {
         StartupFixture s; s.enter(); CHECK(s.f.gui.get_dialog("SelectIconImage")!=nullptr);
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (CHECK): out.str().find("Vector size: 1")!=std::string::npos.
     TEST_CASE("CRI007 EditorState: startup reads authored realm from selected project directory") {
         StartupFixture s; std::ostringstream out; auto* previous=std::cout.rdbuf(out.rdbuf()); try{s.enter();}catch(...){std::cout.rdbuf(previous);throw;} std::cout.rdbuf(previous); CHECK(out.str().find("Vector size: 1")!=std::string::npos); CHECK(out.str().find("Startup")!=std::string::npos);
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK): s.renderer.camera==nullptr.
     TEST_CASE("CRI007 EditorState: purge notification clears renderer camera owned by purged entity") {
         StartupFixture s; s.enter(); Entity e; auto* cam=e.add_element<Camera>(); REQUIRE(cam); s.renderer.set_active_camera(cam); BeforeEntityPurgedEvent event(&e); s.f.state.on_event(event); CHECK(s.renderer.camera==nullptr);
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK): s.renderer.camera==cam.
     TEST_CASE("CRI007 EditorState: purge notification leaves unrelated renderer camera intact") {
         StartupFixture s; s.enter(); Entity a,b; auto* cam=a.add_element<Camera>(); REQUIRE(cam); s.renderer.set_active_camera(cam); BeforeEntityPurgedEvent event(&b); s.f.state.on_event(event); CHECK(s.renderer.camera==cam); s.renderer.set_active_camera(nullptr);
     }
@@ -252,18 +313,26 @@ struct FrameFixture {
 }
 TEST_SUITE("EditorCRI009_EditorState") {
     using namespace EditorCri;
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK_FALSE): f.context()->realm_is_dirty.
     TEST_CASE("CRI009 EditorState: initial frame rebuilds authored preview exactly once") {
         FrameFixture f; REQUIRE(f.context()->preview_realm); CHECK(f.context()->preview_realm->get_entity_by_id(id(11))==nullptr); f.frame(); auto* live=f.context()->preview_realm->get_entity_by_id(id(11)); REQUIRE(live); CHECK(live->get_name()=="Startup"); CHECK_FALSE(f.context()->realm_is_dirty); f.frame(); CHECK(f.context()->preview_realm->get_entity_by_id(id(11))==live);
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK): calls[0]==1.
     TEST_CASE("CRI009 EditorState: frame drains deferred commands in order") {
         FrameFixture f; std::vector<int> calls; f.context()->add_deferred_command([&]{calls.push_back(1);}); f.context()->add_deferred_command([&]{calls.push_back(2);}); f.frame(); REQUIRE(calls.size()==2); CHECK(calls[0]==1); CHECK(calls[1]==2); CHECK(f.context()->deferred_commands.empty());
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK): f.context()->selected_entity_id==id(11).
     TEST_CASE("CRI009 EditorState: second frame processes queued entity selection") {
         FrameFixture f; f.frame(); EntitySelectedEvent e(id(11)); f.startup.f.events.dispatch(e); f.frame(); CHECK(f.context()->selected_entity_id==id(11)); CHECK(f.startup.f.events.is_queue_empty());
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK): f.startup.renderer.begins==2.
     TEST_CASE("CRI009 EditorState: render invokes two balanced passes then GUI and depth clear") {
         // Both nonplanar modes retain the existing headless render contract.
         const char* intent="Legacy";
@@ -272,26 +341,38 @@ TEST_SUITE("EditorCRI009_EditorState") {
         FrameFixture f(intent); f.frame(); f.startup.f.state.render(&f.startup.renderer); CHECK(f.startup.renderer.begins==2); CHECK(f.startup.renderer.ends==2); CHECK(f.startup.renderer.clears==3); CHECK(f.startup.renderer.depth_clears==1); CHECK(f.startup.f.gui.renders==1); CHECK(f.startup.f.gui.platforms==1);
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK): f.startup.renderer.begins==0.
     TEST_CASE("CRI009 EditorState: null render argument does not invoke renderer or GUI") {
         FrameFixture f; f.startup.f.state.render(nullptr); CHECK(f.startup.renderer.begins==0); CHECK(f.startup.renderer.clears==0); CHECK(f.startup.f.gui.renders==0);
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK): f.startup.f.gui.dialog_frames==2.
     TEST_CASE("CRI009 EditorState: each frame displays dialogs without native rendering") {
         FrameFixture f; f.frame(); f.frame(); CHECK(f.startup.f.gui.dialog_frames==2); CHECK(f.gui.current->StyleVarStack.Size==0); CHECK(f.gui.current->DisabledStackSize==0);
     }
 
+    // QA-006 teaching: The EditorState fixture checks session/UI state and explicit command outcome, preserving borrowed service lifetime and separate authored/runtime data.
+    // Observable (CHECK_FALSE): f.context()->realm_is_dirty.
     TEST_CASE("CRI009 EditorState: dirty preview rebuild replaces authored entity data") {
         FrameFixture f; f.frame(); auto* a=f.context()->editor_realm_manager->get_archetype(id(11)); REQUIRE(a); a->name="Edited"; f.context()->realm_is_dirty=true; f.frame(); REQUIRE(f.context()->preview_realm->get_entity_by_id(id(11))); CHECK(f.context()->preview_realm->get_entity_by_id(id(11))->get_name()=="Edited"); CHECK_FALSE(f.context()->realm_is_dirty);
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK_FALSE): f.context()->selected_element_id.is_valid().
     TEST_CASE("CRI009 EditorState: selected element purge clears pointer and stable ID") {
         FrameFixture f; f.frame(); auto* live=f.context()->preview_realm->get_entity_by_id(id(11)); REQUIRE(live); f.context()->selected_element=live->get_transform(); f.context()->selected_element_id=live->get_transform()->get_id(); BeforeElementPurgedEvent e(f.context()->selected_element_id,id(11)); f.startup.f.state.on_event(e); CHECK(f.context()->selected_element==nullptr); CHECK_FALSE(f.context()->selected_element_id.is_valid());
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK): f.context()->selected_entity==nullptr.
     TEST_CASE("CRI009 EditorState: selected entity purge clears borrowed live pointer") {
         FrameFixture f; f.frame(); auto* live=f.context()->preview_realm->get_entity_by_id(id(11)); REQUIRE(live); f.context()->selected_entity=live; BeforeEntityPurgedEvent e(live); f.startup.f.state.on_event(e); CHECK(f.context()->selected_entity==nullptr);
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK_FALSE): f.context()->realm_is_dirty.
     TEST_CASE("CRI009 EditorState: game mode frame updates preview without reloading authored model") {
         FrameFixture f; f.frame(); f.startup.f.init.engine_mode=EngineMode::Game; auto* live=f.context()->preview_realm->get_entity_by_id(id(11)); REQUIRE(live); f.frame(); CHECK(f.context()->preview_realm->get_entity_by_id(id(11))==live); CHECK_FALSE(f.context()->realm_is_dirty);
     }
@@ -307,42 +388,62 @@ void check_utility_dialog(const char* key,const char* title){
 }
 TEST_SUITE("EditorCRI011_EditorState") {
     using namespace EditorCri;
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (check_utility_dialog): "SelectImageFile","Select Image File".
     TEST_CASE("CRI011 EditorState: startup registers image utility dialog through GUI interface") {
         check_utility_dialog("SelectImageFile","Select Image File");
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (check_utility_dialog): "SelectAudioFile","Select Audio Clip".
     TEST_CASE("CRI011 EditorState: startup registers audio utility dialog through GUI interface") {
         check_utility_dialog("SelectAudioFile","Select Audio Clip");
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (check_utility_dialog): "SelectSourceFile","Select Source File".
     TEST_CASE("CRI011 EditorState: startup registers source utility dialog through GUI interface") {
         check_utility_dialog("SelectSourceFile","Select Source File");
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (check_utility_dialog): "SelectFile","Select File".
     TEST_CASE("CRI011 EditorState: startup registers generic utility dialog through GUI interface") {
         check_utility_dialog("SelectFile","Select File");
     }
 
+    // QA-006 teaching: The EditorState fixture checks session/UI state and explicit command outcome, preserving borrowed service lifetime and separate authored/runtime data.
+    // Observable (CHECK): s.log().find("Utility dialogs registered.")!=std::string::npos.
     TEST_CASE("CRI011 EditorState: utility registration logs success without invoking browser") {
         StartupFixture s;s.enter();CHECK(s.log().find("Utility dialogs registered.")!=std::string::npos);CHECK(s.f.gui.shown_dialog.empty());CHECK(s.f.gui.dialog_frames==0);
     }
 
+    // QA-006 teaching: The EditorState fixture checks session/UI state and explicit command outcome, preserving borrowed service lifetime and separate authored/runtime data.
+    // Observable (CHECK): s.f.gui.get_dialog(k)==d.
     TEST_CASE("CRI011 EditorState: existing registered dialog retains callback and identity") {
         StartupFixture s;std::string k="SelectImageFile",title="Existing";auto* d=s.f.gui.create_dialog(k,title,Salix::DialogType::File,false);REQUIRE(d);d->set_filters("Existing filter");s.enter();CHECK(s.f.gui.get_dialog(k)==d);CHECK(d->get_filters()=="Existing filter");
     }
 
+    // QA-006 teaching: Personal layout/preferences and project selection are distinct from authored Realm data. Picker actions are validated before replacing a project; cancellation or failed publication must leave current work.
+    // Observable (CHECK): a!=b.
     TEST_CASE("CRI011 EditorState: all registered dialogs have independent storage") {
         StartupFixture s;s.enter();auto* a=s.f.gui.get_dialog("SelectImageFile");auto* b=s.f.gui.get_dialog("SelectAudioFile");REQUIRE(a);REQUIRE(b);CHECK(a!=b);a->set_default_path("images");CHECK(b->get_default_path()==".");
     }
 
+    // QA-006 teaching: The EditorState fixture checks session/UI state and explicit command outcome, preserving borrowed service lifetime and separate authored/runtime data.
+    // Observable (CHECK): s.log().find("Utility dialog registration incomplete.")!=std::string::npos.
     TEST_CASE("CRI011 EditorState: failed registration is reported without opening native dialog") {
         StartupFixture s;struct Reset{~Reset(){SDLImGui::set_force_dialog_insert_failure_for_testing(false);}} reset;SDLImGui::set_force_dialog_insert_failure_for_testing(true);s.enter();CHECK(s.log().find("Utility dialog registration incomplete.")!=std::string::npos);CHECK(s.f.gui.shown_dialog.empty());CHECK(s.f.gui.get_dialog("SelectFile")==nullptr);
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (CHECK): s.f.gui.get_dialog("SelectFile")==nullptr.
     TEST_CASE("CRI011 EditorState: startup failure does not register utility dialogs") {
         StartupFixture s;s.f.init.window=nullptr;s.enter();CHECK(s.f.gui.get_dialog("SelectFile")==nullptr);CHECK(s.f.gui.get_dialog("SelectImageFile")==nullptr);
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK): f.startup.f.gui.get_dialog("SelectSourceFile")==d.
     TEST_CASE("CRI011 EditorState: frame updates retain registered dialog identity without opening it") {
         FrameFixture f;auto* d=f.startup.f.gui.get_dialog("SelectSourceFile");REQUIRE(d);f.frame();f.frame();CHECK(f.startup.f.gui.get_dialog("SelectSourceFile")==d);CHECK(f.startup.f.gui.shown_dialog.empty());CHECK(f.startup.f.gui.dialog_frames==2);
     }
@@ -359,34 +460,50 @@ void open_workflow_panel(const char* name){
 }
 TEST_SUITE("EditorCRI013_EditorState") {
     using namespace EditorCri;
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (helper or smoke boundary): Helper starts the fixture, hides a registered panel, invokes show_panel_for_testing and checks visibility plus same panel pointer.
     TEST_CASE("CRI013 EditorState: theme menu reveals existing theme editor") {
         open_workflow_panel("Theme Editor Panel");
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (helper or smoke boundary): Helper starts the fixture, hides a registered panel, invokes show_panel_for_testing and checks visibility plus same panel pointer.
     TEST_CASE("CRI013 EditorState: settings menu reveals existing project settings") {
         open_workflow_panel("Project Settings Panel");
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (helper or smoke boundary): Helper starts the fixture, hides a registered panel, invokes show_panel_for_testing and checks visibility plus same panel pointer.
     TEST_CASE("CRI013 EditorState: view menu reveals existing world tree") {
         open_workflow_panel("World Tree Panel");
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (helper or smoke boundary): Helper starts the fixture, hides a registered panel, invokes show_panel_for_testing and checks visibility plus same panel pointer.
     TEST_CASE("CRI013 EditorState: view menu reveals existing inspector") {
         open_workflow_panel("Scrying Mirror Panel");
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (helper or smoke boundary): Helper starts the fixture, hides a registered panel, invokes show_panel_for_testing and checks visibility plus same panel pointer.
     TEST_CASE("CRI013 EditorState: view menu reveals existing designer viewport") {
         open_workflow_panel("Realm Designer");
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (helper or smoke boundary): Helper starts the fixture, hides a registered panel, invokes show_panel_for_testing and checks visibility plus same panel pointer.
     TEST_CASE("CRI013 EditorState: view menu reveals existing portal viewport") {
         open_workflow_panel("Realm Portal");
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK): ctx->editor_camera->get_projection_mode()==ProjectionMode::Orthographic.
     TEST_CASE("CRI013 EditorState: projection menu changes the live editor camera") {
         StartupFixture s;s.enter();auto* ctx=s.f.state.get_context_for_testing();REQUIRE(ctx);REQUIRE(ctx->editor_camera);s.f.state.choose_projection_for_testing(true);CHECK(ctx->editor_camera->get_projection_mode()==ProjectionMode::Orthographic);s.f.state.choose_projection_for_testing(false);CHECK(ctx->editor_camera->get_projection_mode()==ProjectionMode::Perspective);
     }
 
+    // QA-006 teaching: Exit/close resolves current documents and configuration, pending queues and UI before authorizing state replacement. Cancel or stale discard consent retains work; explicit save and lease checks are distinct from native close delivery.
+    // Observable (CHECK_FALSE): s.f.engine.is_running().
     TEST_CASE("CRI013 EditorState: exit menu requests engine shutdown without destroying context") {
         FrameFixture f;f.frame();f.frame();auto& s=f.startup;s.f.engine.is_running(true);
         auto* context=s.f.state.get_context_for_testing();REQUIRE(context);
@@ -394,10 +511,14 @@ TEST_SUITE("EditorCRI013_EditorState") {
         f.frame();CHECK_FALSE(s.f.engine.is_running());CHECK(s.f.state.get_context_for_testing()==context);
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK): s.f.state.get_panel_for_testing("Missing")==nullptr.
     TEST_CASE("CRI013 EditorState: unknown panel action leaves existing panel unchanged") {
         StartupFixture s;s.enter();auto* p=s.f.state.get_panel_for_testing("World Tree Panel");REQUIRE(p);p->set_visibility(false);s.f.state.show_panel_for_testing("Missing");CHECK_FALSE(p->get_visibility());CHECK(s.f.state.get_panel_for_testing("Missing")==nullptr);
     }
 
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (CHECK): s.get_panel_for_testing("World Tree Panel")==nullptr.
     TEST_CASE("CRI013 EditorState: menu actions before startup are harmless") {
         EditorState s;CHECK_NOTHROW(s.show_panel_for_testing("Theme Editor Panel"));CHECK_NOTHROW(s.choose_projection_for_testing(true));CHECK_NOTHROW(s.request_exit_for_testing());CHECK(s.get_panel_for_testing("World Tree Panel")==nullptr);
     }
@@ -437,42 +558,62 @@ struct StateMenuFixture {
 }
 TEST_SUITE("EditorCRI014_EditorState") {
     using namespace EditorCri;
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK): (order==std::vector<int>{1,2}).
     TEST_CASE("CRI014 EditorState: new deferred commands execute next frame without invalidating current batch") {
         FrameFixture f;std::vector<int> order;f.context()->add_deferred_command([&]{order.push_back(1);f.context()->add_deferred_command([&]{order.push_back(3);});});f.context()->add_deferred_command([&]{order.push_back(2);});f.frame();CHECK((order==std::vector<int>{1,2}));REQUIRE(f.context()->deferred_commands.size()==1);f.frame();CHECK((order==std::vector<int>{1,2,3}));CHECK(f.context()->deferred_commands.empty());
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK): calls==0.
     TEST_CASE("CRI014 EditorState: large deferred enqueue remains intact for next frame") {
         FrameFixture f;int calls=0;f.context()->add_deferred_command([&]{for(int i=0;i<64;++i)f.context()->add_deferred_command([&]{++calls;});});f.frame();CHECK(calls==0);CHECK(f.context()->deferred_commands.size()==64);f.frame();CHECK(calls==64);CHECK(f.context()->deferred_commands.empty());
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK): calls==1.
     TEST_CASE("CRI014 EditorState: callback clearing next frame queue does not cancel current batch") {
         FrameFixture f;int calls=0;f.context()->add_deferred_command([&]{f.context()->add_deferred_command([&]{calls+=100;});f.context()->clear_deferred_commands();});f.context()->add_deferred_command([&]{++calls;});f.frame();CHECK(calls==1);f.frame();CHECK(calls==1);
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK): f.gui.current->FontStack.Size==0.
     TEST_CASE("CRI014 EditorState: active synthetic font is pushed and popped in actual frame") {
         FrameFixture f;auto font=std::make_unique<ImGuiFont>("","FixtureFont",13.0f);font->set_imgui_font_ptr(ImGui::GetIO().Fonts->Fonts[0]);REQUIRE(f.startup.f.fonts.register_font(std::move(font)));REQUIRE(f.startup.f.fonts.set_active_font("FixtureFont"));f.frame();f.frame();CHECK(f.gui.current->FontStack.Size==0);CHECK(f.startup.f.gui.dialog_frames==2);
     }
 
+    // QA-006 teaching: The EditorState fixture checks session/UI state and explicit command outcome, preserving borrowed service lifetime and separate authored/runtime data.
+    // Observable (CHECK): f.gui.current->FontStack.Size==0.
     TEST_CASE("CRI014 EditorState: font metadata without atlas pointer leaves font stack balanced") {
         FrameFixture f;auto font=std::make_unique<ImGuiFont>("","Unloaded",13.0f);REQUIRE(f.startup.f.fonts.register_font(std::move(font)));REQUIRE(f.startup.f.fonts.set_active_font("Unloaded"));f.frame();CHECK(f.gui.current->FontStack.Size==0);CHECK(f.startup.f.gui.dialog_frames==1);
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK): m.startup.f.engine.is_running().
     TEST_CASE("CRI014 EditorState: File menu renders actual popup without stopping engine") {
         StateMenuFixture m;m.open("File");CHECK(m.startup.f.engine.is_running());CHECK(m.startup.f.state.get_context_for_testing()!=nullptr);
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK_FALSE): p->get_visibility().
     TEST_CASE("CRI014 EditorState: Edit menu renders actual popup without showing hidden settings") {
         StateMenuFixture m;auto* p=m.startup.f.state.get_panel_for_testing("Project Settings Panel");REQUIRE(p);p->set_visibility(false);m.open("Edit");CHECK_FALSE(p->get_visibility());
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK): c->get_projection_mode()==original.
     TEST_CASE("CRI014 EditorState: View menu renders actual popup without changing camera projection") {
         StateMenuFixture m;auto* c=m.startup.f.state.get_context_for_testing()->editor_camera;REQUIRE(c);auto original=c->get_projection_mode();m.open("View");CHECK(c->get_projection_mode()==original);
     }
 
+    // QA-006 teaching: The EditorState fixture checks session/UI state and explicit command outcome, preserving borrowed service lifetime and separate authored/runtime data.
+    // Observable (CHECK): f.context()->main_camera==nullptr.
     TEST_CASE("CRI014 EditorState: purging current main camera clears borrowed Editor pointer") {
         FrameFixture f;f.frame();auto* e=f.context()->preview_realm->create_entity(id(21),"Camera");auto* c=e->add_element<Camera>();REQUIRE(c);f.context()->main_camera=c;BeforeEntityPurgedEvent event(e);f.startup.f.state.on_event(event);CHECK(f.context()->main_camera==nullptr);
     }
 
+    // QA-006 teaching: The EditorState fixture checks session/UI state and explicit command outcome, preserving borrowed service lifetime and separate authored/runtime data.
+    // Observable (CHECK): f.context()->main_camera==c.
     TEST_CASE("CRI014 EditorState: purging unrelated entity retains main camera pointer") {
         FrameFixture f;f.frame();auto* e=f.context()->preview_realm->create_entity(id(21),"Camera");auto* c=e->add_element<Camera>();REQUIRE(c);f.context()->main_camera=c;auto* other=f.context()->preview_realm->get_entity_by_id(id(11));REQUIRE(other);BeforeEntityPurgedEvent event(other);f.startup.f.state.on_event(event);CHECK(f.context()->main_camera==c);
     }
@@ -513,16 +654,22 @@ struct StateMenuActionFixture : StateMenuFixture {
 }
 TEST_SUITE("EditorCRI017_EditorState") {
     using namespace EditorCri;
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (helper or smoke boundary): Actual headless menu helper hides the registered panel, activates parent/optional submenu/entry and verifies visibility and unchanged panel identity.
     TEST_CASE("CRI017 EditorState: actual Edit Theme menu reveals registered theme panel") {
         StateMenuActionFixture f;
         f.reveal("Edit", "Theme", "Theme Editor Panel");
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (helper or smoke boundary): Actual headless menu helper hides the registered panel, activates parent/optional submenu/entry and verifies visibility and unchanged panel identity.
     TEST_CASE("CRI017 EditorState: actual Edit Project Settings menu reveals registered settings panel") {
         StateMenuActionFixture f;
         f.reveal("Edit", "Project Settings", "Project Settings Panel");
     }
 
+    // QA-006 teaching: Exit/close resolves current documents and configuration, pending queues and UI before authorizing state replacement. Cancel or stale discard consent retains work; explicit save and lease checks are distinct from native close delivery.
+    // Observable (CHECK_FALSE): f.startup.f.engine.is_running().
     TEST_CASE("CRI017 EditorState: actual File Exit menu stops engine without replacing editor context") {
         StateMenuActionFixture f;
         auto* context = f.startup.f.state.get_context_for_testing();
@@ -537,26 +684,36 @@ TEST_SUITE("EditorCRI017_EditorState") {
         CHECK(f.startup.f.state.get_context_for_testing() == context);
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (helper or smoke boundary): Actual headless menu helper hides the registered panel, activates parent/optional submenu/entry and verifies visibility and unchanged panel identity.
     TEST_CASE("CRI017 EditorState: actual View Panels submenu reveals World Tree") {
         StateMenuActionFixture f;
         f.reveal("View", "World Tree", "World Tree Panel", "Panels");
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (helper or smoke boundary): Actual headless menu helper hides the registered panel, activates parent/optional submenu/entry and verifies visibility and unchanged panel identity.
     TEST_CASE("CRI017 EditorState: actual View Panels submenu reveals Scrying Mirror") {
         StateMenuActionFixture f;
         f.reveal("View", "Scrying Mirror", "Scrying Mirror Panel", "Panels");
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (helper or smoke boundary): Actual headless menu helper hides the registered panel, activates parent/optional submenu/entry and verifies visibility and unchanged panel identity.
     TEST_CASE("CRI017 EditorState: actual View Panels submenu reveals Realm Designer") {
         StateMenuActionFixture f;
         f.reveal("View", "Realm Designer", "Realm Designer", "Panels");
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (helper or smoke boundary): Actual headless menu helper hides the registered panel, activates parent/optional submenu/entry and verifies visibility and unchanged panel identity.
     TEST_CASE("CRI017 EditorState: actual View Panels submenu reveals Realm Portal") {
         StateMenuActionFixture f;
         f.reveal("View", "Realm Portal", "Realm Portal", "Panels");
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK): camera->get_projection_mode() == ProjectionMode::Orthographic.
     TEST_CASE("CRI017 EditorState: actual camera menu selects perspective projection") {
         StateMenuActionFixture f;
         auto* camera = f.startup.f.state.get_context_for_testing()->editor_camera;
@@ -569,6 +726,8 @@ TEST_SUITE("EditorCRI017_EditorState") {
         CHECK(camera->get_projection_mode() == ProjectionMode::Perspective);
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK): camera->get_projection_mode() == ProjectionMode::Perspective.
     TEST_CASE("CRI017 EditorState: actual camera menu selects orthographic projection") {
         StateMenuActionFixture f;
         auto* camera = f.startup.f.state.get_context_for_testing()->editor_camera;
@@ -583,6 +742,8 @@ TEST_SUITE("EditorCRI017_EditorState") {
 }
 
 TEST_SUITE("EditorCRI018_EditorState") {
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK): context->editor_camera->get_projection_mode() == projection.
     TEST_CASE("CRI018 EditorState: actual camera debug menu renders diagnostic window without changing projection") {
         StateMenuActionFixture f;
         auto* context = f.startup.f.state.get_context_for_testing();
@@ -602,6 +763,8 @@ TEST_SUITE("EditorCRI018_EditorState") {
 
 TEST_SUITE("EditorCRI023_EditorState") {
     using namespace EditorCri;
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK): (gizmo->Flags & ImGuiWindowFlags_NoInputs)==ImGuiWindowFlags_NoInputs.
     TEST_CASE("CRI023 EditorState: running engine initializes gizmo frame and preserves preview across frames") {
         FrameFixture f;
         f.startup.f.engine.running=true;
@@ -618,6 +781,8 @@ TEST_SUITE("EditorCRI023_EditorState") {
         CHECK(f.gui.current->StyleVarStack.Size==0);
         CHECK(f.startup.f.engine.is_running());
     }
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK): f.context()->preview_realm->get_entity_by_id(id(11))!=nullptr.
     TEST_CASE("CRI023 EditorState: stopped engine does not begin gizmo frame after running frame") {
         FrameFixture f;
         f.startup.f.engine.running=true;f.frame();
@@ -654,6 +819,8 @@ struct DiagnosticErrorCapture {
 }
 TEST_SUITE("EditorCRI026_EditorState") {
     using namespace EditorCri;
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK): log.find("simple_3d_shader is null in draw_cube()")!=std::string::npos.
     TEST_CASE("CRI026 EditorState: diagnostic cube missing dependencies does not interrupt headless render passes") {
         GuiFrame gui;
         DiagnosticRouteRenderer renderer;
@@ -684,6 +851,8 @@ TEST_SUITE("EditorCRI026_EditorState") {
 
 TEST_SUITE("EditorCRI044_EditorState") {
     using namespace EditorCri;
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (CHECK): editor_mode_requests==1.
     TEST_CASE("CRI044 EditorState: startup in live data mode reports unsupported loading path without loading YAML") {
         StartupFixture s;
         int editor_mode_requests=0;
@@ -716,6 +885,8 @@ TEST_SUITE("EditorCRI044_EditorState") {
 TEST_SUITE("EditorCRI045_EditorState") {
     using namespace EditorCri;
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK_FALSE): f.context()->realm_is_dirty.
     TEST_CASE("CRI045 EditorState: update inside a genuinely docked window applies existing docking restriction") {
         FrameFixture f;
         const char* guest_name="CRI045 Docked Guest";
@@ -810,6 +981,8 @@ TEST_SUITE("EditorCRI045_EditorState") {
 TEST_SUITE("EditorCRI047_EditorState") {
     using namespace EditorCri;
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK_FALSE): f.context()->realm_is_dirty.
     TEST_CASE("CRI047 EditorState: preexisting docked window with editor host name receives both restrictions") {
         FrameFixture f;
         const char* editor_name="Salix Editor Dockspace";
@@ -902,6 +1075,8 @@ namespace {
     };
 }
 TEST_SUITE("CRI071b") {
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK): nonspatial.clears == 0.
     TEST_CASE("initialized Editor rejects a nonspatial frame renderer") {
         FrameFixture f("Spatial");
         f.frame();
@@ -924,6 +1099,8 @@ TEST_SUITE("CRI071b") {
 }
 
 TEST_SUITE("CRI071c") {
+    // QA-006 teaching: The EditorState fixture checks session/UI state and explicit command outcome, preserving borrowed service lifetime and separate authored/runtime data.
+    // Observable (CHECK): dynamic_cast<Salix::OpenGLRenderer*>(common) == nullptr.
     TEST_CASE("headless viewport probe exposes spatial capability without a native backend") {
         EditorCri::RenderProbe renderer;
         Salix::IRenderer* common = &renderer;
@@ -943,6 +1120,8 @@ TEST_SUITE("CRI071c") {
 
 TEST_SUITE("CRI077p2a_Editor") {
     using namespace EditorCri;
+    // QA-006 teaching: Authored workspace selection resolves the project, file format, captured source/GUID and strict graph before binding/staging preview. Explicit external selection has precedence but must not rewrite declared startup or session metadata. Rejected or changed input preserves a usable previous workspace.
+    // Observable (CHECK): context->project_config.project_data.project_name=="StartupFixture".
     TEST_CASE("Editor opens declared Realm instead of old hardcoded path and retains settings") {
         StartupFixture s;
         const auto root=std::filesystem::current_path();
@@ -962,6 +1141,8 @@ TEST_SUITE("CRI077p2a_Editor") {
         CHECK(context->active_project==nullptr);
     }
 
+    // QA-006 teaching: The EditorState fixture checks session/UI state and explicit command outcome, preserving borrowed service lifetime and separate authored/runtime data.
+    // Observable (CHECK): context->project_config.project_data.project_name=="JSON Editor".
     TEST_CASE("Editor accepts JSON descriptor pointing to an authored YAML Realm") {
         StartupFixture s;
         const auto root=std::filesystem::current_path();
@@ -976,6 +1157,8 @@ TEST_SUITE("CRI077p2a_Editor") {
         CHECK(s.f.projects.get_active_project()==nullptr);
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK): s.log().find("Editor project selection rejected")!=std::string::npos.
     TEST_CASE("Editor rejects malformed descriptor before panel creation or mode change") {
         StartupFixture s;
         const auto before=Salix::g_project_root_path;
@@ -988,6 +1171,8 @@ TEST_SUITE("CRI077p2a_Editor") {
         CHECK(Salix::g_project_root_path==before);
     }
 
+    // QA-006 teaching: The EditorState fixture checks session/UI state and explicit command outcome, preserving borrowed service lifetime and separate authored/runtime data.
+    // Observable (CHECK): s.log().find("Editor project selection rejected")!=std::string::npos.
     TEST_CASE("Editor rejects missing or runtime Realm without falling back to old path") {
         for(bool missing:{false,true}) {
             StartupFixture s;
@@ -1009,6 +1194,8 @@ TEST_SUITE("CRI077p2a_Editor") {
 #include <Editor/panels/RealmPortalPanel.h>
 #include <Editor/panels/RealmDesignerPanel.h>
 TEST_SUITE("CRI077d1a") {
+    // QA-006 teaching: The EditorState fixture checks session/UI state and explicit command outcome, preserving borrowed service lifetime and separate authored/runtime data.
+    // Observable (CHECK): f.startup.renderer.begins==1.
     TEST_CASE("EditorState keeps Designer and GUI running when explicit planar Portal has no native context") {
         FrameFixture f("Planar2D");
         f.frame();
@@ -1038,6 +1225,8 @@ TEST_SUITE("CRI077d1a") {
 
 
 TEST_SUITE("CRI077d3") {
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (CHECK_FALSE): camera->is_planar_authoring_mode().
     TEST_CASE("Editor startup opts explicit Planar2D into independent XY authoring mode") {
         SUBCASE("Planar2D") {
             StartupFixture s;s.enter();
@@ -1088,6 +1277,8 @@ Entities:
 }
 TEST_SUITE("CRI077f1") {
     using namespace EditorCri;
+    // QA-006 teaching: Runtime export/draft stages the appropriate saved authored input and destination; runtime export requires valid explicit Planar2D and clean saved work. Rejection must not silently alter authored sources or switch workspace.
+    // Observable (CHECK_FALSE): ctx->editor_realm_manager->is_dirty().
     TEST_CASE("Explicit Editor export publishes saved Realm after frame synchronization without changing session") {
         FrameFixture f;
         cri077f1_write_source();
@@ -1131,6 +1322,8 @@ TEST_SUITE("CRI077f1") {
         CHECK(read_text("Assets/Realms/Ghost runtime.json")==original);
     }
 
+    // QA-006 teaching: Runtime export/draft stages the appropriate saved authored input and destination; runtime export requires valid explicit Planar2D and clean saved work. Rejection must not silently alter authored sources or switch workspace.
+    // Observable (CHECK): state.runtime_export_status_for_testing().find("unsaved or pending edits")!=std::string::npos.
     TEST_CASE("Export refuses deferred unsaved changes and leaves authored source untouched") {
         FrameFixture f;cri077f1_write_source();
         auto* ctx=f.context();auto& state=f.startup.f.state;
@@ -1149,6 +1342,8 @@ TEST_SUITE("CRI077f1") {
         CHECK(read_text("Assets/Realms/start.yaml")==source);
     }
 
+    // QA-006 teaching: Exit/close resolves current documents and configuration, pending queues and UI before authorizing state replacement. Cancel or stale discard consent retains work; explicit save and lease checks are distinct from native close delivery.
+    // Observable (CHECK): state.runtime_export_status_for_testing().find("no active")!=std::string::npos.
     TEST_CASE("Export rejects unentered and exited sessions, nonplanar settings and path input") {
         SUBCASE("unentered") {
             EditorState state;state.request_runtime_export_for_testing("Never.json");
@@ -1174,6 +1369,8 @@ TEST_SUITE("CRI077f1") {
         }
     }
 
+    // QA-006 teaching: Runtime export/draft stages the appropriate saved authored input and destination; runtime export requires valid explicit Planar2D and clean saved work. Rejection must not silently alter authored sources or switch workspace.
+    // Observable (CHECK): state.runtime_export_status_for_testing().find("Export rejected:")==0.
     TEST_CASE("Invalid saved Realm is rejected through Editor export without producing a runtime artifact") {
         FrameFixture f;auto& state=f.startup.f.state;
         state.request_runtime_export_for_testing("Invalid.json");f.frame();
@@ -1187,6 +1384,8 @@ TEST_SUITE("CRI077f1") {
 
 TEST_SUITE("CRI077i_Layout") {
     using namespace EditorCri;
+    // QA-006 teaching: Personal layout/preferences and project selection are distinct from authored Realm data. Picker actions are validated before replacing a project; cancellation or failed publication must leave current work.
+    // Observable (CHECK): tree->DockId!=0.
     TEST_CASE("Initial captured layout docks all four workflow panels") {
         FrameFixture f;f.frame();f.frame();
         auto* tree=ImGui::FindWindowByName("World Tree");
@@ -1203,6 +1402,8 @@ TEST_SUITE("CRI077i_Layout") {
         CHECK(designer->DockNode->IsCentralNode());
     }
 
+    // QA-006 teaching: Project configuration and authored document persistence are separately gated commands. Verify the selected file/form, dirty-state and failure result; saving one artifact does not authorize saving or discarding other work.
+    // Observable (CHECK_FALSE): ctx->editor_realm_manager->is_dirty().
     TEST_CASE("Explicit project save restores visibility and docking without touching authored state") {
         FrameFixture f;f.frame();f.frame();
         auto& state=f.startup.f.state;
@@ -1232,6 +1433,8 @@ TEST_SUITE("CRI077i_Layout") {
         CHECK(state.layout_status_for_testing().find("Saved layout:")==0);
     }
 
+    // QA-006 teaching: Project configuration and authored document persistence are separately gated commands. Verify the selected file/form, dirty-state and failure result; saving one artifact does not authorize saving or discarding other work.
+    // Observable (CHECK): read_text("fixture.salixproj.editor-layout")==project.
     TEST_CASE("Personal default is independent of project save and corrupt restore leaves live layout unchanged") {
         FrameFixture f;f.frame();f.frame();
         auto& state=f.startup.f.state;
@@ -1263,6 +1466,8 @@ TEST_SUITE("CRI077i_Layout") {
         }
     }
 
+    // QA-006 teaching: The EditorState fixture checks session/UI state and explicit command outcome, preserving borrowed service lifetime and separate authored/runtime data.
+    // Observable (CHECK): window->DockId==0.
     TEST_CASE("Saved project arrangement wins over default in a fresh Editor context") {
         std::string project,defaults;
         {
@@ -1327,6 +1532,8 @@ TEST_SUITE("CRI077i_Layout") {
 #include <Editor/management/RealmLoader.h>
 TEST_SUITE("CRI077h2_DraftMenu") {
     using namespace EditorCri;
+    // QA-006 teaching: Runtime export/draft stages the appropriate saved authored input and destination; runtime export requires valid explicit Planar2D and clean saved work. Rejection must not silently alter authored sources or switch workspace.
+    // Observable (CHECK_FALSE): state.authored_draft_window_for_testing().
     TEST_CASE("File menu opens the authored draft window without requesting a write") {
         StateMenuActionFixture f;
         auto& state=f.startup.f.state;
@@ -1338,6 +1545,8 @@ TEST_SUITE("CRI077h2_DraftMenu") {
         CHECK(std::filesystem::exists("Assets/Realms/start.yaml"));
     }
 
+    // QA-006 teaching: Runtime export/draft stages the appropriate saved authored input and destination; runtime export requires valid explicit Planar2D and clean saved work. Rejection must not silently alter authored sources or switch workspace.
+    // Observable (CHECK): parsed.document->name=="Edited Ghost".
     TEST_CASE("Draft captures same-frame authored edits and preserves the active session") {
         FrameFixture f;
         cri077f1_write_source();
@@ -1387,6 +1596,8 @@ TEST_SUITE("CRI077h2_DraftMenu") {
         CHECK(read_text("Assets/Realms/Ghost draft.yaml")==saved);
     }
 
+    // QA-006 teaching: Runtime export/draft stages the appropriate saved authored input and destination; runtime export requires valid explicit Planar2D and clean saved work. Rejection must not silently alter authored sources or switch workspace.
+    // Observable (CHECK): state.authored_draft_status_for_testing().find("filename only")!=std::string::npos.
     TEST_CASE("Draft rejects invalid requests and next-frame edits then permits explicit recovery") {
         FrameFixture f("Spatial");
         cri077f1_write_source();
@@ -1428,6 +1639,8 @@ TEST_SUITE("CRI077h2_DraftMenu") {
         CHECK(read_text("Assets/Realms/start.yaml")==source);
     }
 
+    // QA-006 teaching: Exit/close resolves current documents and configuration, pending queues and UI before authorizing state replacement. Cancel or stale discard consent retains work; explicit save and lease checks are distinct from native close delivery.
+    // Observable (CHECK): unentered.authored_draft_status_for_testing().find("no active")!=std::string::npos.
     TEST_CASE("Draft requires an entered session and cancels pending work on exit") {
         EditorState unentered;
         unentered.request_authored_draft_for_testing("Never.yaml","Never");
@@ -1447,6 +1660,8 @@ TEST_SUITE("CRI077h2_DraftMenu") {
 #include <Editor/panels/ScryingMirrorPanel.h>
 TEST_SUITE("CRI077h3b1_RealmScope") {
     using namespace EditorCri;
+    // QA-006 teaching: Exit/close resolves current documents and configuration, pending queues and UI before authorizing state replacement. Cancel or stale discard consent retains work; explicit save and lease checks are distinct from native close delivery.
+    // Observable (CHECK_FALSE): ctx->selected_entity_id.is_valid().
     TEST_CASE("Editor exit expires document scope and clears selection without destroying authored data") {
         FrameFixture f;f.frame();
         auto* ctx=f.context();auto& state=f.startup.f.state;
@@ -1479,6 +1694,8 @@ TEST_SUITE("CRI077h3b1_RealmScope") {
 #include <Editor/panels/WorldTreePanel.h>
 TEST_SUITE("CRI077h3b2_RealmBinding") {
     using namespace EditorCri;
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK_FALSE): second->is_dirty().
     TEST_CASE("Frame boundary switches authored managers and live preview while retaining unsaved edits") {
         FrameFixture f;f.frame();f.frame();
         auto& state=f.startup.f.state;auto* ctx=f.context();
@@ -1548,6 +1765,8 @@ TEST_SUITE("CRI077h3b2_RealmBinding") {
         CHECK(ctx->project_config.project_data.starting_realm=="Start");
     }
 
+    // QA-006 teaching: The EditorState fixture checks session/UI state and explicit command outcome, preserving borrowed service lifetime and separate authored/runtime data.
+    // Observable (CHECK): state.realm_open_status_for_testing().find("Open rejected:")==0.
     TEST_CASE("Malformed and unsupported open preserve the original activation and preview") {
         FrameFixture f;f.frame();f.frame();
         auto& state=f.startup.f.state;auto* ctx=f.context();
@@ -1570,6 +1789,8 @@ TEST_SUITE("CRI077h3b2_RealmBinding") {
         }
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK_FALSE): workspace->active_document()->is_dirty().
     TEST_CASE("Pending next-frame edit rejects switch without dropping commands; retry retains edit") {
         FrameFixture f;f.frame();f.frame();
         auto& state=f.startup.f.state;auto* ctx=f.context();
@@ -1618,6 +1839,8 @@ TEST_SUITE("CRI077h3b2_RealmBinding") {
 
 TEST_SUITE("CRI077h3c1_SaveFrame") {
     using namespace EditorCri;
+    // QA-006 teaching: Project configuration and authored document persistence are separately gated commands. Verify the selected file/form, dirty-state and failure result; saving one artifact does not authorize saving or discarding other work.
+    // Observable (CHECK_FALSE): doc->is_dirty().
     TEST_CASE("Save captures same-frame edit and rebinds Save As without replacing live preview") {
         FrameFixture f;f.frame();f.frame();
         auto& state=f.startup.f.state;auto* ctx=f.context();
@@ -1654,6 +1877,8 @@ TEST_SUITE("CRI077h3c1_SaveFrame") {
         CHECK(ctx->project_config.project_data.starting_realm=="Start");
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK_FALSE): doc->is_dirty().
     TEST_CASE("Queued next-frame edits prevent save; explicit retry captures them") {
         FrameFixture f;f.frame();f.frame();
         auto& state=f.startup.f.state;auto* ctx=f.context();
@@ -1675,6 +1900,8 @@ TEST_SUITE("CRI077h3c1_SaveFrame") {
         CHECK(read_text("Assets/Realms/start.yaml").find("Queued save")!=std::string::npos);
     }
 
+    // QA-006 teaching: Runtime export/draft stages the appropriate saved authored input and destination; runtime export requires valid explicit Planar2D and clean saved work. Rejection must not silently alter authored sources or switch workspace.
+    // Observable (CHECK_FALSE): w->active_document()->is_dirty().
     TEST_CASE("Runtime export after Save As follows newly saved source and refuses subsequent disk conflict") {
         FrameFixture f;f.frame();f.frame();
         auto& state=f.startup.f.state;auto* ctx=f.context();
@@ -1712,6 +1939,8 @@ TEST_SUITE("CRI077h3c1_SaveFrame") {
 
 TEST_SUITE("CRI077h3c2_NewFrame") {
     using namespace EditorCri;
+    // QA-006 teaching: Authored workspace selection resolves the project, file format, captured source/GUID and strict graph before binding/staging preview. Explicit external selection has precedence but must not rewrite declared startup or session metadata. Rejected or changed input preserves a usable previous workspace.
+    // Observable (CHECK_FALSE): ctx->selected_entity_id.is_valid().
     TEST_CASE("New Realm keeps outgoing edits and first Save As preserves new document identity") {
         FrameFixture f;f.frame();f.frame();
         auto& state=f.startup.f.state;auto* ctx=f.context();
@@ -1774,6 +2003,8 @@ TEST_SUITE("CRI077h3c2_NewFrame") {
         CHECK(read_text("fixture.salixproj")==descriptor);
     }
 
+    // QA-006 teaching: The EditorState fixture checks session/UI state and explicit command outcome, preserving borrowed service lifetime and separate authored/runtime data.
+    // Observable (CHECK): state.realm_open_status_for_testing().find("pending edits")!=std::string::npos.
     TEST_CASE("New requests reject pending work and invalid names without switching scope") {
         FrameFixture f;f.frame();f.frame();
         auto& state=f.startup.f.state;auto* ctx=f.context();
@@ -1808,6 +2039,8 @@ TEST_SUITE("CRI077h3c2_NewFrame") {
 
 TEST_SUITE("CRI077h3d1_WorkspaceFrame") {
     using namespace EditorCri;
+    // QA-006 teaching: Project configuration and authored document persistence are separately gated commands. Verify the selected file/form, dirty-state and failure result; saving one artifact does not authorize saving or discarding other work.
+    // Observable (CHECK_FALSE): first->is_dirty().
     TEST_CASE("Frame Save All commits saved inactive Realm and reports unsaved active Realm without switching") {
         FrameFixture f;f.frame();f.frame();
         auto& state=f.startup.f.state;auto* ctx=f.context();
@@ -1843,6 +2076,8 @@ TEST_SUITE("CRI077h3d1_WorkspaceFrame") {
         CHECK_FALSE(token.expired());CHECK(w->size()==2);
     }
 
+    // QA-006 teaching: Exit/close resolves current documents and configuration, pending queues and UI before authorizing state replacement. Cancel or stale discard consent retains work; explicit save and lease checks are distinct from native close delivery.
+    // Observable (CHECK): state.realm_open_status_for_testing().find("Close rejected:")==0.
     TEST_CASE("Active close requires consent, retains replacement edits and blocks last bound close") {
         FrameFixture f;f.frame();f.frame();
         auto& state=f.startup.f.state;auto* ctx=f.context();
@@ -1876,6 +2111,8 @@ TEST_SUITE("CRI077h3d1_WorkspaceFrame") {
         CHECK(w->active_document()->id()>second_id);
     }
 
+    // QA-006 teaching: The EditorState fixture checks session/UI state and explicit command outcome, preserving borrowed service lifetime and separate authored/runtime data.
+    // Observable (CHECK): state.realm_open_status_for_testing().find("pending edits")!=std::string::npos.
     TEST_CASE("Inactive close and pending edits do not invalidate active preview or scope") {
         FrameFixture f;f.frame();f.frame();
         auto& state=f.startup.f.state;auto* ctx=f.context();
@@ -1904,6 +2141,8 @@ TEST_SUITE("CRI077h3d1_WorkspaceFrame") {
 
 TEST_SUITE("CRI077h3d2_Exit") {
     using namespace EditorCri;
+    // QA-006 teaching: Exit/close resolves current documents and configuration, pending queues and UI before authorizing state replacement. Cancel or stale discard consent retains work; explicit save and lease checks are distinct from native close delivery.
+    // Observable (CHECK_FALSE): first->is_dirty().
     TEST_CASE("Window close routes through real Engine lease; cancel and save failure keep all documents") {
         Salix::Engine engine;
         GuiFrame gui;StartupFixture startup;
@@ -1945,6 +2184,8 @@ TEST_SUITE("CRI077h3d2_Exit") {
         CHECK(w->size()==2);
     }
 
+    // QA-006 teaching: Exit/close resolves current documents and configuration, pending queues and UI before authorizing state replacement. Cancel or stale discard consent retains work; explicit save and lease checks are distinct from native close delivery.
+    // Observable (CHECK_FALSE): engine.is_running().
     TEST_CASE("Exit waits for pending commands and explicit discard leaves saved bytes intact") {
         FrameFixture f;f.frame();f.frame();auto& state=f.startup.f.state;
         auto* ctx=f.context();auto& engine=f.startup.f.engine;engine.is_running(true);
@@ -1965,6 +2206,8 @@ TEST_SUITE("CRI077h3d2_Exit") {
         CHECK(ctx->editor_realm_manager->get_archetype(id(11))->name=="Deferred edit");
     }
 
+    // QA-006 teaching: Exit/close resolves current documents and configuration, pending queues and UI before authorizing state replacement. Cancel or stale discard consent retains work; explicit save and lease checks are distinct from native close delivery.
+    // Observable (CHECK_FALSE): engine.is_running().
     TEST_CASE("Save All and Exit publishes edits before stopping a saved session") {
         FrameFixture f;f.frame();f.frame();auto& state=f.startup.f.state;
         auto* ctx=f.context();auto& engine=f.startup.f.engine;engine.is_running(true);
@@ -1977,6 +2220,8 @@ TEST_SUITE("CRI077h3d2_Exit") {
         CHECK_FALSE(state.realm_workspace_for_testing()->active_document()->is_dirty());
     }
 
+    // QA-006 teaching: Exit/close resolves current documents and configuration, pending queues and UI before authorizing state replacement. Cancel or stale discard consent retains work; explicit save and lease checks are distinct from native close delivery.
+    // Observable (CHECK_FALSE): doc->is_dirty().
     TEST_CASE("Clean retained model with externally changed source blocks exit save and supports cancel") {
         FrameFixture f;f.frame();f.frame();auto& state=f.startup.f.state;
         auto& engine=f.startup.f.engine;engine.is_running(true);
@@ -1999,6 +2244,8 @@ TEST_SUITE("CRI077h3d2_Exit") {
 
 TEST_SUITE("CRI077h3d3_RealmMenu") {
     using namespace EditorCri;
+    // QA-006 teaching: Authored workspace selection resolves the project, file format, captured source/GUID and strict graph before binding/staging preview. Explicit external selection has precedence but must not rewrite declared startup or session metadata. Rejected or changed input preserves a usable previous workspace.
+    // Observable (REQUIRE_FALSE): ctx->realm_is_dirty.
     TEST_CASE("Actual File menu creates a new Realm and routes first Save to Save As") {
         StateMenuActionFixture f;
         auto& state=f.startup.f.state;
@@ -2048,6 +2295,8 @@ TEST_SUITE("CRI077h3d3_RealmMenu") {
         CHECK(w->active_document()==doc);CHECK(w->size()==2);
     }
 
+    // QA-006 teaching: Project configuration and authored document persistence are separately gated commands. Verify the selected file/form, dirty-state and failure result; saving one artifact does not authorize saving or discarding other work.
+    // Observable (CHECK_FALSE): first->is_dirty().
     TEST_CASE("Actual File Save All and close confirmation preserve independent unsaved work") {
         StateMenuActionFixture f;auto& state=f.startup.f.state;
         auto frame=[&]{f.gui.frame([&]{state.update(.016f);});};
@@ -2090,6 +2339,8 @@ TEST_SUITE("CRI077h3d3_RealmMenu") {
         CHECK(state.realm_open_status_for_testing().find("unknown Realm document ID")!=std::string::npos);
     }
 
+    // QA-006 teaching: Exit/close resolves current documents and configuration, pending queues and UI before authorizing state replacement. Cancel or stale discard consent retains work; explicit save and lease checks are distinct from native close delivery.
+    // Observable (CHECK): state.realm_open_status_for_testing().find("changed since discard")!=std::string::npos.
     TEST_CASE("Discard confirmation rejects edits arriving after consent and allows explicit retry") {
         StateMenuActionFixture f;auto& state=f.startup.f.state;
         auto frame=[&]{f.gui.frame([&]{state.update(.016f);});};
@@ -2118,6 +2369,8 @@ TEST_SUITE("CRI077h3d3_RealmMenu") {
 }
 
 TEST_SUITE("CRI077h3d3_RealmMenu") {
+    // QA-006 teaching: Authored workspace selection resolves the project, file format, captured source/GUID and strict graph before binding/staging preview. Explicit external selection has precedence but must not rewrite declared startup or session metadata. Rejected or changed input preserves a usable previous workspace.
+    // Observable (CHECK_FALSE): first->is_dirty().
     TEST_CASE("New Realm modal is rendered and actual Cancel button leaves workspace unchanged") {
         StateMenuActionFixture f;auto& state=f.startup.f.state;
         auto frame=[&]{f.gui.frame([&]{state.update(.016f);});};
@@ -2141,6 +2394,8 @@ TEST_SUITE("CRI077h3d3_RealmMenu") {
 
 TEST_SUITE("CRI077h3d4a_SessionExit") {
     using namespace EditorCri;
+    // QA-006 teaching: Exit/close resolves current documents and configuration, pending queues and UI before authorizing state replacement. Cancel or stale discard consent retains work; explicit save and lease checks are distinct from native close delivery.
+    // Observable (CHECK_FALSE): mirror->get_selected_entity_id_for_testing().is_valid().
     TEST_CASE("Explicit Editor exit detaches subscribers and targets before fresh session on same services") {
         FrameFixture f;f.frame();f.frame();
         auto& startup=f.startup;auto& state=startup.f.state;
@@ -2192,6 +2447,8 @@ TEST_SUITE("CRI077h3d4a_SessionExit") {
 
 TEST_SUITE("CRI077h3d4c_CloseProject") {
     using namespace EditorCri;
+    // QA-006 teaching: Exit/close resolves current documents and configuration, pending queues and UI before authorizing state replacement. Cancel or stale discard consent retains work; explicit save and lease checks are distinct from native close delivery.
+    // Observable (CHECK): state.exit_status_for_testing().find("Documents changed")!=std::string::npos.
     TEST_CASE("Actual File Close Project checks exact retained edits and cancels without exiting") {
         Salix::Engine engine;StateMenuActionFixture f(&engine);
         auto& state=f.startup.f.state;
@@ -2219,6 +2476,8 @@ TEST_SUITE("CRI077h3d4c_CloseProject") {
         CHECK(read_text("Assets/Realms/start.yaml")==original);
     }
 
+    // QA-006 teaching: Exit/close resolves current documents and configuration, pending queues and UI before authorizing state replacement. Cancel or stale discard consent retains work; explicit save and lease checks are distinct from native close delivery.
+    // Observable (CHECK_FALSE): first->is_dirty().
     TEST_CASE("Close Project Save All failure retains inactive edits and unnamed document") {
         Salix::Engine engine;GuiFrame gui;StartupFixture startup;
         startup.f.init.engine=&engine;
@@ -2250,6 +2509,8 @@ TEST_SUITE("CRI077h3d4c_CloseProject") {
         CHECK(engine.is_running());CHECK(w->size()==2);
     }
 
+    // QA-006 teaching: Exit/close resolves current documents and configuration, pending queues and UI before authorizing state replacement. Cancel or stale discard consent retains work; explicit save and lease checks are distinct from native close delivery.
+    // Observable (CHECK_FALSE): engine.is_running().
     TEST_CASE("Engine rejection of clean Close Project never stops or detaches the Editor") {
         Salix::Engine engine;GuiFrame gui;StartupFixture startup;
         startup.f.init.engine=&engine;
@@ -2279,6 +2540,8 @@ TEST_SUITE("CRI077h3d4c_CloseProject") {
 
 TEST_SUITE("CRI077h3d4c_CloseProject") {
     using namespace EditorCri;
+    // QA-006 teaching: Exit/close resolves current documents and configuration, pending queues and UI before authorizing state replacement. Cancel or stale discard consent retains work; explicit save and lease checks are distinct from native close delivery.
+    // Observable (CHECK): engine.is_running().
     TEST_CASE("Active Editor file dialog blocks Close Project request") {
         Salix::Engine engine;GuiFrame gui;StartupFixture startup;
         startup.f.init.engine=&engine;
@@ -2300,6 +2563,8 @@ TEST_SUITE("CRI077h3d4c_CloseProject") {
         CHECK_FALSE(engine.return_to_launcher_pending_for_testing());
     }
 
+    // QA-006 teaching: The EditorState fixture checks session/UI state and explicit command outcome, preserving borrowed service lifetime and separate authored/runtime data.
+    // Observable (CHECK): engine.get_mode()==EngineMode::Editor.
     TEST_CASE("Native OpenGL Editor returns to Launcher and opens a second authored project") {
         namespace fs=std::filesystem;
         TempRealm first,second;
@@ -2448,6 +2713,8 @@ TEST_SUITE("CRI077h3d4c_CloseProject") {
 
 TEST_SUITE("CRI077h3d5_WorkspaceSession") {
     using namespace EditorCri;
+    // QA-006 teaching: Entry validates borrowed engine services, native renderer type, configuration and source/log prerequisites before creating a session. A rejected or unentered state must not perform frame/panel work; fixture verifies the specific dependency boundary.
+    // Observable (REQUIRE_FALSE): f.startup.f.engine.is_running().
     TEST_CASE("Saved Realm list and active source restore on fresh Editor entry without changing startup descriptor") {
         FrameFixture f;f.frame();f.frame();
         auto& state=f.startup.f.state;auto* ctx=f.context();
@@ -2501,6 +2768,8 @@ TEST_SUITE("CRI077h3d5_WorkspaceSession") {
         reopened.on_exit();
     }
 
+    // QA-006 teaching: Exit/close resolves current documents and configuration, pending queues and UI before authorizing state replacement. Cancel or stale discard consent retains work; explicit save and lease checks are distinct from native close delivery.
+    // Observable (REQUIRE_FALSE): f.startup.f.engine.is_running().
     TEST_CASE("Discard retains saved paths but not unnamed documents or discarded data") {
         FrameFixture f;f.frame();f.frame();auto& state=f.startup.f.state;auto* ctx=f.context();
         const auto* w=state.realm_workspace_for_testing();REQUIRE(w);
@@ -2527,6 +2796,8 @@ TEST_SUITE("CRI077h3d5_WorkspaceSession") {
         reopened.on_exit();
     }
 
+    // QA-006 teaching: The EditorState fixture checks session/UI state and explicit command outcome, preserving borrowed service lifetime and separate authored/runtime data.
+    // Observable (CHECK): fallback->size()==1.
     TEST_CASE("Malformed preference falls back; missing entries skip and preserve valid order") {
         FrameFixture f;auto& state=f.startup.f.state;
         auto root=std::filesystem::current_path();
@@ -2557,6 +2828,8 @@ TEST_SUITE("CRI077h3d5_WorkspaceSession") {
 
 TEST_SUITE("CRI078a2_SaveProject") {
     using namespace EditorCri;
+    // QA-006 teaching: Project configuration and authored document persistence are separately gated commands. Verify the selected file/form, dirty-state and failure result; saving one artifact does not authorize saving or discarding other work.
+    // Observable (CHECK_FALSE): first->is_dirty().
     TEST_CASE("File Save Project saves configuration and inactive dirty Realm without touching preferences") {
         StateMenuActionFixture f;auto& state=f.startup.f.state;
         auto frame=[&]{f.gui.frame([&]{state.update(.016f);});};
@@ -2595,6 +2868,8 @@ TEST_SUITE("CRI078a2_SaveProject") {
         CHECK(read_text("fixture.salixproj")==descriptor);
     }
 
+    // QA-006 teaching: Project configuration and authored document persistence are separately gated commands. Verify the selected file/form, dirty-state and failure result; saving one artifact does not authorize saving or discarding other work.
+    // Observable (CHECK_FALSE): first->is_dirty().
     TEST_CASE("Save Project collects multiple inactive and active unnamed destinations and cancel writes nothing") {
         StateMenuActionFixture f;auto& state=f.startup.f.state;
         auto frame=[&]{f.gui.frame([&]{state.update(.016f);});};
@@ -2637,6 +2912,8 @@ TEST_SUITE("CRI078a2_SaveProject") {
         CHECK_FALSE(std::filesystem::exists("fixture.salixproj.editor-workspace"));
     }
 
+    // QA-006 teaching: Editor frame owns the order of pending edits, synchronization, event delivery and panel presentation. Actions must use the active context/identity and the correct render capability; headless UI/probe observations are not full-process or native pixel acceptance.
+    // Observable (CHECK_FALSE): first->is_dirty().
     TEST_CASE("Realm failure retains dirty work and defers descriptor publication; retry uses saved baselines") {
         StateMenuActionFixture f;auto& state=f.startup.f.state;
         auto frame=[&]{f.gui.frame([&]{state.update(.016f);});};
@@ -2663,6 +2940,8 @@ TEST_SUITE("CRI078a2_SaveProject") {
         CHECK_FALSE(second->is_dirty());CHECK(read_text("fixture.salixproj").find("Pending config")!=std::string::npos);
     }
 
+    // QA-006 teaching: Authored workspace selection resolves the project, file format, captured source/GUID and strict graph before binding/staging preview. Explicit external selection has precedence but must not rewrite declared startup or session metadata. Rejected or changed input preserves a usable previous workspace.
+    // Observable (CHECK_FALSE): w->active_document()->is_dirty().
     TEST_CASE("External descriptor edit reports incomplete even when all Realms are successfully saved") {
         StateMenuActionFixture f;auto& state=f.startup.f.state;
         auto frame=[&]{f.gui.frame([&]{state.update(.016f);});};
@@ -2686,6 +2965,8 @@ TEST_SUITE("CRI078a2_SaveProject") {
 
 TEST_SUITE("CRI078b1_OpenProject") {
     using namespace EditorCri;
+    // QA-006 teaching: Personal layout/preferences and project selection are distinct from authored Realm data. Picker actions are validated before replacing a project; cancellation or failed publication must leave current work.
+    // Observable (CHECK): f.startup.f.gui.shown_dialog=="EditorChooseExistingProject".
     TEST_CASE("Editor File Open Project picker cancels and rejects invalid or already open targets without losing work") {
         Salix::Engine engine;StateMenuActionFixture f(&engine);
         auto& state=f.startup.f.state;
@@ -2725,6 +3006,8 @@ TEST_SUITE("CRI078b1_OpenProject") {
         CHECK(read_text("Assets/Realms/start.yaml")==original);
     }
 
+    // QA-006 teaching: Project configuration and authored document persistence are separately gated commands. Verify the selected file/form, dirty-state and failure result; saving one artifact does not authorize saving or discarding other work.
+    // Observable (CHECK): state.realm_open_status_for_testing().find("Save Project")!=std::string::npos.
     TEST_CASE("Open Project rejects unsaved configuration and preserves it for explicit Save Project") {
         Salix::Engine engine;GuiFrame gui;StartupFixture startup;
         startup.f.init.engine=&engine;startup.enter();engine.is_running(true);
@@ -2740,6 +3023,8 @@ TEST_SUITE("CRI078b1_OpenProject") {
         CHECK(ctx->project_config.project_data.project_name=="Unsaved config");
         CHECK(read_text("fixture.salixproj")==original);CHECK(engine.is_running());
     }
+    // QA-006 teaching: The EditorState fixture checks session/UI state and explicit command outcome, preserving borrowed service lifetime and separate authored/runtime data.
+    // Observable (REQUIRE_FALSE): editor->realm_workspace_for_testing()->active_document()->is_dirty().
     TEST_CASE("Native OpenGL Editor switches project after cancel, failed save and late invalidation") {
         namespace fs=std::filesystem;
         TempRealm first,second,storage;
@@ -2989,6 +3274,8 @@ TEST_SUITE("CRI078b1_OpenProject") {
 
 TEST_SUITE("CRI078b1c_Preferences") {
     using namespace EditorCri;
+    // QA-006 teaching: Authored workspace selection resolves the project, file format, captured source/GUID and strict graph before binding/staging preview. Explicit external selection has precedence but must not rewrite declared startup or session metadata. Rejected or changed input preserves a usable previous workspace.
+    // Observable (CHECK): state.get_context_for_testing()==context.
     TEST_CASE("Editor Edit Preferences opens shared storage window without changing project or Realm") {
         StateMenuActionFixture f;
         auto& state=f.startup.f.state;
@@ -3009,6 +3296,8 @@ TEST_SUITE("CRI078b1c_Preferences") {
 
 TEST_SUITE("CRI078b2_PersonalLayout") {
     using namespace EditorCri;
+    // QA-006 teaching: Personal layout/preferences and project selection are distinct from authored Realm data. Picker actions are validated before replacing a project; cancellation or failed publication must leave current work.
+    // Observable (CHECK): read_text(current.string())==original.
     TEST_CASE("Editor restores and saves personal layout using injected storage independently of project layout") {
         namespace fs=std::filesystem;
         // Manager must outlive the EditorState and its explicit exit.
@@ -3055,6 +3344,8 @@ TEST_SUITE("CRI078b2_PersonalLayout") {
 
 TEST_SUITE("CRI078b3_NewProject") {
     using namespace EditorCri;
+    // QA-006 teaching: Personal layout/preferences and project selection are distinct from authored Realm data. Picker actions are validated before replacing a project; cancellation or failed publication must leave current work.
+    // Observable (CHECK): f.startup.f.gui.shown_dialog=="EditorChooseNewProjectLocation".
     TEST_CASE("Editor New Project picker cancellation and invalid selections retain current work") {
         Salix::Engine engine;StateMenuActionFixture f(&engine);
         auto& state=f.startup.f.state;
@@ -3084,6 +3375,8 @@ TEST_SUITE("CRI078b3_NewProject") {
 
 TEST_SUITE("CRI078b4_ConfigurationProtection") {
     using namespace EditorCri;
+    // QA-006 teaching: Exit/close resolves current documents and configuration, pending queues and UI before authorizing state replacement. Cancel or stale discard consent retains work; explicit save and lease checks are distinct from native close delivery.
+    // Observable (CHECK_FALSE): engine.is_running().
     TEST_CASE("File Exit retains modified configuration and permits explicit Save Project then exit") {
         StateMenuActionFixture f;auto& state=f.startup.f.state;
         auto frame=[&]{f.gui.frame([&]{state.update(.016f);});};
@@ -3111,6 +3404,8 @@ TEST_SUITE("CRI078b4_ConfigurationProtection") {
         CHECK(read_text("Assets/Realms/start.yaml")==realm);
     }
 
+    // QA-006 teaching: Exit/close resolves current documents and configuration, pending queues and UI before authorizing state replacement. Cancel or stale discard consent retains work; explicit save and lease checks are distinct from native close delivery.
+    // Observable (REQUIRE_FALSE): workspace->active_document()->is_dirty().
     TEST_CASE("Close Project and native close reject unsaved configuration even when Realms are clean") {
         Salix::Engine engine;StateMenuActionFixture f(&engine);
         auto& state=f.startup.f.state;
@@ -3137,6 +3432,8 @@ TEST_SUITE("CRI078b4_ConfigurationProtection") {
         CHECK_FALSE(engine.return_to_launcher_pending_for_testing());
     }
 
+    // QA-006 teaching: Exit/close resolves current documents and configuration, pending queues and UI before authorizing state replacement. Cancel or stale discard consent retains work; explicit save and lease checks are distinct from native close delivery.
+    // Observable (CHECK_FALSE): state.realm_workspace_for_testing()->active_document()->is_dirty().
     TEST_CASE("Late configuration change invalidates Realm discard consent and failed Save Project retains config") {
         Salix::Engine engine;StateMenuActionFixture f(&engine);
         auto& state=f.startup.f.state;
@@ -3176,6 +3473,8 @@ TEST_SUITE("CRI078b4_ConfigurationProtection") {
 
 TEST_SUITE("CRI078b5_SaveWorkspace") {
     using namespace EditorCri;
+    // QA-006 teaching: Workspace persistence records saved document references and active selection only; unsaved authored work remains separate. Publication requires a stable session and no pending interactions; errors must retain live work.
+    // Observable (CHECK_FALSE): restored->active_document()->is_dirty().
     TEST_CASE("File Save Workspace stores named references and active selection without saving authored changes") {
         namespace fs=std::filesystem;
         StateMenuActionFixture f;
@@ -3235,6 +3534,8 @@ TEST_SUITE("CRI078b5_SaveWorkspace") {
         reopened.on_exit();
     }
 
+    // QA-006 teaching: Exit/close resolves current documents and configuration, pending queues and UI before authorizing state replacement. Cancel or stale discard consent retains work; explicit save and lease checks are distinct from native close delivery.
+    // Observable (CHECK): status.find("Omitted unnamed Realm")!=std::string::npos.
     TEST_CASE("Save Workspace reports unnamed and changed sources as omissions without discarding them") {
         namespace fs=std::filesystem;
         StateMenuActionFixture f;auto& state=f.startup.f.state;
@@ -3261,6 +3562,8 @@ TEST_SUITE("CRI078b5_SaveWorkspace") {
         CHECK_FALSE(fs::exists("Assets/Realms/Unsaved.yaml"));
     }
 
+    // QA-006 teaching: The EditorState fixture checks session/UI state and explicit command outcome, preserving borrowed service lifetime and separate authored/runtime data.
+    // Observable (CHECK): state.realm_save_status_for_testing().find("Save Workspace rejected:")==0.
     TEST_CASE("Save Workspace reports publication failure without modifying live work or obstructing directory") {
         namespace fs=std::filesystem;
         StateMenuActionFixture f;auto& state=f.startup.f.state;
@@ -3287,6 +3590,8 @@ TEST_SUITE("CRI078b5_SaveWorkspace") {
 
 TEST_SUITE("CRI078b6_WorkspacePreferences") {
     using namespace EditorCri;
+    // QA-006 teaching: Workspace persistence records saved document references and active selection only; unsaved authored work remains separate. Publication requires a stable session and no pending interactions; errors must retain live work.
+    // Observable (REQUIRE_FALSE): f.startup.f.engine.is_running().
     TEST_CASE("Disabled automatic workspace policy keeps explicit snapshot and starts at declared Realm until reenabled") {
         namespace fs=std::filesystem;
         TempRealm storage;
@@ -3336,6 +3641,8 @@ TEST_SUITE("CRI078b6_WorkspacePreferences") {
 
 TEST_SUITE("CRI078c2_EditorState") {
     using namespace EditorCri;
+    // QA-006 teaching: Authored workspace selection resolves the project, file format, captured source/GUID and strict graph before binding/staging preview. Explicit external selection has precedence but must not rewrite declared startup or session metadata. Rejected or changed input preserves a usable previous workspace.
+    // Observable (CHECK_FALSE): doc->is_dirty().
     TEST_CASE("Actual menu creates a native YAML Realm and restores its saved identity") {
         namespace fs=std::filesystem;
         StateMenuActionFixture f;
@@ -3382,6 +3689,8 @@ TEST_SUITE("CRI078c2_EditorState") {
         reopened.on_exit();
     }
 
+    // QA-006 teaching: Authored workspace selection resolves the project, file format, captured source/GUID and strict graph before binding/staging preview. Explicit external selection has precedence but must not rewrite declared startup or session metadata. Rejected or changed input preserves a usable previous workspace.
+    // Observable (CHECK_FALSE): w->active_document()->is_dirty().
     TEST_CASE("Declared native starting Realm binds strict authored model and captured GUID") {
         namespace fs=std::filesystem;
         GuiFrame gui;StartupFixture s;
@@ -3412,6 +3721,8 @@ TEST_SUITE("CRI078c2_EditorState") {
         CHECK(read_text("Assets/Realms/start.rlmy")==*bytes);
     }
 
+    // QA-006 teaching: Authored workspace selection resolves the project, file format, captured source/GUID and strict graph before binding/staging preview. Explicit external selection has precedence but must not rewrite declared startup or session metadata. Rejected or changed input preserves a usable previous workspace.
+    // Observable (CHECK): s.f.state.get_context_for_testing()==nullptr.
     TEST_CASE("Malformed native starting graph rejects before Editor context construction") {
         GuiFrame gui;StartupFixture s;
         const auto root_before=Salix::g_project_root_path;
@@ -3439,6 +3750,8 @@ TEST_SUITE("CRI078c2_EditorState") {
 
 TEST_SUITE("CRI078c3_EditorState") {
     using namespace EditorCri;
+    // QA-006 teaching: Authored workspace selection resolves the project, file format, captured source/GUID and strict graph before binding/staging preview. Explicit external selection has precedence but must not rewrite declared startup or session metadata. Rejected or changed input preserves a usable previous workspace.
+    // Observable (CHECK_FALSE): doc->is_dirty().
     TEST_CASE("Actual menu creates a native binary Realm and restores its saved identity") {
         namespace fs=std::filesystem;
         StateMenuActionFixture f;
@@ -3485,6 +3798,8 @@ TEST_SUITE("CRI078c3_EditorState") {
         reopened.on_exit();
     }
 
+    // QA-006 teaching: Authored workspace selection resolves the project, file format, captured source/GUID and strict graph before binding/staging preview. Explicit external selection has precedence but must not rewrite declared startup or session metadata. Rejected or changed input preserves a usable previous workspace.
+    // Observable (CHECK_FALSE): w->active_document()->is_dirty().
     TEST_CASE("Declared binary starting Realm binds strict authored model and captured GUID") {
         namespace fs=std::filesystem;
         GuiFrame gui;StartupFixture s;
@@ -3515,6 +3830,8 @@ TEST_SUITE("CRI078c3_EditorState") {
         CHECK(read_text("Assets/Realms/start.rlm")==*bytes);
     }
 
+    // QA-006 teaching: Authored workspace selection resolves the project, file format, captured source/GUID and strict graph before binding/staging preview. Explicit external selection has precedence but must not rewrite declared startup or session metadata. Rejected or changed input preserves a usable previous workspace.
+    // Observable (CHECK): s.f.state.get_context_for_testing()==nullptr.
     TEST_CASE("Malformed binary starting graph rejects before Editor context construction") {
         GuiFrame gui;StartupFixture s;
         const auto root_before=Salix::g_project_root_path;
@@ -3542,6 +3859,8 @@ TEST_SUITE("CRI078c3_EditorState") {
 
 TEST_SUITE("CRI078c4_EditorState") {
     using namespace EditorCri;
+    // QA-006 teaching: Authored workspace selection resolves the project, file format, captured source/GUID and strict graph before binding/staging preview. Explicit external selection has precedence but must not rewrite declared startup or session metadata. Rejected or changed input preserves a usable previous workspace.
+    // Observable (CHECK_FALSE): w->active_document()->is_dirty().
     TEST_CASE("Explicit external binary Realm becomes active without changing declared startup") {
         namespace fs=std::filesystem;
         GuiFrame gui;StartupFixture s;
@@ -3567,6 +3886,8 @@ TEST_SUITE("CRI078c4_EditorState") {
         CHECK(read_text("Assets/Realms/start.yaml")==startup);
         CHECK(read_text("Assets/Realms/Other.realm")==*bytes);
     }
+    // QA-006 teaching: Authored workspace selection resolves the project, file format, captured source/GUID and strict graph before binding/staging preview. Explicit external selection has precedence but must not rewrite declared startup or session metadata. Rejected or changed input preserves a usable previous workspace.
+    // Observable (CHECK_FALSE): w->active_document()->is_dirty().
     TEST_CASE("Explicit external native YAML Realm activates with its GUID and leaves authored sources unchanged") {
         namespace fs=std::filesystem;
         GuiFrame gui;StartupFixture s;
@@ -3595,6 +3916,8 @@ TEST_SUITE("CRI078c4_EditorState") {
         CHECK(read_text("Assets/Realms/start.yaml")==startup);
         CHECK(read_text("Assets/Realms/Other.realmy")==*bytes);
     }
+    // QA-006 teaching: Authored workspace selection resolves the project, file format, captured source/GUID and strict graph before binding/staging preview. Explicit external selection has precedence but must not rewrite declared startup or session metadata. Rejected or changed input preserves a usable previous workspace.
+    // Observable (CHECK): w->active_document()->source_path().filename()=="start.yaml".
     TEST_CASE("Malformed native YAML graph is rejected after preflight while the declared workspace remains usable") {
         namespace fs=std::filesystem;
         GuiFrame gui;StartupFixture s;
@@ -3619,6 +3942,8 @@ TEST_SUITE("CRI078c4_EditorState") {
         CHECK(read_text("Assets/Realms/Malformed.realmy")==*malformed);
     }
 
+    // QA-006 teaching: Authored workspace selection resolves the project, file format, captured source/GUID and strict graph before binding/staging preview. Explicit external selection has precedence but must not rewrite declared startup or session metadata. Rejected or changed input preserves a usable previous workspace.
+    // Observable (CHECK): w->active_document()->source_path().filename()=="start.yaml".
     TEST_CASE("External Realm replaced after preflight is rejected without disturbing the startup Realm") {
         namespace fs=std::filesystem;
         GuiFrame gui;StartupFixture s;
@@ -3646,6 +3971,8 @@ TEST_SUITE("CRI078c4_EditorState") {
         CHECK(read_text("Assets/Realms/Changed.realmy")==corrupted);
     }
 
+    // QA-006 teaching: Authored workspace selection resolves the project, file format, captured source/GUID and strict graph before binding/staging preview. Explicit external selection has precedence but must not rewrite declared startup or session metadata. Rejected or changed input preserves a usable previous workspace.
+    // Observable (CHECK_FALSE): w->active_document()->is_dirty().
     TEST_CASE("External legacy authored YAML with realm suffix opens without conversion or descriptor changes") {
         namespace fs=std::filesystem;
         GuiFrame gui;StartupFixture s;
@@ -3669,6 +3996,8 @@ TEST_SUITE("CRI078c4_EditorState") {
         CHECK(read_text("Assets/Realms/Legacy.realm")==legacy);
     }
 
+    // QA-006 teaching: Authored workspace selection resolves the project, file format, captured source/GUID and strict graph before binding/staging preview. Explicit external selection has precedence but must not rewrite declared startup or session metadata. Rejected or changed input preserves a usable previous workspace.
+    // Observable (CHECK): w->active_document()->source_path().filename()=="start.yaml".
     TEST_CASE("External malformed graph preserves the usable declared workspace") {
         namespace fs=std::filesystem;
         GuiFrame gui;StartupFixture s;
@@ -3689,6 +4018,8 @@ TEST_SUITE("CRI078c4_EditorState") {
 
 TEST_SUITE("CRI078c4_ExternalWorkspacePrecedence") {
     using namespace EditorCri;
+    // QA-006 teaching: Workspace persistence records saved document references and active selection only; unsaved authored work remains separate. Publication requires a stable session and no pending interactions; errors must retain live work.
+    // Observable (CHECK): workspace->active_document()->source_path().filename()=="Chosen.yaml".
     TEST_CASE("Explicit external Realm wins over remembered active document without rewriting session") {
         namespace fs=std::filesystem;
         GuiFrame gui;StartupFixture s;
@@ -3711,6 +4042,8 @@ TEST_SUITE("CRI078c4_ExternalWorkspacePrecedence") {
         CHECK(read_text(session.string())==saved);
         CHECK(read_text("fixture.salixproj")==descriptor);
     }
+    // QA-006 teaching: Workspace persistence records saved document references and active selection only; unsaved authored work remains separate. Publication requires a stable session and no pending interactions; errors must retain live work.
+    // Observable (CHECK_FALSE): workspace->active_document()->is_dirty().
     TEST_CASE("Explicit native YAML takes precedence over restored workspace without rewriting it") {
         namespace fs=std::filesystem;
         GuiFrame gui;StartupFixture s;

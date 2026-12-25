@@ -1,3 +1,4 @@
+// QA-006 suite contract: Designer borrows editor context/preview realm and owns an offscreen target. Allocation must succeed before replacing the old target or changing projection/viewport; failed allocation is retryable. Authored events resolve stable IDs and update preview only within the appropriate data mode. Planar authoring shares resolved geometry, keeps editable unsupported content and reports incompleteness, picks reverse stable draw order by geometry rather than texture alpha, and restricts gizmo edits to permitted fields. Mock/probe and headless ImGui/ImGuizmo interaction checks differ from native pixels.
 // Tests for Editor/panels/RealmDesignerPanel.
 #include "../fixtures/HeadlessGuiFixtures.h"
 #include <cfloat>
@@ -21,58 +22,84 @@ struct DesignerFixture { PanelContext c; RealmDesignerPanel panel; DesignerFixtu
 };
 }
 TEST_SUITE("EditorCRI002_RealmDesignerPanel") {
+    // QA-006 teaching: Preview rendering needs the appropriate offscreen/spatial capability and valid target. Resize allocates replacement first, then updates viewport/projection; failure retains the old target and remains retryable. Verify the fixture's target ID/calls rather than infer rendered pixels.
+    // Observable (CHECK_FALSE): p.is_locked().
     TEST_CASE("CRI002 RealmDesignerPanel: default identity framebuffer and viewport") {
         RealmDesignerPanel p; CHECK(p.get_name()=="Realm Designer"); CHECK(p.get_framebuffer_id()==0); CHECK(p.get_viewport_size().x==1280); CHECK(p.get_viewport_size().y==720); CHECK(p.get_visibility()); CHECK_FALSE(p.is_locked());
     }
 
+    // QA-006 teaching: Preview rendering needs the appropriate offscreen/spatial capability and valid target. Resize allocates replacement first, then updates viewport/projection; failure retains the old target and remains retryable. Verify the fixture's target ID/calls rather than infer rendered pixels.
+    // Observable (CHECK): p.get_framebuffer_id()==0.
     TEST_CASE("CRI002 RealmDesignerPanel: missing renderer prevents preview creation") {
         PanelContext c; c.init.renderer=nullptr; RealmDesignerPanel p; p.initialize(&c.ctx); CHECK(p.get_framebuffer_id()==0); CHECK(c.renderer.creates==0); CHECK(c.ctx.preview_realm==nullptr);
     }
 
+    // QA-006 teaching: Preview rendering needs the appropriate offscreen/spatial capability and valid target. Resize allocates replacement first, then updates viewport/projection; failure retains the old target and remains retryable. Verify the fixture's target ID/calls rather than infer rendered pixels.
+    // Observable (CHECK): f.panel.get_framebuffer_id()==73.
     TEST_CASE("CRI002 RealmDesignerPanel: initializes framebuffer and preview with requested dimensions") {
         DesignerFixture f; CHECK(f.panel.get_framebuffer_id()==73); CHECK(f.c.renderer.creates==1); CHECK(f.c.renderer.width==1280); CHECK(f.c.renderer.height==720); REQUIRE(f.c.ctx.preview_realm); CHECK(f.c.ctx.preview_realm->get_name()=="Preview");
     }
 
+    // QA-006 teaching: Preview rendering needs the appropriate offscreen/spatial capability and valid target. Resize allocates replacement first, then updates viewport/projection; failure retains the old target and remains retryable. Verify the fixture's target ID/calls rather than infer rendered pixels.
+    // Observable (CHECK): p.get_framebuffer_id()==0.
     TEST_CASE("CRI002 RealmDesignerPanel: failed framebuffer creation reported as zero") {
         PanelContext c; c.renderer.result=0; RealmDesignerPanel p; p.initialize(&c.ctx); CHECK(p.get_framebuffer_id()==0); CHECK(c.renderer.creates==1);
     }
 
+    // QA-006 teaching: Preview rendering needs the appropriate offscreen/spatial capability and valid target. Resize allocates replacement first, then updates viewport/projection; failure retains the old target and remains retryable. Verify the fixture's target ID/calls rather than infer rendered pixels.
+    // Observable (CHECK_FALSE): f.panel.is_locked().
     TEST_CASE("CRI002 RealmDesignerPanel: hidden render does not start render pass") {
         DesignerFixture f; f.panel.lock(); f.panel.set_visibility(false); f.panel.on_render(); f.panel.on_gui_update(); CHECK(f.c.renderer.begins==0); CHECK(f.panel.is_locked()); f.panel.unlock(); CHECK_FALSE(f.panel.is_locked());
     }
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK): f.live(11)->get_name()=="Root".
     TEST_CASE("CRI002 RealmDesignerPanel: root addition instantiates the authored identity") {
         DesignerFixture f; f.add(11); REQUIRE(f.live(11)); CHECK(f.live(11)->get_name()=="Root"); CHECK(f.live(11)->get_transform()!=nullptr);
     }
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK_FALSE): f.c.events.is_queue_empty().
     TEST_CASE("CRI002 RealmDesignerPanel: entity added as child is linked to live parent") {
         DesignerFixture f; f.add(11); auto a=entity(12,"Child"); a.parent_id=id(11); OnEntityAddedEvent e(a); f.panel.on_event(e); REQUIRE(f.live(12)); CHECK(f.live(12)->get_parent()==f.live(11)); CHECK_FALSE(f.c.events.is_queue_empty());
     }
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK): f.live(12)->get_parent()==f.live(11).
     TEST_CASE("CRI002 RealmDesignerPanel: family creation establishes parent links") {
         DesignerFixture f; auto a=entity(11,"Parent"); auto b=entity(12,"Child"); b.parent_id=id(11); OnEntityFamilyAddedEvent e({a,b}); f.panel.on_event(e); REQUIRE(f.live(11)); REQUIRE(f.live(12)); CHECK(f.live(12)->get_parent()==f.live(11));
     }
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK): t->get_position().x==doctest::Approx(3).
     TEST_CASE("CRI002 RealmDesignerPanel: property event mutates preview transform but live mode ignores it") {
         DesignerFixture f; f.add(11); auto* e=f.live(11); REQUIRE(e); auto* t=e->get_transform(); REQUIRE(t); PropertyValueChangedEvent event(id(11),t->get_id(),"Transform","position",Vector3(3,4,5)); f.panel.on_event(event); CHECK(t->get_position().x==doctest::Approx(3)); f.c.ctx.data_mode=EditorDataMode::Live; PropertyValueChangedEvent other(id(11),t->get_id(),"Transform","position",Vector3(9,9,9)); f.panel.on_event(other); CHECK(t->get_position().x==doctest::Approx(3));
     }
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK): live->get_all_elements().size()==n.
     TEST_CASE("CRI002 RealmDesignerPanel: unknown component and absent parent do not add elements") {
         DesignerFixture f; f.add(11); auto* live=f.live(11); REQUIRE(live); auto n=live->get_all_elements().size(); OnElementAddedEvent unknown(id(11),element("CRI002_Unknown",80)); f.panel.on_event(unknown); OnElementAddedEvent absent(id(99),element("Transform",81)); f.panel.on_event(absent); CHECK(live->get_all_elements().size()==n); CHECK(live->get_element_by_id(id(80))==nullptr);
     }
 }
 
 TEST_SUITE("EditorCRI005_RealmDesignerPanel") {
+    // QA-006 teaching: Preview rendering needs the appropriate offscreen/spatial capability and valid target. Resize allocates replacement first, then updates viewport/projection; failure retains the old target and remains retryable. Verify the fixture's target ID/calls rather than infer rendered pixels.
+    // Observable (CHECK): c.renderer.creates==0.
     TEST_CASE("CRI005 RealmDesignerPanel: missing GUI prevents framebuffer and preview creation") {
         PanelContext c; c.ctx.gui=nullptr; RealmDesignerPanel p; p.initialize(&c.ctx);
         CHECK(c.renderer.creates==0); CHECK(c.ctx.preview_realm==nullptr);
     }
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK): f.live(12)->get_parent()==nullptr.
     TEST_CASE("CRI005 RealmDesignerPanel: child event with missing parent does not dispatch invalid hierarchy") {
         DesignerFixture f; auto a=entity(12,"Orphan"); a.parent_id=id(99);
         OnChildEntityAddedEvent e(a); f.panel.on_event(e);
         REQUIRE(f.live(12)); CHECK(f.live(12)->get_parent()==nullptr);
         CHECK(f.c.events.is_queue_empty());
     }
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK_FALSE): f.c.events.is_queue_empty().
     TEST_CASE("CRI005 RealmDesignerPanel: child event with valid parent retains hierarchy notification") {
         DesignerFixture f; f.c.ctx.preview_realm->create_entity(id(11),"Parent");
         auto a=entity(12,"Child"); a.parent_id=id(11);
@@ -88,42 +115,62 @@ TEST_SUITE("EditorCRI005_RealmDesignerPanel") {
 #include <Salix/ecs/BoxCollider.h>
 
 TEST_SUITE("EditorCRI006_RealmDesignerPanel") {
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK_FALSE): f.c.events.is_queue_empty().
     TEST_CASE("CRI006 RealmDesignerPanel: reparent notification links existing preview objects") {
         DesignerFixture f; f.add(11); f.add(12); OnHierarchyChangedEvent e(id(12),id(11)); f.panel.on_event(e); REQUIRE(f.live(12)); CHECK(f.live(12)->get_parent()==f.live(11)); CHECK_FALSE(f.c.events.is_queue_empty());
     }
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK): f.live(12)->get_parent()==nullptr.
     TEST_CASE("CRI006 RealmDesignerPanel: release notification makes child a root") {
         DesignerFixture f; f.add(11); f.add(12); f.live(12)->set_parent(f.live(11)); OnHierarchyChangedEvent e(id(12),SimpleGuid::invalid()); f.panel.on_event(e); CHECK(f.live(12)->get_parent()==nullptr);
     }
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK): f.live(12)->get_parent()==f.live(11).
     TEST_CASE("CRI006 RealmDesignerPanel: family event resolves child before parent ordering") {
         DesignerFixture f; auto a=entity(11,"Parent"); auto b=entity(12,"Child"); b.parent_id=a.id; OnEntityFamilyAddedEvent e({b,a}); f.panel.on_event(e); REQUIRE(f.live(12)); CHECK(f.live(12)->get_parent()==f.live(11));
     }
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK): f.live(11)->get_parent()==nullptr.
     TEST_CASE("CRI006 RealmDesignerPanel: family with missing parent retains root") {
         DesignerFixture f; auto a=entity(11,"Orphan"); a.parent_id=id(99); OnEntityFamilyAddedEvent e({a}); f.panel.on_event(e); REQUIRE(f.live(11)); CHECK(f.live(11)->get_parent()==nullptr);
     }
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK_FALSE): f.live(12)->is_purged().
     TEST_CASE("CRI006 RealmDesignerPanel: purge event flags only requested independent entity") {
         DesignerFixture f; f.add(11); f.add(12); OnEntityPurgedEvent e(id(11)); f.panel.on_event(e); REQUIRE(f.live(11)); CHECK(f.live(11)->is_purged()); CHECK_FALSE(f.live(12)->is_purged());
     }
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK_FALSE): f.live(13)->is_purged().
     TEST_CASE("CRI006 RealmDesignerPanel: family purge ignores missing ID and flags present members") {
         DesignerFixture f; f.add(11); f.add(12); f.add(13); OnEntityFamilyPurgedEvent e({id(11),id(99),id(12)}); f.panel.on_event(e); CHECK(f.live(11)->is_purged()); CHECK(f.live(12)->is_purged()); CHECK_FALSE(f.live(13)->is_purged());
     }
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK_FALSE): f.c.events.is_queue_empty().
     TEST_CASE("CRI006 RealmDesignerPanel: valid new collider assigned authored ID") {
         DesignerFixture f; f.add(11); auto a=element("BoxCollider",91,"{}"); OnElementAddedEvent e(id(11),a); f.panel.on_event(e); REQUIRE(f.live(11)); auto* added=f.live(11)->get_element_by_id(id(91)); REQUIRE(added); CHECK(dynamic_cast<BoxCollider*>(added)!=nullptr); CHECK_FALSE(f.c.events.is_queue_empty());
     }
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK): t->get_position()==Vector3(1,2,3).
     TEST_CASE("CRI006 RealmDesignerPanel: unrecognised property leaves existing position unchanged") {
         DesignerFixture f; f.add(11); auto* t=f.live(11)->get_transform(); t->set_position(1,2,3); PropertyValueChangedEvent e(id(11),t->get_id(),"Transform","not_a_property",Vector3(7,8,9)); f.panel.on_event(e); CHECK(t->get_position()==Vector3(1,2,3));
     }
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK): t->get_position()==Vector3(1,2,3).
     TEST_CASE("CRI006 RealmDesignerPanel: missing entity and element property updates leave live state alone") {
         DesignerFixture f; f.add(11); auto* t=f.live(11)->get_transform(); t->set_position(1,2,3); PropertyValueChangedEvent a(id(99),t->get_id(),"Transform","position",Vector3(7,8,9)); PropertyValueChangedEvent b(id(11),id(99),"Transform","position",Vector3(7,8,9)); f.panel.on_event(a); f.panel.on_event(b); CHECK(t->get_position()==Vector3(1,2,3));
     }
 
+    // QA-006 teaching: Preview rendering needs the appropriate offscreen/spatial capability and valid target. Resize allocates replacement first, then updates viewport/projection; failure retains the old target and remains retryable. Verify the fixture's target ID/calls rather than infer rendered pixels.
+    // Observable (CHECK): f.panel.get_framebuffer_id()==73.
     TEST_CASE("CRI006 RealmDesignerPanel: unrelated event leaves framebuffer and realm intact") {
         DesignerFixture f; f.add(11); WindowResizeEvent e(20,30); f.panel.on_event(e); f.panel.on_gui_render(); CHECK(f.panel.get_framebuffer_id()==73); CHECK(f.live(11)!=nullptr); CHECK(f.c.renderer.begins==0);
     }
@@ -140,42 +187,62 @@ struct DesignerViewportFixture {
 };
 
 TEST_SUITE("EditorCRI007_RealmDesignerPanel") {
+    // QA-006 teaching: Preview rendering needs the appropriate offscreen/spatial capability and valid target. Resize allocates replacement first, then updates viewport/projection; failure retains the old target and remains retryable. Verify the fixture's target ID/calls rather than infer rendered pixels.
+    // Observable (CHECK): v.f.c.renderer.deletes>=1.
     TEST_CASE("CRI007 RealmDesignerPanel: viewport resize recreates framebuffer with positive dimensions") {
         DesignerViewportFixture v; v.f.c.renderer.result=74; v.frame(); CHECK(v.f.c.renderer.deletes>=1); CHECK(v.f.c.renderer.creates>=2); CHECK(v.f.panel.get_viewport_size().x>0); CHECK(v.f.panel.get_viewport_size().x<1280);
     }
 
+    // QA-006 teaching: Preview rendering needs the appropriate offscreen/spatial capability and valid target. Resize allocates replacement first, then updates viewport/projection; failure retains the old target and remains retryable. Verify the fixture's target ID/calls rather than infer rendered pixels.
+    // Observable (CHECK): v.camera.get_projection_matrix()[0][0]!=before.
     TEST_CASE("CRI007 RealmDesignerPanel: second viewport size changes camera projection") {
         DesignerViewportFixture v; v.frame(600,400); auto before=v.camera.get_projection_matrix()[0][0]; v.frame(800,300); CHECK(v.camera.get_projection_matrix()[0][0]!=before);
     }
 
+    // QA-006 teaching: Preview rendering needs the appropriate offscreen/spatial capability and valid target. Resize allocates replacement first, then updates viewport/projection; failure retains the old target and remains retryable. Verify the fixture's target ID/calls rather than infer rendered pixels.
+    // Observable (CHECK): calls[0]==1.
     TEST_CASE("CRI007 RealmDesignerPanel: YAML viewport drains sync commands in insertion order") {
         DesignerViewportFixture v; std::vector<int> calls; v.f.c.ctx.sync_queue.push_back([&]{calls.push_back(1);}); v.f.c.ctx.sync_queue.push_back([&]{calls.push_back(2);}); v.frame(); REQUIRE(calls.size()==2); CHECK(calls[0]==1); CHECK(calls[1]==2); CHECK(v.f.c.ctx.sync_queue.empty()); v.frame(); CHECK(calls.size()==2);
     }
 
+    // QA-006 teaching: Preview rendering needs the appropriate offscreen/spatial capability and valid target. Resize allocates replacement first, then updates viewport/projection; failure retains the old target and remains retryable. Verify the fixture's target ID/calls rather than infer rendered pixels.
+    // Observable (CHECK): calls==0.
     TEST_CASE("CRI007 RealmDesignerPanel: live viewport does not drain YAML sync commands") {
         DesignerViewportFixture v; v.f.c.ctx.data_mode=EditorDataMode::Live; int calls=0; v.f.c.ctx.sync_queue.push_back([&]{++calls;}); v.frame(); CHECK(calls==0); CHECK(v.f.c.ctx.sync_queue.size()==1);
     }
 
+    // QA-006 teaching: Preview rendering needs the appropriate offscreen/spatial capability and valid target. Resize allocates replacement first, then updates viewport/projection; failure retains the old target and remains retryable. Verify the fixture's target ID/calls rather than infer rendered pixels.
+    // Observable (CHECK): calls==0.
     TEST_CASE("CRI007 RealmDesignerPanel: hidden viewport does not resize or drain commands") {
         DesignerViewportFixture v; v.f.panel.set_visibility(false); int calls=0; v.f.c.ctx.sync_queue.push_back([&]{++calls;}); v.frame(); CHECK(calls==0); CHECK(v.f.c.renderer.creates==1);
     }
 
+    // QA-006 teaching: Preview rendering needs the appropriate offscreen/spatial capability and valid target. Resize allocates replacement first, then updates viewport/projection; failure retains the old target and remains retryable. Verify the fixture's target ID/calls rather than infer rendered pixels.
+    // Observable (CHECK): v.f.c.renderer.creates==1.
     TEST_CASE("CRI007 RealmDesignerPanel: missing renderer during update leaves viewport unchanged") {
         DesignerViewportFixture v; v.f.c.init.renderer=nullptr; v.frame(); CHECK(v.f.c.renderer.creates==1); CHECK(v.f.panel.get_viewport_size().x==1280); CHECK(v.gui.current->StyleVarStack.Size==0);
     }
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): v.f.c.renderer.begins==1.
     TEST_CASE("CRI007 RealmDesignerPanel: headless empty preview renders balanced pass") {
         DesignerViewportFixture v; v.f.c.ctx.grid_settings.snap_enabled=false; v.f.panel.on_render(); CHECK(v.f.c.renderer.begins==1); CHECK(v.f.c.renderer.ends==1); CHECK(v.f.c.renderer.clears==1); CHECK(v.f.c.renderer.camera==&v.camera);
     }
 
+    // QA-006 teaching: Picking uses current viewport/preview identities; planar sprites are tested against resolved rotated/reflected geometry in reverse stable draw order, not texture alpha or merely collider AABB. Hidden/invalid items and out-of-bounds input follow guarded selection paths.
+    // Observable (CHECK): v.f.c.renderer.lines==1.
     TEST_CASE("CRI007 RealmDesignerPanel: grid disabled draws only picking ray") {
         DesignerViewportFixture v; v.f.c.ctx.grid_settings.snap_enabled=false; v.f.panel.on_render(); CHECK(v.f.c.renderer.lines==1); CHECK(v.f.c.renderer.ends==1);
     }
 
+    // QA-006 teaching: Planar authoring resolves descriptor PPU, hierarchy and pivot/offset into sprite jobs, stably ordered; invalid/unsupported content remains editable and flagged incomplete. Spatial/legacy and XY grid policies remain distinct. Probe geometry does not by itself assert native presentation.
+    // Observable (CHECK): v.f.c.renderer.begins==v.f.c.renderer.ends.
     TEST_CASE("CRI007 RealmDesignerPanel: grid enabled draws major and minor lines") {
         DesignerViewportFixture v; v.f.c.ctx.grid_settings.snap_enabled=true; v.f.panel.on_render(); CHECK(v.f.c.renderer.lines>11); CHECK(v.f.c.renderer.begins==v.f.c.renderer.ends);
     }
 
+    // QA-006 teaching: Planar authoring resolves descriptor PPU, hierarchy and pivot/offset into sprite jobs, stably ordered; invalid/unsupported content remains editable and flagged incomplete. Spatial/legacy and XY grid policies remain distinct. Probe geometry does not by itself assert native presentation.
+    // Observable (CHECK): major==11.
     TEST_CASE("CRI007 RealmDesignerPanel: grid without minor divisions draws fewer lines") {
         DesignerViewportFixture v; v.f.c.ctx.grid_settings.snap_enabled=true; v.f.c.ctx.grid_settings.minor_division=1; v.f.panel.on_render(); const auto major=v.f.c.renderer.lines; CHECK(major==11); v.f.c.renderer.lines=0; v.f.c.ctx.grid_settings.minor_division=.5f; v.f.panel.on_render(); CHECK(v.f.c.renderer.lines>major);
     }
@@ -195,42 +262,62 @@ struct DesignerSprites {
 }
 TEST_SUITE("EditorCRI009_RealmDesignerPanel") {
     using namespace EditorCri;
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): v.draws()[0].texture==s->get_texture().
     TEST_CASE("CRI009 RealmDesignerPanel: textured sprite produces expected scaled model matrix") {
         DesignerSprites v; auto* s=v.sprite(21,"a.png"); v.render(); REQUIRE(v.draws().size()==1); CHECK(v.draws()[0].texture==s->get_texture()); CHECK(v.draws()[0].matrix[0][0]==doctest::Approx(.8)); CHECK(v.draws()[0].matrix[1][1]==doctest::Approx(.4));
     }
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): v.draws()[0].texture==b->get_texture().
     TEST_CASE("CRI009 RealmDesignerPanel: sorting layers control texture draw order") {
         DesignerSprites v; auto* a=v.sprite(21,"a.png"); auto* b=v.sprite(22,"b.png"); a->sorting_layer=7; b->sorting_layer=-2; v.render(); REQUIRE(v.draws().size()==2); CHECK(v.draws()[0].texture==b->get_texture()); CHECK(v.draws()[1].texture==a->get_texture());
     }
 
+    // QA-006 teaching: Panel visibility, lock/focus and transient selection state gate frame interaction. Hidden/locked or unavailable preview paths must not retain a stale gizmo selection block.
+    // Observable (CHECK): v.draws()[0].texture!=s->get_texture().
     TEST_CASE("CRI009 RealmDesignerPanel: hidden entity excludes textured sprite") {
         DesignerSprites v; auto* s=v.sprite(21,"a.png"); s->get_owner()->set_visible(false); v.sprite(22,"b.png"); v.render(); REQUIRE(v.draws().size()==1); CHECK(v.draws()[0].texture!=s->get_texture());
     }
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK): s->get_owner()->is_visible().
     TEST_CASE("CRI009 RealmDesignerPanel: hidden component is excluded independently of entity") {
         DesignerSprites v; auto* s=v.sprite(21,"a.png"); s->set_visibility(false); v.render(); CHECK(v.draws().empty()); CHECK(s->get_owner()->is_visible());
     }
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK): s->get_texture()==nullptr.
     TEST_CASE("CRI009 RealmDesignerPanel: component with no texture is excluded") {
         DesignerSprites v; auto* s=v.sprite(21,"a.png"); s->load_texture(&v.assets,""); CHECK(s->get_texture()==nullptr); v.render(); CHECK(v.draws().empty());
     }
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): v.draws()[0].matrix[0][0]==doctest::Approx(-.8).
     TEST_CASE("CRI009 RealmDesignerPanel: flip flags reverse local matrix axes") {
         DesignerSprites v; auto* s=v.sprite(21,"a.png"); s->flip_h=true; s->flip_v=true; v.render(); REQUIRE(v.draws().size()==1); CHECK(v.draws()[0].matrix[0][0]==doctest::Approx(-.8)); CHECK(v.draws()[0].matrix[1][1]==doctest::Approx(-.4));
     }
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): m[3][0]==doctest::Approx(5).
     TEST_CASE("CRI009 RealmDesignerPanel: sprite offset combines with entity position") {
         DesignerSprites v; auto* s=v.sprite(21,"a.png"); s->get_owner()->get_transform()->set_position(3,4,5); s->offset=Vector2(2,-1); v.render(); REQUIRE(v.draws().size()==1); const auto& m=v.draws()[0].matrix; CHECK(m[3][0]==doctest::Approx(5)); CHECK(m[3][1]==doctest::Approx(3)); CHECK(m[3][2]==doctest::Approx(5));
     }
 
+    // QA-006 teaching: Gizmo edits are scoped to the current authored target and effective operation. Planar mode limits editable axes and preserves untouched Z/tilt/signed scale; spatial escape differs. Reject unsafe candidates without events. Headless manipulation checks authored values/events, not physical mouse behavior.
+    // Observable (CHECK): v.draws()[0].matrix[3][0]==doctest::Approx(.4).
     TEST_CASE("CRI009 RealmDesignerPanel: pivot shifts local geometry before translation") {
         DesignerSprites v; auto* s=v.sprite(21,"a.png"); s->pivot=Vector2(0,1); v.render(); REQUIRE(v.draws().size()==1); CHECK(v.draws()[0].matrix[3][0]==doctest::Approx(.4)); CHECK(v.draws()[0].matrix[3][1]==doctest::Approx(-.2));
     }
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): v.draws()[0].matrix[0][1]==doctest::Approx(.8).
     TEST_CASE("CRI009 RealmDesignerPanel: local rotation and tint reach renderer") {
         DesignerSprites v; auto* s=v.sprite(21,"a.png"); s->local_rotation=90; s->color=Color(.2f,.3f,.4f,.5f); v.render(); REQUIRE(v.draws().size()==1); CHECK(v.draws()[0].matrix[0][1]==doctest::Approx(.8)); CHECK(v.draws()[0].matrix[1][0]==doctest::Approx(-.4)); CHECK(v.draws()[0].color==s->color);
     }
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): v.draws()[0].matrix[0][0]==doctest::Approx(1.6).
     TEST_CASE("CRI009 RealmDesignerPanel: entity scale only applied when full entity transform requested") {
         DesignerSprites v; auto* s=v.sprite(21,"a.png"); s->get_owner()->get_transform()->set_scale(2,3,1); s->use_entity_rotation=true; v.render(); REQUIRE(v.draws().size()==1); CHECK(v.draws()[0].matrix[0][0]==doctest::Approx(1.6)); CHECK(v.draws()[0].matrix[1][1]==doctest::Approx(1.2)); v.draws().clear(); s->use_entity_rotation=false; v.render(); REQUIRE(v.draws().size()==1); CHECK(v.draws()[0].matrix[0][0]==doctest::Approx(.8));
     }
@@ -265,42 +352,62 @@ struct PickingFixture {
 }
 TEST_SUITE("EditorCRI011_RealmDesignerPanel") {
     using namespace EditorCri;
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): f.selected()==id(11).
     TEST_CASE("CRI011 RealmDesignerPanel: orthographic central collider selects authored entity") {
         PickingFixture f; f.add(11,0,0,0); f.pick(ProjectionMode::Orthographic); CHECK(f.selected()==id(11)); CHECK(f.v.f.c.ctx.selected_entity==f.v.f.live(11));
     }
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK_FALSE): f.selected().is_valid().
     TEST_CASE("CRI011 RealmDesignerPanel: orthographic miss clears selection") {
         PickingFixture f; f.add(11,0,0,0); f.v.f.c.ctx.selected_entity_id=id(11); f.pick(ProjectionMode::Orthographic,390,390); CHECK_FALSE(f.selected().is_valid()); CHECK(f.v.f.c.ctx.selected_entity==nullptr);
     }
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): f.selected()==id(12).
     TEST_CASE("CRI011 RealmDesignerPanel: orthographic overlapping colliders select closest depth") {
         PickingFixture f; f.add(11,0,0,-2); f.add(12,0,0,2); f.pick(ProjectionMode::Orthographic); CHECK(f.selected()==id(12));
     }
 
+    // QA-006 teaching: Picking uses current viewport/preview identities; planar sprites are tested against resolved rotated/reflected geometry in reverse stable draw order, not texture alpha or merely collider AABB. Hidden/invalid items and out-of-bounds input follow guarded selection paths.
+    // Observable (CHECK): f.selected()==id(11).
     TEST_CASE("CRI011 RealmDesignerPanel: perspective central ray selects authored collider") {
         PickingFixture f; f.add(11,0,0,0); f.pick(ProjectionMode::Perspective); CHECK(f.selected()==id(11));
     }
 
+    // QA-006 teaching: Gizmo edits are scoped to the current authored target and effective operation. Planar mode limits editable axes and preserves untouched Z/tilt/signed scale; spatial escape differs. Reject unsafe candidates without events. Headless manipulation checks authored values/events, not physical mouse behavior.
+    // Observable (CHECK_FALSE): f.selected().is_valid().
     TEST_CASE("CRI011 RealmDesignerPanel: perspective ray misses off-axis collider") {
         PickingFixture f; f.add(11,100,0,0); f.pick(ProjectionMode::Perspective); CHECK_FALSE(f.selected().is_valid());
     }
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): f.selected()==id(12).
     TEST_CASE("CRI011 RealmDesignerPanel: perspective overlap selects closest hit") {
         PickingFixture f; f.add(11,0,0,-2); f.add(12,0,0,2); f.pick(ProjectionMode::Perspective); CHECK(f.selected()==id(12));
     }
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK_FALSE): f.selected().is_valid().
     TEST_CASE("CRI011 RealmDesignerPanel: collider-free entity is not selected by either projection") {
         PickingFixture f; f.add(11,0,0,0,false); f.pick(ProjectionMode::Perspective); CHECK_FALSE(f.selected().is_valid()); f.pick(ProjectionMode::Orthographic); CHECK_FALSE(f.selected().is_valid());
     }
 
+    // QA-006 teaching: Picking uses current viewport/preview identities; planar sprites are tested against resolved rotated/reflected geometry in reverse stable draw order, not texture alpha or merely collider AABB. Hidden/invalid items and out-of-bounds input follow guarded selection paths.
+    // Observable (CHECK): f.selected()==id(12).
     TEST_CASE("CRI011 RealmDesignerPanel: parent transform contributes to child's pick location") {
         PickingFixture f; f.add(11,3,0,0,false); f.add(12,-3,0,0,true,11); f.pick(ProjectionMode::Orthographic); CHECK(f.selected()==id(12));
     }
 
+    // QA-006 teaching: Picking uses current viewport/preview identities; planar sprites are tested against resolved rotated/reflected geometry in reverse stable draw order, not texture alpha or merely collider AABB. Hidden/invalid items and out-of-bounds input follow guarded selection paths.
+    // Observable (CHECK): f.selected()==id(11).
     TEST_CASE("CRI011 RealmDesignerPanel: double click focuses selected live transform") {
         PickingFixture f; f.add(11,0,0,0); f.pick(ProjectionMode::Orthographic,200,200,true); CHECK(f.selected()==id(11)); CHECK(glm::length(f.v.camera.get_transform()->get_position().to_glm())==doctest::Approx(3));
     }
 
+    // QA-006 teaching: Preview rendering needs the appropriate offscreen/spatial capability and valid target. Resize allocates replacement first, then updates viewport/projection; failure retains the old target and remains retryable. Verify the fixture's target ID/calls rather than infer rendered pixels.
+    // Observable (CHECK): f.selected()==id(77).
     TEST_CASE("CRI011 RealmDesignerPanel: invalid viewport and uninitialized panel do not change selection") {
         PickingFixture f; f.v.f.c.ctx.selected_entity_id=id(77); f.v.f.panel.pick_at_for_testing(ImVec2(0,0),ImVec2(0,0),ImVec2(0,0)); CHECK(f.selected()==id(77)); RealmDesignerPanel p; CHECK_NOTHROW(p.pick_at_for_testing(ImVec2(1,1),ImVec2(0,0),ImVec2(10,10)));
     }
@@ -323,42 +430,62 @@ struct GizmoFixture {
 }
 TEST_SUITE("EditorCRI013_RealmDesignerPanel") {
     using namespace EditorCri;
+    // QA-006 teaching: Gizmo edits are scoped to the current authored target and effective operation. Planar mode limits editable axes and preserves untouched Z/tilt/signed scale; spatial escape differs. Reject unsafe candidates without events. Headless manipulation checks authored values/events, not physical mouse behavior.
+    // Observable (CHECK): p.x==doctest::Approx(3).
     TEST_CASE("CRI013 RealmDesignerPanel: gizmo translation applies live world coordinates") {
         GizmoFixture f;f.apply(3,4,5);auto p=f.transform()->get_world_position();CHECK(p.x==doctest::Approx(3));CHECK(p.y==doctest::Approx(4));CHECK(p.z==doctest::Approx(5));
     }
 
+    // QA-006 teaching: Gizmo edits are scoped to the current authored target and effective operation. Planar mode limits editable axes and preserves untouched Z/tilt/signed scale; spatial escape differs. Reject unsafe candidates without events. Headless manipulation checks authored values/events, not physical mouse behavior.
+    // Observable (CHECK): s.x==doctest::Approx(2).
     TEST_CASE("CRI013 RealmDesignerPanel: gizmo scale applies all world axes") {
         GizmoFixture f;auto m=glm::scale(glm::mat4(1),glm::vec3(2,3,4));f.v.f.panel.apply_gizmo_matrix_for_testing(m);auto s=f.transform()->get_world_scale();CHECK(s.x==doctest::Approx(2));CHECK(s.y==doctest::Approx(3));CHECK(s.z==doctest::Approx(4));
     }
 
+    // QA-006 teaching: Gizmo edits are scoped to the current authored target and effective operation. Planar mode limits editable axes and preserves untouched Z/tilt/signed scale; spatial escape differs. Reject unsafe candidates without events. Headless manipulation checks authored values/events, not physical mouse behavior.
+    // Observable (CHECK): actual[0][0]==doctest::Approx(m[0][0]).
     TEST_CASE("CRI013 RealmDesignerPanel: gizmo rotation changes live world basis") {
         GizmoFixture f;auto m=glm::rotate(glm::mat4(1),glm::radians(45.f),glm::vec3(0,0,1));f.v.f.panel.apply_gizmo_matrix_for_testing(m);auto actual=f.transform()->get_model_matrix();CHECK(actual[0][0]==doctest::Approx(m[0][0]));CHECK(actual[0][1]==doctest::Approx(m[0][1]));
     }
 
+    // QA-006 teaching: Gizmo edits are scoped to the current authored target and effective operation. Planar mode limits editable axes and preserves untouched Z/tilt/signed scale; spatial escape differs. Reject unsafe candidates without events. Headless manipulation checks authored values/events, not physical mouse behavior.
+    // Observable (CHECK): std::get<Vector3>(f.listener.values.at("position")).x==doctest::Approx(3).
     TEST_CASE("CRI013 RealmDesignerPanel: gizmo dispatches local transform property updates") {
         GizmoFixture f;f.apply(3,4,5);f.v.f.c.events.process_queue();REQUIRE(f.listener.values.size()==3);CHECK(std::get<Vector3>(f.listener.values.at("position")).x==doctest::Approx(3));CHECK(f.listener.values.count("rotation")==1);CHECK(f.listener.values.count("scale")==1);CHECK(f.listener.owner==id(11));CHECK(f.listener.component==id(1011));
     }
 
+    // QA-006 teaching: Panel visibility, lock/focus and transient selection state gate frame interaction. Hidden/locked or unavailable preview paths must not retain a stale gizmo selection block.
+    // Observable (CHECK): f.transform()->get_position()==Vector3(0,0,0).
     TEST_CASE("CRI013 RealmDesignerPanel: locked designer rejects manipulated matrix") {
         GizmoFixture f;f.v.f.panel.lock();f.apply(3,4,5);CHECK(f.transform()->get_position()==Vector3(0,0,0));CHECK(f.v.f.c.events.is_queue_empty());
     }
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): f.transform()->get_position()==Vector3(0,0,0).
     TEST_CASE("CRI013 RealmDesignerPanel: live data mode does not mutate authored preview") {
         GizmoFixture f;f.v.f.c.ctx.data_mode=EditorDataMode::Live;f.apply(3,4,5);CHECK(f.transform()->get_position()==Vector3(0,0,0));CHECK(f.v.f.c.events.is_queue_empty());
     }
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): f.transform()->get_position()==Vector3(0,0,0).
     TEST_CASE("CRI013 RealmDesignerPanel: missing selected identity produces no transform update") {
         GizmoFixture f;f.v.f.c.ctx.selected_entity_id=id(99);f.apply(3,4,5);CHECK(f.transform()->get_position()==Vector3(0,0,0));CHECK(f.v.f.c.events.is_queue_empty());
     }
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK): f.transform()->get_position().x==doctest::Approx(3).
     TEST_CASE("CRI013 RealmDesignerPanel: missing authored transform suppresses property events") {
         GizmoFixture f;f.v.f.c.ctx.editor_realm_manager->get_archetype(id(11))->elements.clear();f.apply(3,4,5);CHECK(f.transform()->get_position().x==doctest::Approx(3));CHECK(f.v.f.c.events.is_queue_empty());
     }
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK): f.live(11)->get_parent()==nullptr.
     TEST_CASE("CRI013 RealmDesignerPanel: stale hierarchy event with absent entity does not assert") {
         DesignerFixture f;f.add(11);OnHierarchyChangedEvent event(id(99),id(11));CHECK_NOTHROW(f.panel.on_event(event));CHECK(f.live(11)->get_parent()==nullptr);
     }
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK): f.live(12)->get_parent()==f.live(11).
     TEST_CASE("CRI013 RealmDesignerPanel: missing hierarchy target preserves current parent") {
         DesignerFixture f;f.add(11);f.add(12);f.live(12)->set_parent(f.live(11));OnHierarchyChangedEvent event(id(12),id(99));f.panel.on_event(event);CHECK(f.live(12)->get_parent()==f.live(11));
     }
@@ -381,42 +508,62 @@ struct ReloadFixture {
 }
 TEST_SUITE("EditorCRI014_RealmDesignerPanel") {
     using namespace EditorCri;
+    // QA-006 teaching: Preview rendering needs the appropriate offscreen/spatial capability and valid target. Resize allocates replacement first, then updates viewport/projection; failure retains the old target and remains retryable. Verify the fixture's target ID/calls rather than infer rendered pixels.
+    // Observable (CHECK): v.gui.current->StyleVarStack.Size==0.
     TEST_CASE("CRI014 RealmDesignerPanel: visible framebuffer is submitted as image in headless viewport") {
         DesignerViewportFixture v;v.f.c.renderer.framebuffer_texture=ImTextureID(77);v.frame();v.frame();CHECK(contains_designer_texture(77));CHECK(v.gui.current->StyleVarStack.Size==0);
     }
 
+    // QA-006 teaching: Preview rendering needs the appropriate offscreen/spatial capability and valid target. Resize allocates replacement first, then updates viewport/projection; failure retains the old target and remains retryable. Verify the fixture's target ID/calls rather than infer rendered pixels.
+    // Observable (CHECK_FALSE): v.f.c.ctx.selected_entity_id.is_valid().
     TEST_CASE("CRI014 RealmDesignerPanel: locked viewport still submits framebuffer without selection") {
         DesignerViewportFixture v;v.f.c.renderer.framebuffer_texture=ImTextureID(77);v.f.panel.lock();v.frame();v.frame();CHECK(contains_designer_texture(77));CHECK(v.f.panel.is_locked());CHECK_FALSE(v.f.c.ctx.selected_entity_id.is_valid());
     }
 
+    // QA-006 teaching: Preview rendering needs the appropriate offscreen/spatial capability and valid target. Resize allocates replacement first, then updates viewport/projection; failure retains the old target and remains retryable. Verify the fixture's target ID/calls rather than infer rendered pixels.
+    // Observable (CHECK_FALSE): v.f.c.ctx.selected_entity_id.is_valid().
     TEST_CASE("CRI014 RealmDesignerPanel: live viewport presents framebuffer without authored selection") {
         DesignerViewportFixture v;v.f.c.ctx.data_mode=EditorDataMode::Live;v.f.c.renderer.framebuffer_texture=ImTextureID(77);v.frame();v.frame();CHECK(contains_designer_texture(77));CHECK_FALSE(v.f.c.ctx.selected_entity_id.is_valid());
     }
 
+    // QA-006 teaching: Preview rendering needs the appropriate offscreen/spatial capability and valid target. Resize allocates replacement first, then updates viewport/projection; failure retains the old target and remains retryable. Verify the fixture's target ID/calls rather than infer rendered pixels.
+    // Observable (CHECK): v.f.c.renderer.begins==0.
     TEST_CASE("CRI014 RealmDesignerPanel: missing preview realm cannot start render pass") {
         DesignerViewportFixture v;v.f.c.ctx.preview_realm.reset();v.f.panel.on_render();CHECK(v.f.c.renderer.begins==0);CHECK(v.f.c.renderer.ends==0);
     }
 
+    // QA-006 teaching: Preview rendering needs the appropriate offscreen/spatial capability and valid target. Resize allocates replacement first, then updates viewport/projection; failure retains the old target and remains retryable. Verify the fixture's target ID/calls rather than infer rendered pixels.
+    // Observable (CHECK): v.f.c.renderer.begins==0.
     TEST_CASE("CRI014 RealmDesignerPanel: live mode without active realm cannot start render pass") {
         DesignerViewportFixture v;v.f.c.ctx.data_mode=EditorDataMode::Live;v.f.c.ctx.active_realm=nullptr;v.f.panel.on_render();CHECK(v.f.c.renderer.begins==0);CHECK(v.f.c.renderer.ends==0);
     }
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): f.sprite->texture_path=="new.png".
     TEST_CASE("CRI014 RealmDesignerPanel: texture reload applies reflected path and reloads synthetic texture") {
         ReloadFixture f;f.change("new.png",true);CHECK(f.sprite->texture_path=="new.png");REQUIRE(f.sprite->get_texture());CHECK(f.sprite->get_texture_width()==80);CHECK(f.sprite->get_texture_height()==40);CHECK(f.v.viewport.f.c.renderer.texture_loads==2);
     }
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK): e.entity_id==id(21).
     TEST_CASE("CRI014 RealmDesignerPanel: reload emits width and height derived property notifications") {
         ReloadFixture f;f.change("new.png",true);f.v.viewport.f.c.events.process_queue();REQUIRE(f.capture.count()==2);std::map<std::string,int> dims;for(size_t i=0;i<f.capture.count();++i){auto& e=f.capture.at(i);CHECK(e.entity_id==id(21));CHECK(e.element_id==f.sprite->get_id());dims[e.property_name]=std::get<int>(e.new_value);}CHECK(dims.at("width")==80);CHECK(dims.at("height")==40);
     }
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK): f.sprite->texture_path=="new.png".
     TEST_CASE("CRI014 RealmDesignerPanel: nonreload property change does not reload texture or derive dimensions") {
         ReloadFixture f;f.change("new.png",false);CHECK(f.sprite->texture_path=="new.png");CHECK(f.v.viewport.f.c.renderer.texture_loads==1);CHECK(f.v.viewport.f.c.events.is_queue_empty());
     }
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): f.sprite->get_texture_width()==80.
     TEST_CASE("CRI014 RealmDesignerPanel: read-only derived width notification does not change live dimensions") {
         ReloadFixture f;PropertyValueChangedEvent e(id(21),f.sprite->get_id(),"Sprite2D","width",999);f.v.viewport.f.panel.on_event(e);CHECK(f.sprite->get_texture_width()==80);CHECK(f.v.viewport.f.c.events.is_queue_empty());
     }
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): f.sprite->get_texture()==nullptr.
     TEST_CASE("CRI014 RealmDesignerPanel: reload to empty texture clears live size and derived values") {
         ReloadFixture f;f.sprite->load_texture(&f.v.assets,"");f.change("",true);f.v.viewport.f.c.events.process_queue();CHECK(f.sprite->get_texture()==nullptr);REQUIRE(f.capture.count()==2);for(size_t i=0;i<f.capture.count();++i)CHECK(std::get<int>(f.capture.at(i).new_value)==0);
     }
@@ -472,6 +619,8 @@ struct DesignerHierarchyFixture {
 }
 TEST_SUITE("EditorCRI016_RealmDesignerPanel") {
     using namespace EditorCri;
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK): x.f.live(11)->get_parent() == x.f.live(14).
     TEST_CASE("CRI016 RealmDesignerPanel: moving authored root preserves live descendant chain") {
         DesignerHierarchyFixture x;
         x.move(11, 14);
@@ -483,6 +632,8 @@ TEST_SUITE("EditorCRI016_RealmDesignerPanel") {
         REQUIRE(x.changes.count() == 9);
     }
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (check_properties): 11.
     TEST_CASE("CRI016 RealmDesignerPanel: moved root publishes all local transform properties") {
         DesignerHierarchyFixture x;
         x.f.live(11)->get_transform()->set_position(2, 3, 4);
@@ -494,6 +645,8 @@ TEST_SUITE("EditorCRI016_RealmDesignerPanel") {
         x.check_properties(13);
     }
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK): x.f.live(12)->get_parent() == x.f.live(14).
     TEST_CASE("CRI016 RealmDesignerPanel: reparenting child publishes only its subtree") {
         DesignerHierarchyFixture x;
         x.move(12, 14);
@@ -507,6 +660,8 @@ TEST_SUITE("EditorCRI016_RealmDesignerPanel") {
             CHECK(x.changes.at(i).entity_id != id(11));
     }
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): x.f.live(12)->get_parent() == nullptr.
     TEST_CASE("CRI016 RealmDesignerPanel: releasing child publishes subtree transforms") {
         DesignerHierarchyFixture x;
         x.move(12, 0);
@@ -518,6 +673,8 @@ TEST_SUITE("EditorCRI016_RealmDesignerPanel") {
         x.check_properties(13);
     }
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): x.changes.at(i).entity_id != id(12).
     TEST_CASE("CRI016 RealmDesignerPanel: absent authored transform does not suppress descendant synchronization") {
         DesignerHierarchyFixture x;
         auto* child = x.f.c.ctx.editor_realm_manager->get_archetype(id(12));
@@ -532,6 +689,8 @@ TEST_SUITE("EditorCRI016_RealmDesignerPanel") {
             CHECK(x.changes.at(i).entity_id != id(12));
     }
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK): x.f.live(16)->get_parent() == x.f.live(13).
     TEST_CASE("CRI016 RealmDesignerPanel: live only descendants do not publish nonexistent authored components") {
         DesignerHierarchyFixture x;
         x.f.add(16);
@@ -545,6 +704,8 @@ TEST_SUITE("EditorCRI016_RealmDesignerPanel") {
             CHECK(x.changes.at(i).entity_id != id(16));
     }
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): x.f.live(11)->get_parent() == nullptr.
     TEST_CASE("CRI016 RealmDesignerPanel: descendant target cannot cause preview cycle") {
         DesignerHierarchyFixture x;
         x.move(11, 13);
@@ -554,6 +715,8 @@ TEST_SUITE("EditorCRI016_RealmDesignerPanel") {
         CHECK(x.f.c.events.is_queue_empty());
     }
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK): x.f.live(11)->get_parent() == nullptr.
     TEST_CASE("CRI016 RealmDesignerPanel: live mode ignores authored hierarchy notification") {
         DesignerHierarchyFixture x;
         x.f.c.ctx.data_mode = EditorDataMode::Live;
@@ -563,6 +726,8 @@ TEST_SUITE("EditorCRI016_RealmDesignerPanel") {
         CHECK(x.f.c.events.is_queue_empty());
     }
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK): x.f.live(11)->get_parent() == nullptr.
     TEST_CASE("CRI016 RealmDesignerPanel: missing model service prevents preview reparent") {
         DesignerHierarchyFixture x;
         auto manager = std::move(x.f.c.ctx.editor_realm_manager);
@@ -572,6 +737,8 @@ TEST_SUITE("EditorCRI016_RealmDesignerPanel") {
         CHECK(x.f.c.events.is_queue_empty());
     }
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK): x.f.live(11)->get_parent() == nullptr.
     TEST_CASE("CRI016 RealmDesignerPanel: missing event service prevents unsynchronized preview reparent") {
         DesignerHierarchyFixture x;
         x.f.c.ctx.event_manager = nullptr;
@@ -606,6 +773,8 @@ struct ColliderDrawFixture {
 TEST_SUITE("EditorCRI017_RealmDesignerPanel") {
     using namespace EditorCri;
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): (calls == std::vector<int>{1, 2}).
     TEST_CASE("CRI017 RealmDesignerPanel: sync callback enqueues work for the next GUI frame") {
         DesignerViewportFixture v;
         std::vector<int> calls;
@@ -622,6 +791,8 @@ TEST_SUITE("EditorCRI017_RealmDesignerPanel") {
         CHECK(v.f.c.ctx.sync_queue.empty());
     }
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): calls == 0.
     TEST_CASE("CRI017 RealmDesignerPanel: sync callback can append a large next-frame batch") {
         DesignerViewportFixture v;
         int calls = 0;
@@ -637,6 +808,8 @@ TEST_SUITE("EditorCRI017_RealmDesignerPanel") {
         CHECK(v.f.c.ctx.sync_queue.empty());
     }
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): calls == 1.
     TEST_CASE("CRI017 RealmDesignerPanel: clearing newly queued sync work preserves current batch") {
         DesignerViewportFixture v;
         int calls = 0;
@@ -652,6 +825,8 @@ TEST_SUITE("EditorCRI017_RealmDesignerPanel") {
         CHECK(v.f.c.ctx.sync_queue.empty());
     }
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): calls == 1.
     TEST_CASE("CRI017 RealmDesignerPanel: nested sync waits while data mode is live") {
         DesignerViewportFixture v;
         int calls = 0;
@@ -671,6 +846,8 @@ TEST_SUITE("EditorCRI017_RealmDesignerPanel") {
         CHECK(v.f.c.ctx.sync_queue.empty());
     }
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): b.matrix[0][0] == doctest::Approx(2).
     TEST_CASE("CRI017 RealmDesignerPanel: visible collider submits full size and green debug color") {
         ColliderDrawFixture f;
         f.add(21);
@@ -683,6 +860,8 @@ TEST_SUITE("EditorCRI017_RealmDesignerPanel") {
         CHECK(b.color == Color(0, 1, 0, 1));
     }
 
+    // QA-006 teaching: Gizmo edits are scoped to the current authored target and effective operation. Planar mode limits editable axes and preserves untouched Z/tilt/signed scale; spatial escape differs. Reject unsafe candidates without events. Headless manipulation checks authored values/events, not physical mouse behavior.
+    // Observable (CHECK): m[0][0] == doctest::Approx(4).
     TEST_CASE("CRI017 RealmDesignerPanel: collider box composes world translation and scale") {
         ColliderDrawFixture f;
         auto* t = f.add(21)->get_transform();
@@ -700,6 +879,8 @@ TEST_SUITE("EditorCRI017_RealmDesignerPanel") {
         CHECK(m[3][2] == doctest::Approx(5));
     }
 
+    // QA-006 teaching: Panel visibility, lock/focus and transient selection state gate frame interaction. Hidden/locked or unavailable preview paths must not retain a stale gizmo selection block.
+    // Observable (CHECK): f.boxes()[0].matrix[3][0] == doctest::Approx(7).
     TEST_CASE("CRI017 RealmDesignerPanel: hidden collider is excluded from debug drawing") {
         ColliderDrawFixture f;
         f.add(21)->get_element<BoxCollider>()->set_visibility(false);
@@ -709,6 +890,8 @@ TEST_SUITE("EditorCRI017_RealmDesignerPanel") {
         CHECK(f.boxes()[0].matrix[3][0] == doctest::Approx(7));
     }
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK): f.boxes()[0].matrix[3][0] == doctest::Approx(8).
     TEST_CASE("CRI017 RealmDesignerPanel: purged preview entity submits no collider box") {
         ColliderDrawFixture f;
         f.add(21)->simple_purge();
@@ -718,6 +901,8 @@ TEST_SUITE("EditorCRI017_RealmDesignerPanel") {
         CHECK(f.boxes()[0].matrix[3][0] == doctest::Approx(8));
     }
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): f.v.f.c.renderer.begins == 1.
     TEST_CASE("CRI017 RealmDesignerPanel: live mode does not draw authored preview collider boxes") {
         ColliderDrawFixture f;
         f.add(21);
@@ -730,6 +915,8 @@ TEST_SUITE("EditorCRI017_RealmDesignerPanel") {
         f.v.f.c.ctx.active_realm = nullptr;
     }
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): f.boxes()[0].matrix[0][0] == doctest::Approx(1).
     TEST_CASE("CRI017 RealmDesignerPanel: collider debug drawing uses updated live size on next render") {
         ColliderDrawFixture f;
         auto* c = f.add(21)->get_element<BoxCollider>();
@@ -786,6 +973,8 @@ struct DesignerInputFixture : PickingFixture {
 TEST_SUITE("EditorCRI018_RealmDesignerPanel") {
     using namespace EditorCri;
 
+    // QA-006 teaching: Panel visibility, lock/focus and transient selection state gate frame interaction. Hidden/locked or unavailable preview paths must not retain a stale gizmo selection block.
+    // Observable (CHECK): glm::length(f.position() - target) == doctest::Approx(3).
     TEST_CASE("CRI018 RealmDesignerPanel: actual focus shortcut places camera three units from selected preview entity") {
         DesignerInputFixture f;
         f.add(11, 2, 3, 0);
@@ -797,6 +986,8 @@ TEST_SUITE("EditorCRI018_RealmDesignerPanel") {
         CHECK(f.selected() == id(11));
     }
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK): f.position() == before.
     TEST_CASE("CRI018 RealmDesignerPanel: focus shortcut suppressed while editing a property") {
         DesignerInputFixture f;
         f.add(11, 2, 3, 0);
@@ -808,6 +999,8 @@ TEST_SUITE("EditorCRI018_RealmDesignerPanel") {
         CHECK(f.position() == before);
     }
 
+    // QA-006 teaching: Panel visibility, lock/focus and transient selection state gate frame interaction. Hidden/locked or unavailable preview paths must not retain a stale gizmo selection block.
+    // Observable (CHECK): f.position() == before.
     TEST_CASE("CRI018 RealmDesignerPanel: focus shortcut suppressed while locked") {
         DesignerInputFixture f;
         f.add(11, 2, 3, 0);
@@ -819,6 +1012,8 @@ TEST_SUITE("EditorCRI018_RealmDesignerPanel") {
         CHECK(f.position() == before);
     }
 
+    // QA-006 teaching: Panel visibility, lock/focus and transient selection state gate frame interaction. Hidden/locked or unavailable preview paths must not retain a stale gizmo selection block.
+    // Observable (CHECK): f.position() == before.
     TEST_CASE("CRI018 RealmDesignerPanel: focus shortcut with missing selected preview leaves camera intact") {
         DesignerInputFixture f;
         f.v.f.c.ctx.editor_realm_manager->add_entity(entity(11, "Missing preview"));
@@ -830,6 +1025,8 @@ TEST_SUITE("EditorCRI018_RealmDesignerPanel") {
         CHECK(f.selected() == id(11));
     }
 
+    // QA-006 teaching: Picking uses current viewport/preview identities; planar sprites are tested against resolved rotated/reflected geometry in reverse stable draw order, not texture alpha or merely collider AABB. Hidden/invalid items and out-of-bounds input follow guarded selection paths.
+    // Observable (CHECK): f.selected() == id(11).
     TEST_CASE("CRI018 RealmDesignerPanel: actual viewport left click picks central authored collider") {
         DesignerInputFixture f;
         f.add(11, 0, 0, 0);
@@ -843,6 +1040,8 @@ TEST_SUITE("EditorCRI018_RealmDesignerPanel") {
         f.v.frame();
     }
 
+    // QA-006 teaching: Gizmo edits are scoped to the current authored target and effective operation. Planar mode limits editable axes and preserves untouched Z/tilt/signed scale; spatial escape differs. Reject unsafe candidates without events. Headless manipulation checks authored values/events, not physical mouse behavior.
+    // Observable (CHECK_FALSE): EntitySelectedEvent::block_selection.
     TEST_CASE("CRI018 RealmDesignerPanel: locked viewport releases previous gizmo selection block") {
         DesignerInputFixture f;
         f.v.f.panel.lock();
@@ -851,6 +1050,8 @@ TEST_SUITE("EditorCRI018_RealmDesignerPanel") {
         CHECK_FALSE(EntitySelectedEvent::block_selection);
     }
 
+    // QA-006 teaching: Gizmo edits are scoped to the current authored target and effective operation. Planar mode limits editable axes and preserves untouched Z/tilt/signed scale; spatial escape differs. Reject unsafe candidates without events. Headless manipulation checks authored values/events, not physical mouse behavior.
+    // Observable (CHECK_FALSE): EntitySelectedEvent::block_selection.
     TEST_CASE("CRI018 RealmDesignerPanel: hidden viewport releases previous gizmo selection block") {
         DesignerInputFixture f;
         f.v.f.panel.set_visibility(false);
@@ -859,6 +1060,8 @@ TEST_SUITE("EditorCRI018_RealmDesignerPanel") {
         CHECK_FALSE(EntitySelectedEvent::block_selection);
     }
 
+    // QA-006 teaching: Gizmo edits are scoped to the current authored target and effective operation. Planar mode limits editable axes and preserves untouched Z/tilt/signed scale; spatial escape differs. Reject unsafe candidates without events. Headless manipulation checks authored values/events, not physical mouse behavior.
+    // Observable (CHECK_FALSE): EntitySelectedEvent::block_selection.
     TEST_CASE("CRI018 RealmDesignerPanel: missing selected archetype releases previous gizmo selection block") {
         DesignerInputFixture f;
         f.select(99);
@@ -867,6 +1070,8 @@ TEST_SUITE("EditorCRI018_RealmDesignerPanel") {
         CHECK_FALSE(EntitySelectedEvent::block_selection);
     }
 
+    // QA-006 teaching: Gizmo edits are scoped to the current authored target and effective operation. Planar mode limits editable axes and preserves untouched Z/tilt/signed scale; spatial escape differs. Reject unsafe candidates without events. Headless manipulation checks authored values/events, not physical mouse behavior.
+    // Observable (CHECK_FALSE): EntitySelectedEvent::block_selection.
     TEST_CASE("CRI018 RealmDesignerPanel: missing framebuffer texture releases previous gizmo selection block") {
         DesignerInputFixture f;
         f.v.f.c.renderer.framebuffer_texture = 0;
@@ -875,6 +1080,8 @@ TEST_SUITE("EditorCRI018_RealmDesignerPanel") {
         CHECK_FALSE(EntitySelectedEvent::block_selection);
     }
 
+    // QA-006 teaching: Gizmo edits are scoped to the current authored target and effective operation. Planar mode limits editable axes and preserves untouched Z/tilt/signed scale; spatial escape differs. Reject unsafe candidates without events. Headless manipulation checks authored values/events, not physical mouse behavior.
+    // Observable (CHECK_FALSE): EntitySelectedEvent::block_selection.
     TEST_CASE("CRI018 RealmDesignerPanel: live mode releases authored gizmo selection block") {
         DesignerInputFixture f;
         f.v.f.c.ctx.data_mode = EditorDataMode::Live;
@@ -883,6 +1090,8 @@ TEST_SUITE("EditorCRI018_RealmDesignerPanel") {
         CHECK_FALSE(EntitySelectedEvent::block_selection);
     }
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): f.selected() == id(11).
     TEST_CASE("CRI018 RealmDesignerPanel: orthographic collider without transform uses identity placement") {
         PickingFixture f;
         f.add(11, 0, 0, 0);
@@ -893,6 +1102,8 @@ TEST_SUITE("EditorCRI018_RealmDesignerPanel") {
         CHECK(f.selected() == id(11));
     }
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK_FALSE): f.selected().is_valid().
     TEST_CASE("CRI018 RealmDesignerPanel: perspective collider without transform is skipped") {
         PickingFixture f;
         f.add(11, 0, 0, 0);
@@ -914,6 +1125,8 @@ void activate_designer_lock(DesignerInputFixture& f) {
 }
 }
 TEST_SUITE("EditorCRI018_RealmDesignerToolbar") {
+    // QA-006 teaching: Preview rendering needs the appropriate offscreen/spatial capability and valid target. Resize allocates replacement first, then updates viewport/projection; failure retains the old target and remains retryable. Verify the fixture's target ID/calls rather than infer rendered pixels.
+    // Observable (CHECK_FALSE): f.v.f.panel.is_locked().
     TEST_CASE("CRI018 RealmDesignerPanel: actual toolbar lock button locks viewport") {
         DesignerInputFixture f;
         f.show();
@@ -922,6 +1135,8 @@ TEST_SUITE("EditorCRI018_RealmDesignerToolbar") {
         CHECK(f.v.f.panel.is_locked());
         CHECK(f.v.f.panel.get_visibility());
     }
+    // QA-006 teaching: Preview rendering needs the appropriate offscreen/spatial capability and valid target. Resize allocates replacement first, then updates viewport/projection; failure retains the old target and remains retryable. Verify the fixture's target ID/calls rather than infer rendered pixels.
+    // Observable (CHECK_FALSE): f.v.f.panel.is_locked().
     TEST_CASE("CRI018 RealmDesignerPanel: actual toolbar lock button unlocks viewport") {
         DesignerInputFixture f;
         f.v.f.panel.lock();
@@ -950,6 +1165,8 @@ struct DesignerToolbarFixture : DesignerInputFixture {
 };
 }
 TEST_SUITE("EditorCRI022_RealmDesignerPanel") {
+    // QA-006 teaching: Gizmo edits are scoped to the current authored target and effective operation. Planar mode limits editable axes and preserves untouched Z/tilt/signed scale; spatial escape differs. Reject unsafe candidates without events. Headless manipulation checks authored values/events, not physical mouse behavior.
+    // Observable (CHECK_FALSE): f.v.f.panel.is_locked().
     TEST_CASE("CRI022 RealmDesignerPanel: actual Rotate radio button selects rotation gizmo") {
         DesignerToolbarFixture f;f.show();
         REQUIRE(f.operation()==ImGuizmo::TRANSLATE);
@@ -957,28 +1174,38 @@ TEST_SUITE("EditorCRI022_RealmDesignerPanel") {
         CHECK(f.operation()==ImGuizmo::ROTATE);
         CHECK_FALSE(f.v.f.panel.is_locked());
     }
+    // QA-006 teaching: Gizmo edits are scoped to the current authored target and effective operation. Planar mode limits editable axes and preserves untouched Z/tilt/signed scale; spatial escape differs. Reject unsafe candidates without events. Headless manipulation checks authored values/events, not physical mouse behavior.
+    // Observable (CHECK): f.operation()==ImGuizmo::SCALE.
     TEST_CASE("CRI022 RealmDesignerPanel: actual Scale radio button selects scale gizmo") {
         DesignerToolbarFixture f;f.show();
         f.activate("Scale");
         CHECK(f.operation()==ImGuizmo::SCALE);
     }
+    // QA-006 teaching: Gizmo edits are scoped to the current authored target and effective operation. Planar mode limits editable axes and preserves untouched Z/tilt/signed scale; spatial escape differs. Reject unsafe candidates without events. Headless manipulation checks authored values/events, not physical mouse behavior.
+    // Observable (CHECK): f.operation()==ImGuizmo::TRANSLATE.
     TEST_CASE("CRI022 RealmDesignerPanel: actual Translate radio button restores translation gizmo") {
         DesignerToolbarFixture f;f.show();
         f.activate("Rotate");REQUIRE(f.operation()==ImGuizmo::ROTATE);
         f.activate("Translate");
         CHECK(f.operation()==ImGuizmo::TRANSLATE);
     }
+    // QA-006 teaching: Preview rendering needs the appropriate offscreen/spatial capability and valid target. Resize allocates replacement first, then updates viewport/projection; failure retains the old target and remains retryable. Verify the fixture's target ID/calls rather than infer rendered pixels.
+    // Observable (CHECK): f.operation()==ImGuizmo::ROTATE.
     TEST_CASE("CRI022 RealmDesignerPanel: hovered viewport keyboard shortcuts select all three operations") {
         DesignerToolbarFixture f;f.show();f.hover_image();
         f.shortcut(ImGuiKey_E);CHECK(f.operation()==ImGuizmo::ROTATE);
         f.shortcut(ImGuiKey_R);CHECK(f.operation()==ImGuizmo::SCALE);
         f.shortcut(ImGuiKey_W);CHECK(f.operation()==ImGuizmo::TRANSLATE);
     }
+    // QA-006 teaching: Gizmo edits are scoped to the current authored target and effective operation. Planar mode limits editable axes and preserves untouched Z/tilt/signed scale; spatial escape differs. Reject unsafe candidates without events. Headless manipulation checks authored values/events, not physical mouse behavior.
+    // Observable (CHECK): f.operation()==ImGuizmo::TRANSLATE.
     TEST_CASE("CRI022 RealmDesignerPanel: keyboard shortcuts cannot change gizmo while editing property") {
         DesignerToolbarFixture f;f.show();f.hover_image();
         f.v.f.c.ctx.is_editing_property=true;
         f.shortcut(ImGuiKey_E);CHECK(f.operation()==ImGuizmo::TRANSLATE);
     }
+    // QA-006 teaching: Gizmo edits are scoped to the current authored target and effective operation. Planar mode limits editable axes and preserves untouched Z/tilt/signed scale; spatial escape differs. Reject unsafe candidates without events. Headless manipulation checks authored values/events, not physical mouse behavior.
+    // Observable (CHECK): f.operation()==ImGuizmo::TRANSLATE.
     TEST_CASE("CRI022 RealmDesignerPanel: locked viewport rejects gizmo keyboard shortcut") {
         DesignerToolbarFixture f;f.show();f.hover_image();
         f.v.f.panel.lock();
@@ -1068,6 +1295,8 @@ struct ActualGizmoFixture : DesignerInputFixture {
 }
 TEST_SUITE("EditorCRI027_RealmDesignerPanel") {
     using namespace EditorCri;
+    // QA-006 teaching: Gizmo edits are scoped to the current authored target and effective operation. Planar mode limits editable axes and preserves untouched Z/tilt/signed scale; spatial escape differs. Reject unsafe candidates without events. Headless manipulation checks authored values/events, not physical mouse behavior.
+    // Observable (CHECK_FALSE): f.v.f.panel.is_gizmo_using_for_testing().
     TEST_CASE("CRI027 RealmDesignerPanel: actual translation gizmo drag changes preview and emits authored transform events") {
         ActualGizmoFixture f;
         f.show_gizmo();
@@ -1104,6 +1333,8 @@ TEST_SUITE("EditorCRI027_RealmDesignerPanel") {
 
 TEST_SUITE("EditorCRI030_RealmDesignerPanel") {
     using namespace EditorCri;
+    // QA-006 teaching: Picking uses current viewport/preview identities; planar sprites are tested against resolved rotated/reflected geometry in reverse stable draw order, not texture alpha or merely collider AABB. Hidden/invalid items and out-of-bounds input follow guarded selection paths.
+    // Observable (CHECK_FALSE): f.selected().is_valid().
     TEST_CASE("CRI030 RealmDesignerPanel: omitted geometry fields use live component defaults for picking") {
         PickingFixture f;
         f.add(11,0,0,0);
@@ -1123,6 +1354,8 @@ TEST_SUITE("EditorCRI030_RealmDesignerPanel") {
         CHECK(YAML::Dump(a->elements[0].data)==before_transform);
         CHECK(YAML::Dump(a->elements[1].data)==before_collider);
     }
+    // QA-006 teaching: Picking uses current viewport/preview identities; planar sprites are tested against resolved rotated/reflected geometry in reverse stable draw order, not texture alpha or merely collider AABB. Hidden/invalid items and out-of-bounds input follow guarded selection paths.
+    // Observable (CHECK): f.selected()==id(12).
     TEST_CASE("CRI030 RealmDesignerPanel: malformed authored transform cannot prevent picking another valid entity") {
         PickingFixture f;
         f.add(11,0,0,1); f.add(12,0,0,0);
@@ -1136,6 +1369,8 @@ TEST_SUITE("EditorCRI030_RealmDesignerPanel") {
         }
         CHECK(YAML::Dump(a->elements[0].data)==before);
     }
+    // QA-006 teaching: Picking uses current viewport/preview identities; planar sprites are tested against resolved rotated/reflected geometry in reverse stable draw order, not texture alpha or merely collider AABB. Hidden/invalid items and out-of-bounds input follow guarded selection paths.
+    // Observable (CHECK): f.selected()==id(12).
     TEST_CASE("CRI030 RealmDesignerPanel: malformed collider cannot prevent picking another valid entity") {
         PickingFixture f;
         f.add(11,0,0,1); f.add(12,0,0,0);
@@ -1147,6 +1382,8 @@ TEST_SUITE("EditorCRI030_RealmDesignerPanel") {
             CHECK(f.selected()==id(12));
         }
     }
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): f.selected()==id(13).
     TEST_CASE("CRI030 RealmDesignerPanel: transformless intermediate ancestor preserves grandparent contribution") {
         PickingFixture f;
         f.add(11,3,0,0,false);
@@ -1160,6 +1397,8 @@ TEST_SUITE("EditorCRI030_RealmDesignerPanel") {
             CHECK(f.selected()==id(13));
         }
     }
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK): f.selected()==id(13).
     TEST_CASE("CRI030 RealmDesignerPanel: cyclic edited hierarchy is rejected without losing other selectable entities") {
         PickingFixture f;
         f.add(11,0,0,1); f.add(12,0,0,0,false,11); f.add(13,0,0,0);
@@ -1177,6 +1416,8 @@ TEST_SUITE("EditorCRI030_RealmDesignerPanel") {
 
 TEST_SUITE("EditorCRI033_RealmDesignerPanel") {
     using namespace EditorCri;
+    // QA-006 teaching: Preview rendering needs the appropriate offscreen/spatial capability and valid target. Resize allocates replacement first, then updates viewport/projection; failure retains the old target and remains retryable. Verify the fixture's target ID/calls rather than infer rendered pixels.
+    // Observable (CHECK): v.gui.current->CurrentWindowStack.Size==windows.
     TEST_CASE("CRI033 RealmDesignerPanel: throwing synchronization callback unwinds viewport window and style scope") {
         DesignerViewportFixture v;
         v.frame();v.frame();
@@ -1208,6 +1449,8 @@ TEST_SUITE("EditorCRI033_RealmDesignerPanel") {
 TEST_SUITE("EditorCRI050_RealmDesignerPanel") {
     using namespace EditorCri;
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK): f.selected()==id(13).
     TEST_CASE("CRI050 RealmDesignerPanel: nontransform components in intermediate ancestor do not hide selectable descendant") {
         PickingFixture f;
         f.add(11,3,0,0,false);
@@ -1243,6 +1486,8 @@ TEST_SUITE("EditorCRI050_RealmDesignerPanel") {
 TEST_SUITE("EditorCRI052_RealmDesignerPanel") {
     using namespace EditorCri;
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): f.selected()==id(13).
     TEST_CASE("CRI052 RealmDesignerPanel: malformed ancestor geometry rejects descendant until repaired") {
         PickingFixture f;
         f.add(11,0,0,0,false);
@@ -1276,6 +1521,8 @@ TEST_SUITE("EditorCRI052_RealmDesignerPanel") {
 TEST_SUITE("EditorCRI053_RealmDesignerPanel") {
     using namespace EditorCri;
 
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): f.selected()==id(11).
     TEST_CASE("CRI053 RealmDesignerPanel: missing parent terminates authored transform traversal without losing candidate") {
         PickingFixture f;
         f.add(11,0,0,0);
@@ -1290,6 +1537,8 @@ TEST_SUITE("EditorCRI053_RealmDesignerPanel") {
         CHECK(a->parent_id==id(99));
     }
 
+    // QA-006 teaching: Authored events resolve current archetype/preview owner and component IDs before modifying the live preview. Parent links, property values and purge flags are synchronized only for valid matching data; missing or unrelated events must not mutate another object.
+    // Observable (CHECK): f.selected()==id(12).
     TEST_CASE("CRI053 RealmDesignerPanel: scalar geometry payload and component ordering recover independently") {
         PickingFixture f;
         f.add(11,0,0,2);
@@ -1319,6 +1568,8 @@ TEST_SUITE("EditorCRI053_RealmDesignerPanel") {
 // CRI071d: a nonspatial renderer cannot execute an Editor viewport pass.
 #include <Tests/SalixEngine/mocking/rendering/MockIRenderer.h>
 TEST_SUITE("CRI071d") {
+    // QA-006 teaching: The panel borrows the context and camera and owns its preview target; identity/viewport/probe checks describe the current fixture, not a real display.
+    // Observable (CHECK): nonspatial.begin_render_pass_calls == 0.
     TEST_CASE("RealmDesigner rejects nonspatial rendering and recovers with spatial probe") {
         DesignerViewportFixture v;
         v.f.c.ctx.grid_settings.snap_enabled = false;
@@ -1340,6 +1591,8 @@ TEST_SUITE("CRI071d") {
 }
 
 TEST_SUITE("CRI071g") {
+    // QA-006 teaching: Preview rendering needs the appropriate offscreen/spatial capability and valid target. Resize allocates replacement first, then updates viewport/projection; failure retains the old target and remains retryable. Verify the fixture's target ID/calls rather than infer rendered pixels.
+    // Observable (CHECK): spatial_only.clear_calls == 0.
     TEST_CASE("RealmDesigner spatial renderer without offscreen support skips pass") {
         DesignerViewportFixture v;
         MockSpatialRenderer spatial_only;
@@ -1365,6 +1618,8 @@ namespace {
     };
 }
 TEST_SUITE("CRI077d2") {
+    // QA-006 teaching: Planar authoring resolves descriptor PPU, hierarchy and pivot/offset into sprite jobs, stably ordered; invalid/unsupported content remains editable and flagged incomplete. Spatial/legacy and XY grid policies remain distinct. Probe geometry does not by itself assert native presentation.
+    // Observable (CHECK): m[0][0]==doctest::Approx(8).
     TEST_CASE("Planar Designer uses descriptor density and top-left pivot with centered UV reflection") {
         DesignerSprites v;
         auto& ctx=v.viewport.f.c.ctx;
@@ -1406,6 +1661,8 @@ TEST_SUITE("CRI077d2") {
         CHECK_FALSE(v.viewport.f.panel.has_incomplete_planar_content_for_testing());
     }
 
+    // QA-006 teaching: Planar authoring resolves descriptor PPU, hierarchy and pivot/offset into sprite jobs, stably ordered; invalid/unsupported content remains editable and flagged incomplete. Spatial/legacy and XY grid policies remain distinct. Probe geometry does not by itself assert native presentation.
+    // Observable (CHECK): v.draws()[0].texture==b->get_texture().
     TEST_CASE("Planar Designer retains authored hierarchy scale and stable sprite order") {
         DesignerSprites v;
         auto& ctx=v.viewport.f.c.ctx;
@@ -1430,6 +1687,8 @@ TEST_SUITE("CRI077d2") {
         CHECK_FALSE(v.viewport.f.panel.has_incomplete_planar_content_for_testing());
     }
 
+    // QA-006 teaching: Planar authoring resolves descriptor PPU, hierarchy and pivot/offset into sprite jobs, stably ordered; invalid/unsupported content remains editable and flagged incomplete. Spatial/legacy and XY grid policies remain distinct. Probe geometry does not by itself assert native presentation.
+    // Observable (CHECK): v.draws()[0].texture==good->get_texture().
     TEST_CASE("Planar Designer reports invalid content and retains editable valid sprites") {
         DesignerSprites v;
         auto& ctx=v.viewport.f.c.ctx;
@@ -1458,6 +1717,8 @@ TEST_SUITE("CRI077d2") {
         CHECK(v.viewport.f.c.renderer.ppu==100);
     }
 
+    // QA-006 teaching: Planar authoring resolves descriptor PPU, hierarchy and pivot/offset into sprite jobs, stably ordered; invalid/unsupported content remains editable and flagged incomplete. Spatial/legacy and XY grid policies remain distinct. Probe geometry does not by itself assert native presentation.
+    // Observable (CHECK): m[0][0]==doctest::Approx(.8).
     TEST_CASE("Legacy and Spatial Designer keep their existing renderer-density geometry") {
         DesignerSprites v;
         auto& settings=v.viewport.f.c.ctx.project_config.rendering_settings;
@@ -1482,6 +1743,8 @@ TEST_SUITE("CRI077d2") {
 
 
 TEST_SUITE("CRI077d3") {
+    // QA-006 teaching: Planar authoring resolves descriptor PPU, hierarchy and pivot/offset into sprite jobs, stably ordered; invalid/unsupported content remains editable and flagged incomplete. Spatial/legacy and XY grid policies remain distinct. Probe geometry does not by itself assert native presentation.
+    // Observable (CHECK): line.start.z==0.
     TEST_CASE("Planar Designer grid uses bounded XY lines and spatial escape preserves XZ grid") {
         DesignerViewportFixture v;
         auto& ctx=v.f.c.ctx;
@@ -1560,6 +1823,8 @@ struct PlanarPickingFixture {
 };
 }
 TEST_SUITE("CRI077d4a") {
+    // QA-006 teaching: Picking uses current viewport/preview identities; planar sprites are tested against resolved rotated/reflected geometry in reverse stable draw order, not texture alpha or merely collider AABB. Hidden/invalid items and out-of-bounds input follow guarded selection paths.
+    // Observable (CHECK_FALSE): p.selected().is_valid().
     TEST_CASE("Planar picking follows resolved pivot and offset rather than the automatic collider") {
         PlanarPickingFixture p;
         auto* s=p.sprite(11,0,0);
@@ -1578,6 +1843,8 @@ TEST_SUITE("CRI077d4a") {
         CHECK(p.f.v.f.panel.get_viewport_size().x==1280);
     }
 
+    // QA-006 teaching: Picking uses current viewport/preview identities; planar sprites are tested against resolved rotated/reflected geometry in reverse stable draw order, not texture alpha or merely collider AABB. Hidden/invalid items and out-of-bounds input follow guarded selection paths.
+    // Observable (CHECK_FALSE): p.selected().is_valid().
     TEST_CASE("Planar picking tests the actual rotated and reflected quad, not its AABB") {
         PlanarPickingFixture p;
         auto* s=p.sprite(11,0,0);
@@ -1591,6 +1858,8 @@ TEST_SUITE("CRI077d4a") {
         CHECK(p.selected()==EditorCri::id(11));
     }
 
+    // QA-006 teaching: Picking uses current viewport/preview identities; planar sprites are tested against resolved rotated/reflected geometry in reverse stable draw order, not texture alpha or merely collider AABB. Hidden/invalid items and out-of-bounds input follow guarded selection paths.
+    // Observable (CHECK_FALSE): p.selected().is_valid().
     TEST_CASE("Planar picking respects stable draw order independent of authored Z and excludes hidden or invalid sprites") {
         PlanarPickingFixture p;
         auto* a=p.sprite(11,0,0,1);
@@ -1617,6 +1886,8 @@ TEST_SUITE("CRI077d4a") {
         p.pick(0,0);CHECK_FALSE(p.selected().is_valid());
     }
 
+    // QA-006 teaching: Picking uses current viewport/preview identities; planar sprites are tested against resolved rotated/reflected geometry in reverse stable draw order, not texture alpha or merely collider AABB. Hidden/invalid items and out-of-bounds input follow guarded selection paths.
+    // Observable (CHECK_FALSE): p.selected().is_valid().
     TEST_CASE("Planar picking retains visible authored non-sprite collider fallback and ignores outside clicks") {
         PlanarPickingFixture p;
         p.f.add(11,0,0,0);
@@ -1655,6 +1926,8 @@ struct PlanarGizmoFixture : GizmoFixture {
 };
 }
 TEST_SUITE("CRI077d4b") {
+    // QA-006 teaching: Gizmo edits are scoped to the current authored target and effective operation. Planar mode limits editable axes and preserves untouched Z/tilt/signed scale; spatial escape differs. Reject unsafe candidates without events. Headless manipulation checks authored values/events, not physical mouse behavior.
+    // Observable (CHECK): f.v.f.panel.get_effective_gizmo_operation_for_testing()==(ImGuizmo::TRANSLATE_X|ImGuizmo::TRANSLATE_Y).
     TEST_CASE("Planar gizmo masks restrict axes and spatial escape restores full operations") {
         PlanarGizmoFixture f;
         CHECK(f.v.f.panel.get_effective_gizmo_operation_for_testing()==(ImGuizmo::TRANSLATE_X|ImGuizmo::TRANSLATE_Y));
@@ -1666,6 +1939,8 @@ TEST_SUITE("CRI077d4b") {
         CHECK(f.v.f.panel.get_effective_gizmo_operation_for_testing()==ImGuizmo::SCALE);
     }
 
+    // QA-006 teaching: Gizmo edits are scoped to the current authored target and effective operation. Planar mode limits editable axes and preserves untouched Z/tilt/signed scale; spatial escape differs. Reject unsafe candidates without events. Headless manipulation checks authored values/events, not physical mouse behavior.
+    // Observable (CHECK): t->get_position()==Vector3(5,6,3).
     TEST_CASE("Planar translation preserves authored Z, tilt and signed scale and emits position only") {
         PlanarGizmoFixture f;
         auto* t=f.transform();
@@ -1678,6 +1953,8 @@ TEST_SUITE("CRI077d4b") {
         f.check_event("position",Vector3(5,6,3));
     }
 
+    // QA-006 teaching: Gizmo edits are scoped to the current authored target and effective operation. Planar mode limits editable axes and preserves untouched Z/tilt/signed scale; spatial escape differs. Reject unsafe candidates without events. Headless manipulation checks authored values/events, not physical mouse behavior.
+    // Observable (CHECK): f.transform()->get_position()==Vector3(-1,4,3).
     TEST_CASE("Planar translation maps world XY through a signed nonuniform parent") {
         PlanarGizmoFixture f;
         f.v.f.add(12);
@@ -1693,6 +1970,8 @@ TEST_SUITE("CRI077d4b") {
         f.check_event("position",Vector3(-1,4,3));
     }
 
+    // QA-006 teaching: Planar authoring resolves descriptor PPU, hierarchy and pivot/offset into sprite jobs, stably ordered; invalid/unsupported content remains editable and flagged incomplete. Spatial/legacy and XY grid policies remain distinct. Probe geometry does not by itself assert native presentation.
+    // Observable (CHECK): t->get_rotation().z==doctest::Approx(45).
     TEST_CASE("Planar Z rotation uses a positive proxy without losing authored reflection") {
         PlanarGizmoFixture f;f.operation(ImGuizmo::ROTATE);
         auto* t=f.transform();t->set_position(1,2,3);t->set_scale(-2,3,4);
@@ -1705,6 +1984,8 @@ TEST_SUITE("CRI077d4b") {
         f.check_event("rotation",t->get_rotation());
     }
 
+    // QA-006 teaching: Planar authoring resolves descriptor PPU, hierarchy and pivot/offset into sprite jobs, stably ordered; invalid/unsupported content remains editable and flagged incomplete. Spatial/legacy and XY grid policies remain distinct. Probe geometry does not by itself assert native presentation.
+    // Observable (CHECK): t->get_scale().x==doctest::Approx(-4).
     TEST_CASE("Planar XY scale preserves signed axes and Z and emits scale only") {
         PlanarGizmoFixture f;f.operation(ImGuizmo::SCALE);
         auto* t=f.transform();t->set_position(1,2,3);t->set_rotation(0,0,30);t->set_scale(-2,3,-4);
@@ -1717,6 +1998,8 @@ TEST_SUITE("CRI077d4b") {
         f.check_event("scale",t->get_scale());
     }
 
+    // QA-006 teaching: Gizmo edits are scoped to the current authored target and effective operation. Planar mode limits editable axes and preserves untouched Z/tilt/signed scale; spatial escape differs. Reject unsafe candidates without events. Headless manipulation checks authored values/events, not physical mouse behavior.
+    // Observable (CHECK): t->get_scale()==Vector3(1,1,1).
     TEST_CASE("Planar gizmo rejects unsafe candidate or unavailable authored edit without events") {
         PlanarGizmoFixture f;
         auto* t=f.transform();
@@ -1805,6 +2088,8 @@ struct ActualPlanarGizmoFixture : ActualGizmoFixture {
 };
 }
 TEST_SUITE("CRI077d4c") {
+    // QA-006 teaching: Gizmo edits are scoped to the current authored target and effective operation. Planar mode limits editable axes and preserves untouched Z/tilt/signed scale; spatial escape differs. Reject unsafe candidates without events. Headless manipulation checks authored values/events, not physical mouse behavior.
+    // Observable (CHECK): first.x==doctest::Approx(world_step).epsilon(.01).
     TEST_CASE("Planar actual X translation drag preserves authored Z, rotation and signed scale") {
         ActualPlanarGizmoFixture f;
         auto* t=f.transform();
@@ -1848,6 +2133,8 @@ TEST_SUITE("CRI077d4c") {
         CHECK(t->get_scale()==Vector3(-2,3,4));
     }
 
+    // QA-006 teaching: Gizmo edits are scoped to the current authored target and effective operation. Planar mode limits editable axes and preserves untouched Z/tilt/signed scale; spatial escape differs. Reject unsafe candidates without events. Headless manipulation checks authored values/events, not physical mouse behavior.
+    // Observable (CHECK): std::abs(last.z)==doctest::Approx(90).epsilon(.08).
     TEST_CASE("Planar actual Z rotation ring drag keeps position and signed scale") {
         ActualPlanarGizmoFixture f;
         auto* t=f.transform();
@@ -1877,6 +2164,8 @@ TEST_SUITE("CRI077d4c") {
         CHECK(t->get_scale()==Vector3(-2,3,4));
     }
 
+    // QA-006 teaching: Gizmo edits are scoped to the current authored target and effective operation. Planar mode limits editable axes and preserves untouched Z/tilt/signed scale; spatial escape differs. Reject unsafe candidates without events. Headless manipulation checks authored values/events, not physical mouse behavior.
+    // Observable (CHECK): first.y==doctest::Approx(3).
     TEST_CASE("Planar actual X scale drag preserves reflection and untouched axes") {
         ActualPlanarGizmoFixture f;
         auto* t=f.transform();
@@ -1911,6 +2200,8 @@ TEST_SUITE("CRI077d4c") {
 
 
 TEST_SUITE("CRI077d5b") {
+    // QA-006 teaching: Planar authoring resolves descriptor PPU, hierarchy and pivot/offset into sprite jobs, stably ordered; invalid/unsupported content remains editable and flagged incomplete. Spatial/legacy and XY grid policies remain distinct. Probe geometry does not by itself assert native presentation.
+    // Observable (CHECK): before[1][1]/before[0][0]==doctest::Approx( float(int(first.x))/float(int(first.y))).
     TEST_CASE("Planar Designer panel retains actual viewport aspect on unrelated window resize") {
         using namespace EditorCri;
         DesignerViewportFixture v;
@@ -1951,6 +2242,8 @@ TEST_SUITE("CRI077d5b") {
 
 
 TEST_SUITE("CRI077d5d") {
+    // QA-006 teaching: Preview rendering needs the appropriate offscreen/spatial capability and valid target. Resize allocates replacement first, then updates viewport/projection; failure retains the old target and remains retryable. Verify the fixture's target ID/calls rather than infer rendered pixels.
+    // Observable (CHECK): r.creates==creates+1.
     TEST_CASE("Designer preserves the old target and projection during failed resize, then retries") {
         using namespace EditorCri;
         DesignerViewportFixture v;
@@ -1997,6 +2290,8 @@ TEST_SUITE("CRI077d5d") {
         CHECK(r.creates==creates+3);
     }
 
+    // QA-006 teaching: Preview rendering needs the appropriate offscreen/spatial capability and valid target. Resize allocates replacement first, then updates viewport/projection; failure retains the old target and remains retryable. Verify the fixture's target ID/calls rather than infer rendered pixels.
+    // Observable (CHECK): panel.get_framebuffer_id()==0.
     TEST_CASE("Designer retries a missing initial framebuffer without requiring a window resize") {
         using namespace EditorCri;
         GuiFrame gui;PanelContext c;EditorCamera cam;RealmDesignerPanel panel;
@@ -2023,6 +2318,8 @@ TEST_SUITE("CRI077d5d") {
 
 
 TEST_SUITE("CRI077d5e") {
+    // QA-006 teaching: Planar authoring resolves descriptor PPU, hierarchy and pivot/offset into sprite jobs, stably ordered; invalid/unsupported content remains editable and flagged incomplete. Spatial/legacy and XY grid policies remain distinct. Probe geometry does not by itself assert native presentation.
+    // Observable (CHECK_FALSE): v.viewport.camera.is_planar_authoring_mode().
     TEST_CASE("Planar sprite presentation ignores authored Z while spatial inspection restores it") {
         using namespace EditorCri;
         DesignerSprites v;
@@ -2061,6 +2358,8 @@ TEST_SUITE("CRI077d5e") {
         CHECK(bt->get_position()==Vector3(5,6,-2000));
     }
 
+    // QA-006 teaching: Gizmo edits are scoped to the current authored target and effective operation. Planar mode limits editable axes and preserves untouched Z/tilt/signed scale; spatial escape differs. Reject unsafe candidates without events. Headless manipulation checks authored values/events, not physical mouse behavior.
+    // Observable (CHECK): position.x==doctest::Approx(world_step).epsilon(.01).
     TEST_CASE("Planar actual gizmo translation remains usable outside authored camera Z range") {
         float z=2000;
         SUBCASE("Behind camera") {z=2000;}

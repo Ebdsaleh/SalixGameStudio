@@ -1,3 +1,4 @@
+// QA-006 suite contract: Entry resets transition flags and installs callback lifetime; first update creates/rebinds dialog UI if GUI exists. Cancellation/rejected targets retain interaction. Accepted absolute descriptor/authored Realm selections preflight Editor, runtime selections preflight Game; explicit targets are transient. on_exit expires retained callbacks. Remembered directory/preference data is separate from active project selection. Synthetic GUI callbacks are not physical picker tests.
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include <doctest.h>
 #include <Salix/states/LaunchState.h>
@@ -196,11 +197,15 @@ Salix::InitContext batch7247_launch_context(
 } // namespace
 
 TEST_SUITE("Salix::states::LaunchStateBatch7247") {
+    // QA-006 teaching: Entry creates a callback lifetime token and exit expires it; a retained callback must not act on a departed session, while reentry rebinds existing dialogs.
+    // Observable (helper or smoke boundary): Construction/destruction smoke probe ends in CHECK(true); it contains no state or lifecycle-result assertion.
     TEST_CASE("batch7247 launch state construction and destruction are safe") {
         Salix::LaunchState state;
         CHECK(true);
     }
 
+    // QA-006 teaching: Entry resets per-session state and sets Launch mode; GUI-less configuration skips dialog construction. Exit/destruction expire session interaction without requiring a working project.
+    // Observable (CHECK): engine.current_mode == Salix::EngineMode::Launch.
     TEST_CASE("batch7247 launch on enter sets engine launch mode with null GUI") {
         MockEngineInterface engine;
         Salix::LaunchState state;
@@ -210,6 +215,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247") {
         CHECK(engine.set_mode_calls == 1);
     }
 
+    // QA-006 teaching: Entry resets per-session state and sets Launch mode; GUI-less configuration skips dialog construction. Exit/destruction expire session interaction without requiring a working project.
+    // Observable (CHECK): engine.current_mode == Salix::EngineMode::Launch.
     TEST_CASE("batch7247 launch on enter accepts GUI context and sets mode once") {
         MockEngineInterface engine;
         Batch7247LaunchGui gui;
@@ -220,6 +227,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247") {
         CHECK(engine.set_mode_calls == 1);
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): engine.current_mode == Salix::EngineMode::Launch.
     TEST_CASE("batch7247 launch repeated on enter remains a valid mode transition") {
         MockEngineInterface engine;
         Batch7247LaunchGui gui;
@@ -231,6 +240,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247") {
         CHECK(engine.set_mode_calls == 2);
     }
 
+    // QA-006 teaching: Entry creates a callback lifetime token and exit expires it; a retained callback must not act on a departed session, while reentry rebinds existing dialogs.
+    // Observable (CHECK_NOTHROW): state.on_exit().
     TEST_CASE("batch7247 launch on exit is safe without renderer") {
         MockEngineInterface engine;
         Salix::LaunchState state;
@@ -238,6 +249,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247") {
         CHECK_NOTHROW(state.on_exit());
     }
 
+    // QA-006 teaching: Entry creates a callback lifetime token and exit expires it; a retained callback must not act on a departed session, while reentry rebinds existing dialogs.
+    // Observable (CHECK_NOTHROW): state.on_exit().
     TEST_CASE("batch7247 launch on exit is safe with renderer in context") {
         MockEngineInterface engine;
         Batch7247LaunchGui gui;
@@ -247,6 +260,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247") {
         CHECK_NOTHROW(state.on_exit());
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): gui.create_dialog_calls == 3.
     TEST_CASE("batch7247 first GUI update creates exactly three launcher dialogs") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -258,6 +273,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247") {
         CHECK(gui.dialogs.size() == 3);
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): gui.create_dialog_calls == 3.
     TEST_CASE("batch7247 subsequent GUI update does not recreate launcher dialogs") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -270,6 +287,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247") {
         CHECK(gui.display_dialog_calls == 2);
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): dialog->get_title() == "Create New Project".
     TEST_CASE("batch7247 launcher new project dialog has canonical save semantics") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -284,6 +303,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247") {
         CHECK(dialog->get_filters().find(".salixproj") != std::string::npos);
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): dialog->get_title() == "Open An Existing Project".
     TEST_CASE("batch7247 launcher open project dialog has canonical load semantics") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -297,6 +318,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247") {
         CHECK(dialog->get_filters().find(".salixproj") != std::string::npos);
     }
 
+    // QA-006 teaching: Selection preflights absolute project/Realm targets using the correct authored Editor or runtime Game route. Accepted target sets transient selection and transition; rejected/ambiguous input retains prior state. No source-format conversion is implied.
+    // Observable (CHECK): dialog->get_title() == "Run An Existing Project".
     TEST_CASE("batch7247 launcher run project dialog has canonical load semantics") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -310,6 +333,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247") {
         CHECK(dialog->get_filters().find(".salixproj") != std::string::npos);
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): engine.switch_state_calls == 0.
     TEST_CASE("batch7247 canceled new project callback leaves state unchanged") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -322,6 +347,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247") {
         CHECK(engine.switch_state_calls == 0);
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): engine.switch_state_calls == 1.
     TEST_CASE("batch7247 accepted new project callback switches to editor") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -345,6 +372,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247") {
         CHECK(std::filesystem::is_regular_file(parent/"New Project.salixproj"));
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): engine.switch_state_calls == 0.
     TEST_CASE("batch7247 canceled open project callback leaves manager selection untouched") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -360,6 +389,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247") {
         CHECK(projects.get_project_to_load() == "Before7247.salixproj");
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): projects.get_project_to_load() == result.file_path_name.
     TEST_CASE("batch7247 accepted open project callback stores exact selection and switches editor") {
         Batch7247ProjectRootGuard root_guard;
         Batch7247ImGuiFrame frame;
@@ -381,6 +412,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247") {
         CHECK(engine.current_state == Salix::AppStateType::Editor);
     }
 
+    // QA-006 teaching: Selection preflights absolute project/Realm targets using the correct authored Editor or runtime Game route. Accepted target sets transient selection and transition; rejected/ambiguous input retains prior state. No source-format conversion is implied.
+    // Observable (CHECK): engine.switch_state_calls == 0.
     TEST_CASE("batch7247 canceled run project callback leaves state unchanged") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -393,6 +426,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247") {
         CHECK(engine.switch_state_calls == 0);
     }
 
+    // QA-006 teaching: Selection preflights absolute project/Realm targets using the correct authored Editor or runtime Game route. Accepted target sets transient selection and transition; rejected/ambiguous input retains prior state. No source-format conversion is implied.
+    // Observable (CHECK): engine.switch_state_calls == 1.
     TEST_CASE("batch7247 accepted run project callback switches to game") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -412,6 +447,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247") {
         CHECK(std::filesystem::path(projects.get_loaded_project_directory()) == project.root);
     }
 
+    // QA-006 teaching: Render delegates GUI phases only when renderer prerequisites exist. Probe counts record delegation rather than actual displayed pixels.
+    // Observable (CHECK): gui.render_calls == 0.
     TEST_CASE("batch7247 render with null renderer leaves GUI render untouched") {
         MockEngineInterface engine;
         Batch7247LaunchGui gui;
@@ -422,6 +459,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247") {
         CHECK(gui.platform_window_calls == 0);
     }
 
+    // QA-006 teaching: Render delegates GUI phases only when renderer prerequisites exist. Probe counts record delegation rather than actual displayed pixels.
+    // Observable (CHECK): gui.render_calls == 1.
     TEST_CASE("batch7247 render with mock renderer delegates both GUI render phases") {
         MockEngineInterface engine;
         Batch7247LaunchGui gui;
@@ -433,6 +472,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247") {
         CHECK(gui.platform_window_calls == 1);
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): gui.show_dialog_calls == 1.
     TEST_CASE("batch7247 new project launcher button requests matching dialog") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -444,6 +485,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247") {
         CHECK(gui.last_dialog_key == "ChooseNewProjectLocation");
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): gui.show_dialog_calls == 1.
     TEST_CASE("batch7247 open project launcher button requests matching dialog") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -455,6 +498,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247") {
         CHECK(gui.last_dialog_key == "ChooseExistingProject");
     }
 
+    // QA-006 teaching: Selection preflights absolute project/Realm targets using the correct authored Editor or runtime Game route. Accepted target sets transient selection and transition; rejected/ambiguous input retains prior state. No source-format conversion is implied.
+    // Observable (CHECK): gui.show_dialog_calls == 1.
     TEST_CASE("batch7247 run project launcher button requests matching dialog") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -466,6 +511,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247") {
         CHECK(gui.last_dialog_key == "ChooseExistingProjectToRun");
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): engine.current_state == Salix::AppStateType::Options.
     TEST_CASE("batch7247 options launcher button switches to options state") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -477,6 +524,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247") {
         CHECK(engine.switch_state_calls == 1);
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK_FALSE): engine.running.
     TEST_CASE("batch7247 quit launcher button stops engine") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -487,6 +536,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247") {
         CHECK_FALSE(engine.running);
     }
 
+    // QA-006 teaching: Entry resets per-session state and sets Launch mode; GUI-less configuration skips dialog construction. Exit/destruction expire session interaction without requiring a working project.
+    // Observable (CHECK): engine.switch_state_calls == 0.
     TEST_CASE("batch7247 idle launcher update preserves engine running state") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -501,6 +552,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247") {
 
 
 TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): static_cast<bool>(gui.get_dialog("ChooseNewProjectLocation")->get_callback()).
     TEST_CASE("batch7247 all three launcher dialogs install callbacks") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -516,6 +569,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         CHECK(static_cast<bool>(gui.get_dialog("ChooseExistingProjectToRun")->get_callback()));
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): (dialog->get_config().flags & ImGuiFileDialogFlags_ConfirmOverwrite) != 0.
     TEST_CASE("batch7247 new project dialog requests overwrite confirmation") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -528,6 +583,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         CHECK((dialog->get_config().flags & ImGuiFileDialogFlags_ConfirmOverwrite) != 0);
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): (dialog->get_config().flags & ImGuiFileDialogFlags_ConfirmOverwrite) == 0.
     TEST_CASE("batch7247 open project dialog does not request overwrite confirmation") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -540,6 +597,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         CHECK((dialog->get_config().flags & ImGuiFileDialogFlags_ConfirmOverwrite) == 0);
     }
 
+    // QA-006 teaching: Selection preflights absolute project/Realm targets using the correct authored Editor or runtime Game route. Accepted target sets transient selection and transition; rejected/ambiguous input retains prior state. No source-format conversion is implied.
+    // Observable (CHECK): (dialog->get_config().flags & ImGuiFileDialogFlags_ConfirmOverwrite) == 0.
     TEST_CASE("batch7247 run project dialog does not request overwrite confirmation") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -552,6 +611,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         CHECK((dialog->get_config().flags & ImGuiFileDialogFlags_ConfirmOverwrite) == 0);
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): gui.get_dialog("ChooseNewProjectLocation")->get_default_path() == ".".
     TEST_CASE("batch7247 launcher dialogs retain default dot path") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -564,6 +625,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         CHECK(gui.get_dialog("ChooseExistingProjectToRun")->get_default_path() == ".");
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): gui.get_dialog("ChooseNewProjectLocation")->get_type() == Salix::DialogType::File.
     TEST_CASE("batch7247 all launcher dialogs are file dialogs") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -576,6 +639,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         CHECK(gui.get_dialog("ChooseExistingProjectToRun")->get_type() == Salix::DialogType::File);
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): gui.display_dialog_calls == 1.
     TEST_CASE("batch7247 one idle launcher update displays dialogs exactly once") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -586,6 +651,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         CHECK(gui.display_dialog_calls == 1);
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): gui.show_dialog_calls == 0.
     TEST_CASE("batch7247 idle launcher does not request any dialog to open") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -596,6 +663,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         CHECK(gui.show_dialog_calls == 0);
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): engine.switch_state_calls == 0.
     TEST_CASE("batch7247 new project button request alone does not switch app state") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -606,6 +675,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         CHECK(engine.switch_state_calls == 0);
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): engine.switch_state_calls == 0.
     TEST_CASE("batch7247 open project button request alone does not switch app state") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -616,6 +687,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         CHECK(engine.switch_state_calls == 0);
     }
 
+    // QA-006 teaching: Selection preflights absolute project/Realm targets using the correct authored Editor or runtime Game route. Accepted target sets transient selection and transition; rejected/ambiguous input retains prior state. No source-format conversion is implied.
+    // Observable (CHECK): engine.switch_state_calls == 0.
     TEST_CASE("batch7247 run project button request alone does not switch app state") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -626,6 +699,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         CHECK(engine.switch_state_calls == 0);
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): engine.current_state == Salix::AppStateType::Options.
     TEST_CASE("batch7247 options button transition keeps engine running") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -637,6 +712,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         CHECK(engine.current_state == Salix::AppStateType::Options);
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): engine.switch_state_calls == 0.
     TEST_CASE("batch7247 quit button stops engine without state switch") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -648,6 +725,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         CHECK(engine.switch_state_calls == 0);
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): engine.current_mode == Salix::EngineMode::Launch.
     TEST_CASE("batch7247 quit button leaves launch mode unchanged") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -658,6 +737,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         CHECK(engine.current_mode == Salix::EngineMode::Launch);
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): engine.current_state == Salix::AppStateType::Editor.
     TEST_CASE("batch7247 accepted new project transition keeps engine running") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -678,6 +759,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         CHECK(engine.current_state == Salix::AppStateType::Editor);
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): engine.current_state == Salix::AppStateType::Editor.
     TEST_CASE("batch7247 accepted open project transition keeps engine running") {
         Batch7247ProjectRootGuard root_guard;
         Batch7247ImGuiFrame frame;
@@ -697,6 +780,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         CHECK(engine.current_state == Salix::AppStateType::Editor);
     }
 
+    // QA-006 teaching: Selection preflights absolute project/Realm targets using the correct authored Editor or runtime Game route. Accepted target sets transient selection and transition; rejected/ambiguous input retains prior state. No source-format conversion is implied.
+    // Observable (CHECK): engine.current_state == Salix::AppStateType::Game.
     TEST_CASE("batch7247 accepted run project transition keeps engine running") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -714,6 +799,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         CHECK(engine.current_state == Salix::AppStateType::Game);
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): projects.get_project_to_load() == result.file_path_name.
     TEST_CASE("batch7247 accepted open project preserves spaces in selection metadata") {
         Batch7247ProjectRootGuard root_guard;
         Batch7247ImGuiFrame frame;
@@ -733,6 +820,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         CHECK(projects.get_loaded_project_directory() == result.folder_path);
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): projects.get_project_to_load() == result.file_path_name.
     TEST_CASE("batch7247 accepted open project replaces prior pending selection") {
         Batch7247ProjectRootGuard root_guard;
         Batch7247ImGuiFrame frame;
@@ -754,6 +843,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         CHECK(projects.get_loaded_project_directory() == project.root.string());
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): projects.get_project_to_load() == "Keep7247.salixproj".
     TEST_CASE("batch7247 canceled open project preserves both prior selection fields") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -769,6 +860,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         CHECK(projects.get_loaded_project_directory() == "KeepRoot7247");
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): projects.get_project_to_load() == "KeepNew7247.salixproj".
     TEST_CASE("batch7247 empty accepted new project rejects transition and preserves selection") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -785,6 +878,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         CHECK(engine.switch_state_calls==0);
     }
 
+    // QA-006 teaching: Selection preflights absolute project/Realm targets using the correct authored Editor or runtime Game route. Accepted target sets transient selection and transition; rejected/ambiguous input retains prior state. No source-format conversion is implied.
+    // Observable (CHECK): projects.get_project_to_load() == "KeepRun7247.salixproj".
     TEST_CASE("batch7247 empty accepted run project preserves selection and rejects transition") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -801,6 +896,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         CHECK(engine.switch_state_calls == 0);
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): engine.switch_state_calls == 1.
     TEST_CASE("batch7247 canceled then accepted new project yields only accepted transition") {
         Batch7247ImGuiFrame frame;
         MockEngineInterface engine;
@@ -823,6 +920,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         CHECK(engine.current_state == Salix::AppStateType::Editor);
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): engine.switch_state_calls == 2.
     TEST_CASE("batch7247 sequential accepted run and new callbacks each transition once") {
         Batch7247ProjectRootGuard guard;
         Batch7247ImGuiFrame frame;
@@ -846,6 +945,8 @@ TEST_SUITE("Salix::states::LaunchStateBatch7247Additional") {
         CHECK(engine.current_state == Salix::AppStateType::Editor);
     }
 
+    // QA-006 teaching: Render delegates GUI phases only when renderer prerequisites exist. Probe counts record delegation rather than actual displayed pixels.
+    // Observable (CHECK): gui.render_calls == 2.
     TEST_CASE("batch7247 repeated mock renderer renders delegate GUI phases each time") {
         MockEngineInterface engine;
         Batch7247LaunchGui gui;
@@ -874,19 +975,41 @@ struct Batch7778LaunchGL {
 }
 
 TEST_SUITE("Salix::states::LaunchStateBatch7778") {
+    // QA-006 teaching: Render delegates GUI phases only when renderer prerequisites exist. Probe counts record delegation rather than actual displayed pixels.
+    // Observable (CHECK_NOTHROW): state.render(&gl.renderer).
     TEST_CASE("batch7778 launch render executes real OpenGL cube path") { Batch7778LaunchGL gl;REQUIRE(gl.ready);MockEngineInterface engine;Salix::LaunchState state;state.on_enter(batch7247_launch_context(engine,nullptr,nullptr,&gl.renderer));CHECK_NOTHROW(state.render(&gl.renderer)); }
+    // QA-006 teaching: Render delegates GUI phases only when renderer prerequisites exist. Probe counts record delegation rather than actual displayed pixels.
+    // Observable (CHECK): gui.render_calls==1.
     TEST_CASE("batch7778 launch render with mock GUI delegates real OpenGL and GUI phases") { Batch7778LaunchGL gl;REQUIRE(gl.ready);MockEngineInterface engine;Batch7247LaunchGui gui;Salix::LaunchState state;state.on_enter(batch7247_launch_context(engine,&gui,nullptr,&gl.renderer));state.render(&gl.renderer);CHECK(gui.render_calls==1);CHECK(gui.platform_window_calls==1); }
+    // QA-006 teaching: Render delegates GUI phases only when renderer prerequisites exist. Probe counts record delegation rather than actual displayed pixels.
+    // Observable (CHECK_NOTHROW): state.render(&gl.renderer).
     TEST_CASE("batch7778 repeated real OpenGL launch render remains stable") { Batch7778LaunchGL gl;REQUIRE(gl.ready);MockEngineInterface engine;Salix::LaunchState state;state.on_enter(batch7247_launch_context(engine,nullptr,nullptr,&gl.renderer));state.render(&gl.renderer);CHECK_NOTHROW(state.render(&gl.renderer)); }
+    // QA-006 teaching: Render delegates GUI phases only when renderer prerequisites exist. Probe counts record delegation rather than actual displayed pixels.
+    // Observable (CHECK_NOTHROW): state.render(&gl.renderer).
     TEST_CASE("batch7778 launch render remains stable after OpenGL resize") { Batch7778LaunchGL gl;REQUIRE(gl.ready);gl.renderer.on_window_resize(80,50);MockEngineInterface engine;Salix::LaunchState state;state.on_enter(batch7247_launch_context(engine,nullptr,nullptr,&gl.renderer));CHECK_NOTHROW(state.render(&gl.renderer)); }
+    // QA-006 teaching: Render delegates GUI phases only when renderer prerequisites exist. Probe counts record delegation rather than actual displayed pixels.
+    // Observable (CHECK_NOTHROW): state.render(&gl.renderer).
     TEST_CASE("batch7778 launch render remains stable after line width change") { Batch7778LaunchGL gl;REQUIRE(gl.ready);gl.renderer.set_line_width(3.0f);MockEngineInterface engine;Salix::LaunchState state;state.on_enter(batch7247_launch_context(engine,nullptr,nullptr,&gl.renderer));CHECK_NOTHROW(state.render(&gl.renderer)); }
+    // QA-006 teaching: Render delegates GUI phases only when renderer prerequisites exist. Probe counts record delegation rather than actual displayed pixels.
+    // Observable (CHECK): engine.current_mode==Salix::EngineMode::Launch.
     TEST_CASE("batch7778 launch render preserves launch mode with real OpenGL") { Batch7778LaunchGL gl;REQUIRE(gl.ready);MockEngineInterface engine;Salix::LaunchState state;state.on_enter(batch7247_launch_context(engine,nullptr,nullptr,&gl.renderer));state.render(&gl.renderer);CHECK(engine.current_mode==Salix::EngineMode::Launch); }
+    // QA-006 teaching: Render delegates GUI phases only when renderer prerequisites exist. Probe counts record delegation rather than actual displayed pixels.
+    // Observable (CHECK_NOTHROW): state.on_exit().
     TEST_CASE("batch7778 launch real OpenGL render followed by exit is safe") { Batch7778LaunchGL gl;REQUIRE(gl.ready);MockEngineInterface engine;Salix::LaunchState state;state.on_enter(batch7247_launch_context(engine,nullptr,nullptr,&gl.renderer));state.render(&gl.renderer);CHECK_NOTHROW(state.on_exit()); }
+    // QA-006 teaching: Render delegates GUI phases only when renderer prerequisites exist. Probe counts record delegation rather than actual displayed pixels.
+    // Observable (CHECK): engine.running.
     TEST_CASE("batch7778 launch real OpenGL render keeps engine running") { Batch7778LaunchGL gl;REQUIRE(gl.ready);MockEngineInterface engine;Salix::LaunchState state;state.on_enter(batch7247_launch_context(engine,nullptr,nullptr,&gl.renderer));state.render(&gl.renderer);CHECK(engine.running); }
+    // QA-006 teaching: Render delegates GUI phases only when renderer prerequisites exist. Probe counts record delegation rather than actual displayed pixels.
+    // Observable (REQUIRE): id!=0u.
     TEST_CASE("batch7778 launch real OpenGL render after framebuffer lifecycle remains safe") { Batch7778LaunchGL gl;REQUIRE(gl.ready);auto id=gl.renderer.create_framebuffer(24,24);REQUIRE(id!=0u);gl.renderer.delete_framebuffer(id);MockEngineInterface engine;Salix::LaunchState state;state.on_enter(batch7247_launch_context(engine,nullptr,nullptr,&gl.renderer));CHECK_NOTHROW(state.render(&gl.renderer)); }
+    // QA-006 teaching: Render delegates GUI phases only when renderer prerequisites exist. Probe counts record delegation rather than actual displayed pixels.
+    // Observable (CHECK_NOTHROW): gl.renderer.end_frame().
     TEST_CASE("batch7778 launch real OpenGL render after frame begin remains safe") { Batch7778LaunchGL gl;REQUIRE(gl.ready);gl.renderer.begin_frame();MockEngineInterface engine;Salix::LaunchState state;state.on_enter(batch7247_launch_context(engine,nullptr,nullptr,&gl.renderer));state.render(&gl.renderer);CHECK_NOTHROW(gl.renderer.end_frame()); }
 }
 
 TEST_SUITE("CRI077p2a_Launch") {
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): engine.switch_state_calls==0.
     TEST_CASE("Open Project rejects malformed selection without changing previous metadata or root") {
         Batch7247ProjectRootGuard guard;
         Batch7247ImGuiFrame frame;
@@ -913,6 +1036,8 @@ TEST_SUITE("CRI077p2a_Launch") {
         CHECK(projects.get_active_project()==nullptr);
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): engine.switch_state_calls==1.
     TEST_CASE("Open Project uses descriptor directory not dialog folder and never activates a Project") {
         Batch7247ProjectRootGuard guard;
         Batch7247ImGuiFrame frame;
@@ -935,6 +1060,8 @@ TEST_SUITE("CRI077p2a_Launch") {
         CHECK(projects.get_active_project()==nullptr);
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): engine.switch_state_calls==0.
     TEST_CASE("Open Project refuses runtime Realm and missing project manager") {
         Batch7247ProjectRootGuard guard;
         Batch7247ImGuiFrame frame;
@@ -963,6 +1090,8 @@ TEST_SUITE("CRI077p2a_Launch") {
 
 
 TEST_SUITE("CRI077f2_Launch") {
+    // QA-006 teaching: Selection preflights absolute project/Realm targets using the correct authored Editor or runtime Game route. Accepted target sets transient selection and transition; rejected/ambiguous input retains prior state. No source-format conversion is implied.
+    // Observable (CHECK): engine.switch_state_calls==1.
     TEST_CASE("Explicit runtime export selection requests Game without changing root or descriptor") {
         Batch7247ProjectRootGuard guard;
         Batch7247ImGuiFrame frame;MockEngineInterface engine;Batch7247LaunchGui gui;
@@ -985,6 +1114,8 @@ TEST_SUITE("CRI077f2_Launch") {
         CHECK(projects.consume_runtime_export_filename().empty());
         CHECK(std::filesystem::is_regular_file(project.root/"start.yaml"));
     }
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): engine.switch_state_calls==0.
     TEST_CASE("Invalid explicit export does not transition and normal selection clears override") {
         Batch7247ImGuiFrame frame;MockEngineInterface engine;Batch7247LaunchGui gui;
         Salix::ProjectManager projects;Cri077p2OpenProject project;
@@ -1014,6 +1145,8 @@ TEST_SUITE("CRI077f2_Launch") {
 
 
 TEST_SUITE("CRI077g1_Launch") {
+    // QA-006 teaching: Entry resets per-session state and sets Launch mode; GUI-less configuration skips dialog construction. Exit/destruction expire session interaction without requiring a working project.
+    // Observable (CHECK): engine.switch_state_calls==0.
     TEST_CASE("Ghost manual workflow retains explicit filename after cancel and wrong descriptor selection") {
         Batch7247ProjectRootGuard guard;
         Batch7247ImGuiFrame frame;MockEngineInterface engine;Batch7247LaunchGui gui;
@@ -1049,6 +1182,8 @@ TEST_SUITE("CRI077g1_Launch") {
         CHECK(Salix::g_project_root_path==root);
     }
 
+    // QA-006 teaching: Selection preflights absolute project/Realm targets using the correct authored Editor or runtime Game route. Accepted target sets transient selection and transition; rejected/ambiguous input retains prior state. No source-format conversion is implied.
+    // Observable (CHECK): engine.switch_state_calls==0.
     TEST_CASE("Ordinary launcher selection rejects authored starting Realm before leaving launcher") {
         Batch7247ProjectRootGuard guard;
         Batch7247ImGuiFrame frame;MockEngineInterface engine;Batch7247LaunchGui gui;
@@ -1089,6 +1224,8 @@ struct Cri077g2RuntimeProject : Cri077p2OpenProject {
 }
 
 TEST_SUITE("CRI077g2_Launch") {
+    // QA-006 teaching: Selection preflights absolute project/Realm targets using the correct authored Editor or runtime Game route. Accepted target sets transient selection and transition; rejected/ambiguous input retains prior state. No source-format conversion is implied.
+    // Observable (CHECK): engine.switch_state_calls==1.
     TEST_CASE("Direct runtime JSON dialog selection resolves unique project and transient export") {
         Batch7247ProjectRootGuard guard;
         Batch7247ImGuiFrame frame;MockEngineInterface engine;Batch7247LaunchGui gui;
@@ -1109,6 +1246,8 @@ TEST_SUITE("CRI077g2_Launch") {
         CHECK(Salix::g_project_root_path==original_root);
     }
 
+    // QA-006 teaching: Entry resets per-session state and sets Launch mode; GUI-less configuration skips dialog construction. Exit/destruction expire session interaction without requiring a working project.
+    // Observable (CHECK): error.find("Multiple")!=std::string::npos.
     TEST_CASE("Direct export rejects ambiguous or absent descriptor and supports explicit choice") {
         Batch7247ProjectRootGuard guard;
         Cri077g2RuntimeProject project;Salix::ProjectManager projects;
@@ -1131,6 +1270,8 @@ TEST_SUITE("CRI077g2_Launch") {
         CHECK(projects.get_active_project()==nullptr);
     }
 
+    // QA-006 teaching: Selection preflights absolute project/Realm targets using the correct authored Editor or runtime Game route. Accepted target sets transient selection and transition; rejected/ambiguous input retains prior state. No source-format conversion is implied.
+    // Observable (CHECK): error.find("conflicts")!=std::string::npos.
     TEST_CASE("Direct runtime selection rejects invalid shape location and conflicting filename") {
         Cri077g2RuntimeProject project;Salix::ProjectManager projects;
         std::string error;
@@ -1150,6 +1291,8 @@ TEST_SUITE("CRI077g2_Launch") {
         CHECK(projects.consume_runtime_export_filename()=="Ghost retry.json");
     }
 
+    // QA-006 teaching: Selection preflights absolute project/Realm targets using the correct authored Editor or runtime Game route. Accepted target sets transient selection and transition; rejected/ambiguous input retains prior state. No source-format conversion is implied.
+    // Observable (CHECK): gui.show_dialog_calls==0.
     TEST_CASE("Typed absolute runtime path runs without another file dialog") {
         Batch7247ProjectRootGuard guard;
         Batch7247ImGuiFrame frame;MockEngineInterface engine;Batch7247LaunchGui gui;
@@ -1163,6 +1306,8 @@ TEST_SUITE("CRI077g2_Launch") {
         CHECK(projects.consume_runtime_export_filename()=="Ghost retry.json");
     }
 
+    // QA-006 teaching: Selection preflights absolute project/Realm targets using the correct authored Editor or runtime Game route. Accepted target sets transient selection and transition; rejected/ambiguous input retains prior state. No source-format conversion is implied.
+    // Observable (CHECK): gui.show_dialog_calls==0.
     TEST_CASE("Typed JSON project descriptor opens authored project without another dialog") {
         Batch7247ProjectRootGuard guard;
         Batch7247ImGuiFrame frame;MockEngineInterface engine;Batch7247LaunchGui gui;
@@ -1182,6 +1327,8 @@ TEST_SUITE("CRI077g2_Launch") {
 
 
 TEST_SUITE("CRI077j_Launch") {
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): engine.switch_state_calls==0.
     TEST_CASE("New Project rejects missing manager and existing project before transitioning, then creates valid selection") {
         Batch7247ProjectRootGuard guard;
         Batch7247ImGuiFrame frame;MockEngineInterface engine;Batch7247LaunchGui gui;
@@ -1219,6 +1366,8 @@ TEST_SUITE("CRI077j_Launch") {
 }
 
 TEST_SUITE("CRI077h3d4a_LaunchCallbacks") {
+    // QA-006 teaching: Entry creates a callback lifetime token and exit expires it; a retained callback must not act on a departed session, while reentry rebinds existing dialogs.
+    // Observable (CHECK): projects.get_project_to_load()=="Previous.salixproj".
     TEST_CASE("Retained launcher callbacks expire on exit and destruction; new entry rebinds existing dialogs") {
         Batch7247ProjectRootGuard guard;
         Batch7247ImGuiFrame frame;MockEngineInterface engine;Salix::ProjectManager projects;
@@ -1282,6 +1431,8 @@ TEST_SUITE("CRI077h3d4a_LaunchCallbacks") {
 }
 
 TEST_SUITE("CRI078a2b_ProjectBrowseDirectory") {
+    // QA-006 teaching: Remembered editor directory and storage preference policy are separate from active project selection. Validated choices may persist; cancel/rejected paths must not silently rewrite preference data. Fixture storage is isolated.
+    // Observable (CHECK): gui.get_dialog("ChooseExistingProject")->get_default_path()==".".
     TEST_CASE("Fresh Launcher remembers last validated Editor project without retaining active selection") {
         Batch7247ProjectRootGuard guard;
         Batch7247ImGuiFrame frame;
@@ -1336,6 +1487,8 @@ TEST_SUITE("CRI078a2b_ProjectBrowseDirectory") {
         next.on_exit();
     }
 
+    // QA-006 teaching: Remembered editor directory and storage preference policy are separate from active project selection. Validated choices may persist; cancel/rejected paths must not silently rewrite preference data. Fixture storage is isolated.
+    // Observable (CHECK): projects.editor_project_browse_directory()==folder.string().
     TEST_CASE("Missing remembered folder falls back on browse and independent manager starts fresh") {
         Batch7247ProjectRootGuard guard;
         Batch7247ImGuiFrame frame;MockEngineInterface engine;
@@ -1366,6 +1519,8 @@ TEST_SUITE("CRI078a2b_ProjectBrowseDirectory") {
 }
 
 TEST_SUITE("CRI078b1_LaunchContinuation") {
+    // QA-006 teaching: Entry resets per-session state and sets Launch mode; GUI-less configuration skips dialog construction. Exit/destruction expire session interaction without requiring a working project.
+    // Observable (CHECK): engine.switch_state_calls==1.
     TEST_CASE("Preselected Editor descriptor is consumed once and rejected continuation remains interactive") {
         Batch7247ProjectRootGuard guard;
         Batch7247ImGuiFrame frame;MockEngineInterface engine;Salix::ProjectManager projects;
@@ -1400,6 +1555,8 @@ TEST_SUITE("CRI078b1_LaunchContinuation") {
 }
 
 TEST_SUITE("CRI078b1b_ProjectNavigation") {
+    // QA-006 teaching: Remembered editor directory and storage preference policy are separate from active project selection. Validated choices may persist; cancel/rejected paths must not silently rewrite preference data. Fixture storage is isolated.
+    // Observable (CHECK): gui.get_dialog("ChooseNewProjectLocation")->get_config().path==paths.projects_directory.string().
     TEST_CASE("Launcher buttons use default Projects and restored selection; cancel and invalid open do not persist") {
         Batch7247ProjectRootGuard guard;
         Batch7247ImGuiFrame frame;MockEngineInterface engine;
@@ -1438,6 +1595,8 @@ TEST_SUITE("CRI078b1b_ProjectNavigation") {
         CHECK(restored.get_project_to_load().empty());next.on_exit();
     }
 
+    // QA-006 teaching: Remembered editor directory and storage preference policy are separate from active project selection. Validated choices may persist; cancel/rejected paths must not silently rewrite preference data. Fixture storage is isolated.
+    // Observable (CHECK): engine.switch_state_calls==0.
     TEST_CASE("New Project preserves collection root, then persists a valid dedicated folder") {
         Batch7247ProjectRootGuard guard;
         Batch7247ImGuiFrame frame;MockEngineInterface engine;Batch7247LaunchGui gui;
@@ -1469,6 +1628,8 @@ TEST_SUITE("CRI078b1b_ProjectNavigation") {
 }
 
 TEST_SUITE("CRI078b1c_Preferences") {
+    // QA-006 teaching: Remembered editor directory and storage preference policy are separate from active project selection. Validated choices may persist; cancel/rejected paths must not silently rewrite preference data. Fixture storage is isolated.
+    // Observable (CHECK): engine.switch_state_calls==0.
     TEST_CASE("Launcher Preferences opens read-only and actual checkbox saves deliberate changes") {
         Batch7247ImGuiFrame frame;MockEngineInterface engine;Batch7247LaunchGui gui;
         Cri077p2OpenProject storage;
@@ -1499,6 +1660,8 @@ TEST_SUITE("CRI078b1c_Preferences") {
         CHECK_FALSE(ImGui::FindWindowByName("Preferences")->Active);
         state.on_exit();
     }
+    // QA-006 teaching: Remembered editor directory and storage preference policy are separate from active project selection. Validated choices may persist; cancel/rejected paths must not silently rewrite preference data. Fixture storage is isolated.
+    // Observable (CHECK): gui.get_dialog("ChooseExistingProject")->get_default_path()==paths.projects_directory.string().
     TEST_CASE("Launcher stale persisted directory uses Projects on actual button and cancel retains YAML") {
         Batch7247ProjectRootGuard guard;
         Batch7247ImGuiFrame frame;MockEngineInterface engine;Batch7247LaunchGui gui;
@@ -1524,6 +1687,8 @@ TEST_SUITE("CRI078b1c_Preferences") {
 }
 
 TEST_SUITE("CRI078c4_LaunchState") {
+    // QA-006 teaching: Selection preflights absolute project/Realm targets using the correct authored Editor or runtime Game route. Accepted target sets transient selection and transition; rejected/ambiguous input retains prior state. No source-format conversion is implied.
+    // Observable (CHECK): engine.switch_state_calls==1.
     TEST_CASE("One-shot external Realm selection opens owner and retains explicit target for Editor") {
         Batch7247ProjectRootGuard guard;
         Batch7247ImGuiFrame frame;MockEngineInterface engine;Salix::ProjectManager projects;
@@ -1548,6 +1713,8 @@ TEST_SUITE("CRI078c4_LaunchState") {
         next.on_exit();
     }
 
+    // QA-006 teaching: Selection preflights absolute project/Realm targets using the correct authored Editor or runtime Game route. Accepted target sets transient selection and transition; rejected/ambiguous input retains prior state. No source-format conversion is implied.
+    // Observable (CHECK): engine.switch_state_calls==1.
     TEST_CASE("Native YAML Realm typed into Open Project selects its owning project without rewriting sources") {
         namespace fs=std::filesystem;
         Batch7247ProjectRootGuard root_guard;
@@ -1583,6 +1750,8 @@ TEST_SUITE("CRI078c4_LaunchState") {
         state.on_exit();
     }
 
+    // QA-006 teaching: Selection preflights absolute project/Realm targets using the correct authored Editor or runtime Game route. Accepted target sets transient selection and transition; rejected/ambiguous input retains prior state. No source-format conversion is implied.
+    // Observable (CHECK): engine.switch_state_calls==1.
     TEST_CASE("Native YAML Realm accepted from Open Project picker retains its path and original bytes") {
         namespace fs=std::filesystem;
         Batch7247ProjectRootGuard root_guard;
@@ -1622,6 +1791,8 @@ TEST_SUITE("CRI078c4_LaunchState") {
         state.on_exit();
     }
 
+    // QA-006 teaching: Entry resets per-session state and sets Launch mode; GUI-less configuration skips dialog construction. Exit/destruction expire session interaction without requiring a working project.
+    // Observable (CHECK): engine.switch_state_calls==0.
     TEST_CASE("Typed invalid or unowned native Realm is rejected without losing prior selection, then valid target works") {
         namespace fs=std::filesystem;
         Batch7247ProjectRootGuard root_guard;
@@ -1670,6 +1841,8 @@ TEST_SUITE("CRI078c4_LaunchState") {
         state.on_exit();
     }
 
+    // QA-006 teaching: Launcher first-frame setup owns/reuses dialog keys; callback acceptance or explicit button sets the corresponding transition flag, while cancel/reject leaves state unchanged. Headless GUI action verifies the given route, not physical picker usability.
+    // Observable (CHECK): engine.switch_state_calls==0.
     TEST_CASE("Open Project picker rejects ambiguous owner and recovers after ambiguity removed") {
         namespace fs=std::filesystem;
         Batch7247ProjectRootGuard root_guard;
